@@ -88,6 +88,20 @@ class Planner(unittest.TestCase):
         self.assertEqual(x["basis"], "auto")
         self.assertTrue(x["why"].startswith("No theoretical use"))
 
+    def test_customer_sales_left_out(self):
+        d = data()
+        # 60 kg a month sold from MAGAZINE to a customer, within the 300 used
+        for k in BASE:
+            d["months"]["KR4113E"][k].update(asm=240.0, sale=60.0, wsale=60.0)
+        x = planner.compute(d, planner.clean_params({"lead": "30", "next": "60"}), [])["lines"][0]
+        self.assertEqual(x["a"], 300.0)
+        self.assertEqual(x["sources"]["customer"], 60.0)
+        self.assertAlmostEqual(x["use_cover"], 300 * 90 / 30.4375, places=2)
+        y = planner.compute(d, planner.clean_params({"lead": "30", "next": "60", "customer": "0"}), [])["lines"][0]
+        self.assertEqual(y["a"], 240.0)
+        self.assertTrue(y["customer_out"])
+        self.assertLess(y["recommended"], x["recommended"])
+
     def test_plan_kept_per_vendor(self):
         planner.save_plan("SALT", "F1597", {"lead": "35", "next": "45", "months": "9"}, ["KR4113E"], "erjon")
         p = planner.plan_of("SALT", "F1597")

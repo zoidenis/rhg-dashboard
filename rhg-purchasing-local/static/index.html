@@ -1161,6 +1161,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
           <label class="field">Consumption<select id="ipPB"><option value="auto">Automatic</option><option value="real">Real</option><option value="recorded">Recorded</option><option value="theoretical">Theoretical</option><option value="purchases">Purchases</option></select></label>
           <label class="field">Stock counted<select id="ipPC"><option value="all">Every location</option><option value="receiving">MAGAZINE only</option></select></label>
           <label class="ip-check"><input type="checkbox" id="ipPZ"> Seasonality</label>
+          <label class="ip-check" title="Sales from MAGAZINE / CENTRAL to customers (Sale entries at the warehouses). The restaurants' POS sales always count."><input type="checkbox" id="ipPK" checked> Customer sales</label>
         </div>
         <div class="ip-pitems"><span id="ipPItems"></span><input class="search" id="ipPAdd" placeholder="Add an item: code or name" style="min-width:220px"></div>
         <div id="ipPAddR" class="ip-files"></div>
@@ -5652,7 +5653,7 @@ $("ipNew").onclick = () => {
 // ---- Import orders → Order planner: how much to order from a vendor, item by item (planner.py, /api/importpo/plan)
 const ipPl = {vendor: "", items: [], data: null, timer: null, qty: {}, applied: "", vendors: null, seq: 0};
 const ipPlP = () => ({months: $("ipPM").value, lead: $("ipPL").value, next: $("ipPN").value, safety: $("ipPS").value,
-  basis: $("ipPB").value, scope: $("ipPC").value, season: $("ipPZ").checked ? "1" : ""});
+  basis: $("ipPB").value, scope: $("ipPC").value, season: $("ipPZ").checked ? "1" : "", customer: $("ipPK").checked ? "1" : "0"});
 async function ipPlVendors(){
   if (ipPl.vendors) return;
   try {
@@ -5684,7 +5685,7 @@ async function ipPlLoad(refresh){
       ipPl.applied = ipPl.vendor;
       const p = j.plan.params || {};
       $("ipPM").value = String(p.months || 6); $("ipPL").value = p.lead ?? ""; $("ipPN").value = p.next ?? 60; $("ipPS").value = p.safety ?? 14;
-      $("ipPB").value = p.basis || "auto"; $("ipPC").value = p.scope || "all"; $("ipPZ").checked = !!p.season;
+      $("ipPB").value = p.basis || "auto"; $("ipPC").value = p.scope || "all"; $("ipPZ").checked = !!p.season; $("ipPK").checked = p.customer !== false;
       ipPl.items = j.plan.items || [];
       return ipPlLoad(false);
     }
@@ -5722,19 +5723,20 @@ function ipPlDraw(){
     + tile("Short before arrival", fmt(K.short_before_arrival || 0), `item(s) that run out before an order placed today arrives (${esc(d.arrival || "")})`, K.short_before_arrival ? "up" : "")
     + tile("Months covered", fmt(d.cover, 2), `lead time ${fmt(d.lead)} + ${fmt((d.params || {}).next)} days to the next order`);
   const W = (d.windows || {}).base || [];
-  $("ipPTable").innerHTML = `<tr><th>Item</th><th class="num">Use / month</th><th class="num">Stock now</th><th class="num">Days of stock</th><th class="num">Open orders</th><th class="num">At arrival</th><th class="num">Recommended</th><th class="num" style="width:110px">Order</th><th class="num">Last price</th><th class="num">Value (${esc(loc)})</th></tr>`
+  $("ipPTable").innerHTML = `<tr><th>Item</th><th class="num">Use / month</th><th class="num">Use until the next order</th><th class="num">Stock now</th><th class="num">Days of stock</th><th class="num">Open orders</th><th class="num">At arrival</th><th class="num">Recommended</th><th class="num" style="width:110px">Order</th><th class="num">Last price</th><th class="num">Value (${esc(loc)})</th></tr>`
     + (L.map(x => {
       const q = ipPlQty(x), price = x.this_vendor ? `${fmt(x.this_vendor.last_price, 2)} ${esc(x.this_vendor.currency || loc)}<span class="s">this vendor, ${esc(x.this_vendor.last_date)}</span>`
         : x.unit_local ? `${fmt(x.unit_local)} ${esc(loc)}<span class="s">${x.suppliers.length ? "last paid, " + esc(x.suppliers[0].name.split(" ").slice(0, 2).join(" ")) : "item card"}</span>` : "–";
       return `<tr class="${q > 0 ? "" : "ip-dim"}" data-pulse="ipplan|${esc(x.key)}" tabindex="0"><td><b>${esc(x.group ? x.group : x.item)}</b>${x.group ? ` ${ipPill("product", "")}` : ""}<span class="s">${esc(x.group ? x.codes.join(" + ") : x.description)} · ${esc(x.uom)}</span></td>
-        <td class="num">${fmt(x.a, 1)}<span class="s">${esc(x.basis === "auto" ? "automatic" : (d.bases || {})[x.basis] || x.basis)}</span></td><td class="num">${fmt(x.stock, 1)}</td>
+        <td class="num">${fmt(x.a, 1)}<span class="s">${esc(x.basis === "auto" ? "automatic" : (d.bases || {})[x.basis] || x.basis)}${x.customer_out && x.sources.customer ? ", without customer sales" : ""}</span></td>
+        <td class="num">${fmt(x.use_cover, 1)}<span class="s">${esc(d.cover_from || "")} → ${esc(d.cover_to || "")}</span></td><td class="num">${fmt(x.stock, 1)}</td>
         <td class="num ${x.days_left != null && x.days_left < d.lead ? "up" : ""}">${x.days_left == null ? "–" : fmt(x.days_left)}<span class="s">${x.runout ? "until " + esc(x.runout) : "no use"}</span></td>
         <td class="num">${fmt(x.open, 1)}${x.open_orders.length ? `<span class="s">${fmt(x.open_orders.length)} order(s)</span>` : ""}</td>
         <td class="num ${x.at_arrival < 0 ? "up" : ""}">${fmt(x.at_arrival, 1)}</td><td class="num"><b>${fmt(x.recommended, 1)}</b></td>
         <td class="num"><input class="num" data-ipq2="${esc(x.key)}" value="${esc(ipPl.qty[x.key] ?? "")}" placeholder="${esc(fmt(x.recommended, 1))}" inputmode="decimal"></td>
         <td class="num">${price}</td><td class="num">${q > 0 && x.unit_local ? fmt(q * x.unit_local) : "–"}</td></tr>`;
-    }).join("") || `<tr><td colspan="10" class="meta">No item: add the items to order above.</td></tr>`);
-  $("ipPFoot").innerHTML = `<span class="meta">Use / month: the last ${fmt(W.length)} whole months (${esc(W[0] || "")} to ${esc(W[W.length - 1] || "")}), every location. Recommended = use × months covered + safety stock − stock − open orders of every vendor${L.some(x => x.pack || x.moq) ? ", rounded to the pack and minimum order" : ""}. Click a line for its sources, suppliers and the stock day by day.</span>`
+    }).join("") || `<tr><td colspan="11" class="meta">No item: add the items to order above.</td></tr>`);
+  $("ipPFoot").innerHTML = `<span class="meta">Use / month: the last ${fmt(W.length)} whole months (${esc(W[0] || "")} to ${esc(W[W.length - 1] || "")}), every location. Use until the next order = use / month × months covered: what the units are expected to take from today until the order after this one arrives. Recommended = that use + safety stock − stock − open orders of every vendor${L.some(x => x.pack || x.moq) ? ", rounded to the pack and minimum order" : ""}. Click a line for its sources, suppliers and the stock day by day.</span>`
     + (d.can && d.can.prepare ? `<div class="ip-btns"><button class="mini dark" id="ipPForm" type="button"${n ? "" : " disabled"}>Prepare the approval form with these quantities</button><button class="mini" id="ipPSave" type="button">Save as this vendor's plan</button><button class="mini" id="ipPGroup" type="button">Join codes into a product</button></div>` : "");
   ipPlBind();
 }
@@ -5789,12 +5791,12 @@ Pulse.on("ipplan", key => {
   const q = ipPlQty(x), loc = ipPl.data.currency || CUR, S = x.sources, w = x.windows.base;
   const sr = [["Real (opening + purchases − closing)", S.real], ["Recorded (assembly + sales)", S.recorded], ["Theoretical (sales × recipes)", S.theoretical], ["Purchases", S.purchases]];
   Pulse.pop({title: esc(x.group || `${x.item} · ${x.description}`), label: x.description, sub: esc(`${x.group ? x.codes.join(" + ") + " · " : ""}${x.uom} · every location`), body:
-    Pulse.tiles([{l: "Use per month", v: fmt(x.a, 1), s: `${fmt(x.daily, 2)} a day`}, {l: "Stock now", v: fmt(x.stock, 1), s: x.days_left == null ? "" : `days of stock: ${fmt(x.days_left)}, until ${x.runout}`},
+    Pulse.tiles([{l: "Use per month", v: fmt(x.a, 1), s: `${fmt(x.daily, 2)} a day`}, {l: "Use until the next order", v: fmt(x.use_cover, 1), s: `${ipPl.data.cover_from} → ${ipPl.data.cover_to}`}, {l: "Stock now", v: fmt(x.stock, 1), s: x.days_left == null ? "" : `days of stock: ${fmt(x.days_left)}, until ${x.runout}`},
       {l: "Open orders", v: fmt(x.open, 1), s: `${fmt(x.open_orders.length)} order(s) of every vendor`}, {l: "At arrival", v: fmt(x.at_arrival, 1), s: `on ${ipPl.data.arrival}`, cls: x.at_arrival < 0 ? "up" : ""},
       {l: "Recommended", v: fmt(x.recommended, 1), s: `worked out ${fmt(x.worked, 1)}${x.pack ? `, pack ${fmt(x.pack)}` : ""}${x.moq ? `, min ${fmt(x.moq)}` : ""}`}])
     + `<p class="meta">${esc(x.why)}${x.factor ? ` Seasonality factor ${fmt(x.factor, 2)}${x.season_on ? " (applied)" : " (not applied)"}.` : ""}</p>`
     + Pulse.panel("Stock day by day", ipPlChart(x, q), `day 0 = today; open orders on their expected date`)
-    + Pulse.panel("Consumption per month, by source", Pulse.list([["Source"], [`${x.uom} / month`, 1]], sr.map(([l, v]) => ({cells: [esc(l), v == null ? "–" : fmt(v, 1)]})).concat([{cells: ["Difference recorded vs real", x.diff == null ? "–" : fmt(x.diff, 1) + "%"]}, {cells: [`<b>Used: ${esc(x.basis === "auto" ? "automatic" : (ipPl.data.bases || {})[x.basis] || x.basis)}${x.season_on && x.factor ? " × seasonality" : ""}</b>`, `<b>${fmt(x.a, 1)}</b>`]}])), `${esc(w.from)} → ${esc(w.to)}`)
+    + Pulse.panel("Consumption per month, by source", Pulse.list([["Source"], [`${x.uom} / month`, 1]], sr.map(([l, v]) => ({cells: [esc(l), v == null ? "–" : fmt(v, 1)]})).concat([{cells: [`of which sales to customers from the warehouses${x.customer_out ? " (left out)" : ""}`, x.sources.customer ? fmt(x.sources.customer, 1) : "–"]}, {cells: ["Difference recorded vs real", x.diff == null ? "–" : fmt(x.diff, 1) + "%"]}, {cells: [`<b>Used: ${esc(x.basis === "auto" ? "automatic" : (ipPl.data.bases || {})[x.basis] || x.basis)}${x.season_on && x.factor ? " × seasonality" : ""}</b>`, `<b>${fmt(x.a, 1)}</b>`]}])), `${esc(w.from)} → ${esc(w.to)}`)
     + Pulse.panel("Suppliers of the last 12 months", Pulse.list([["Vendor"], ["Share", 1], [`Quantity (${x.uom})`, 1], ["Deliveries", 1], ["Every (days)", 1], ["Last"], ["Last price", 1], [`Last (${loc})`, 1], [`Average (${loc})`, 1]],
       x.suppliers.map(s => ({cells: [`${esc(s.name)}${s.this ? " " + ipPill("this vendor", "good") : ""}`, s.share == null ? "–" : fmt(s.share, 1) + "%", fmt(s.qty, 1), fmt(s.deliveries), s.gap_days == null ? "–" : fmt(s.gap_days), esc(s.last_date),
         `${fmt(s.last_price, 2)} ${esc(s.currency || loc)}`, fmt(s.last_local), fmt(s.avg_local)]})), {none: "No purchase invoice of this item in the last 12 months."}))
@@ -5843,7 +5845,7 @@ function ipPlGroups(){
 }
 $("ipPV").onchange = async () => { await ipPlVendors(); const v = ipPlVendorOf($("ipPV").value); if (!v) { $("ipPMsg").innerHTML = `<span class="up">Choose a vendor from the list.</span>`; return; } if (v !== ipPl.vendor) { ipPl.vendor = v; ipPl.items = []; ipPl.qty = {}; ipPl.applied = ""; $("ipPL").value = ""; } ipPlLoad(false); };
 $("ipPV").onfocus = () => ipPlVendors();
-["ipPM", "ipPB", "ipPC", "ipPZ"].forEach(id => $(id).onchange = () => ipPlLater(0));
+["ipPM", "ipPB", "ipPC", "ipPZ", "ipPK"].forEach(id => $(id).onchange = () => ipPlLater(0));
 ["ipPL", "ipPN", "ipPS"].forEach(id => $(id).oninput = () => ipPlLater(450));
 $("ipPRead").onclick = () => ipPlLoad(true);
 (() => {

@@ -37,7 +37,7 @@ import savings
 MONTH = importpo.MONTH
 KEEP = 1800
 DEFAULTS = {"months": 6, "lead": None, "next": 60.0, "safety": 14.0, "basis": "auto", "scope": "all", "season": False,
-            "receiving": "MAGAZINE"}
+            "receiving": "MAGAZINE", "customer": True}
 BASES = {"auto": "Automatic (the form's rule)", "real": "Real consumption", "recorded": "Recorded (assembly + sales)",
          "theoretical": "Theoretical (sales × recipes)", "purchases": "Purchases"}
 _jobs, _data, _stage, _lock = {}, {}, {}, threading.Lock()
@@ -124,6 +124,8 @@ def clean_params(q):
     P["basis"] = q.get("basis") if q.get("basis") in BASES else "auto"
     P["scope"] = "receiving" if q.get("scope") == "receiving" else "all"
     P["season"] = str(q.get("season")).lower() in ("1", "true", "yes", "on")
+    # sales to customers from the warehouses (Sale entries at MAGAZINE / CENTRAL): counted unless switched off
+    P["customer"] = str(q.get("customer", "1")).lower() not in ("0", "false", "no", "off")
     P["receiving"] = str(q.get("receiving") or "MAGAZINE").strip().upper()[:20] or "MAGAZINE"
     return P
 
@@ -302,6 +304,19 @@ def _supplier_rows(sup, vendor, codes):
     return rows
 
 
+def _less_customer(z):
+    """A window without the warehouses' sales to customers: real, recorded and purchases less them."""
+    if not z:
+        return z
+    out = dict(z, m=dict(z["m"]))
+    w = z.get("wsale") or 0.0
+    for k in ("real", "recorded", "purchases"):
+        out[k] = round(z[k] - w, 3)
+        out["m"][k] = round(out[k] / z["months"], 3)
+    out["sale"] = round(z["sale"] - w, 3)
+    return out
+
+
 def compute(d, P, groups_list, memory=None, theory=None):
     """Every line of the plan with its recommendation. d: what read() gave; P: clean_params; theory: Finance's
     answer for the items over the history window ({"items": {...}} or pending / error)."""
@@ -334,9 +349,13 @@ def compute(d, P, groups_list, memory=None, theory=None):
         w = importpo._window(months, stock_all, W["base"], cur)
         ly = importpo._window(months, stock_all, W["ly"], cur)
         se = importpo._window(months, stock_all, W["season"], cur)
+        wsale_m = round((w.get("wsale") or 0.0) / w["months"], 3)
+        if not P.get("customer", True):
+            w, ly, se = _less_customer(w), _less_customer(ly), _less_customer(se)
         th_q = [t_items[c]["qty"] for c in codes if c in t_items and (t_items[c].get("recipes") or t_items[c].get("direct"))]
         theo_m = round(sum(th_q) / w["months"], 3) if th_q else None
-        src = {"real": w["m"]["real"], "recorded": w["m"]["recorded"], "purchases": w["m"]["purchases"], "theoretical": theo_m}
+        src = {"real": w["m"]["real"], "recorded": w["m"]["recorded"], "purchases": w["m"]["purchases"], "theoretical": theo_m,
+               "customer": wsale_m}
         diff = importpo._pct(w["recorded"], w["real"])
         if w["real"] <= 0:
             auto, why = max(0.0, w["m"]["purchases"]), "No real consumption in the months read: the purchases per month."
@@ -393,6 +412,7 @@ def compute(d, P, groups_list, memory=None, theory=None):
             "descriptions": {c: ((d.get("cards") or {}).get(c) or {}).get("description") or c for c in codes},
             "sources": src, "diff": diff, "basis": basis_used, "why": why, "factor": factor, "season_on": P["season"],
             "a": round(a, 3), "daily": round(daily, 4), "cover": round(cover, 2), "safety": round(c_safety, 3),
+            "use_cover": round(a * cover, 3), "customer_out": not P.get("customer", True),
             "stock": round(stock, 3), "stock_all": round(stock_all, 3), "open": round(e, 3), "worked": round(f, 3),
             "recommended": round(rec, 3), "pack": pack, "moq": moq,
             "days_left": None if days_left is None else round(days_left, 1),
@@ -412,4 +432,6 @@ def compute(d, P, groups_list, memory=None, theory=None):
             "first_runout": min((x["runout"] for x in soon), default=None),
             "short_before_arrival": sum(1 for x in lines if x["at_arrival"] < 0)}
     return {"lines": lines, "kpis": kpis, "lead": lead, "lead_set": lead_set, "cover": round(cover, 2),
+            "cover_to": (today + timedelta(days=int(round(lead + P["next"])))).isoformat(),
+            "cover_from": today.isoformat(),
             "arrival": arrival.isoformat(), "windows": W, "params": P}

@@ -318,9 +318,20 @@ def read_open_stock(client, company, items):
     return out
 
 
+WAREHOUSES = ("MAGAZINE", "CENTRAL")
+
+
+def is_warehouse(location, receiving=""):
+    """A warehouse of the company: the receiving location, MAGAZINE / CENTRAL, or a code naming a "MAGAZ…". A Sale
+    there is a sale to a customer (the restaurants' POS sales are posted at the restaurants' own locations)."""
+    loc = str(location or "").strip().upper()
+    return bool(loc) and (loc == str(receiving or "").upper() or loc in WAREHOUSES or loc.startswith("MAGAZ"))
+
+
 def monthly(rows, receiving):
-    """{item: {month: {purchase, asm, sale, neg, pos, output, net, tout}}} and the last purchase of each item.
-    tout = what the receiving location (MAGAZINE) sent to the other locations (transfers out, positive)."""
+    """{item: {month: {purchase, asm, sale, neg, pos, output, net, tout, wsale}}} and the last purchase of each item.
+    tout = what the receiving location (MAGAZINE) sent to the other locations (transfers out, positive); wsale = the
+    part of sale sold from a warehouse to a customer (is_warehouse)."""
     agg, last = {}, {}
     kinds = {"Purchase": "purchase", "Assembly Consumption": "asm", "Sale": "sale", "Negative Adjmt.": "neg",
              "Positive Adjmt.": "pos", "Assembly Output": "output", "Consumption": "asm", "Output": "output"}
@@ -328,13 +339,16 @@ def monthly(rows, receiving):
         it, d, q = str(r.get("Item_No")), str(r.get("Posting_Date") or "")[:10], _f(r.get("Quantity"))
         et = str(r.get("Entry_Type") or "")
         m = agg.setdefault(it, {}).setdefault(d[:7], {"purchase": 0.0, "asm": 0.0, "sale": 0.0, "neg": 0.0, "pos": 0.0,
-                                                       "output": 0.0, "net": 0.0, "tout": 0.0, "transfer": 0.0})
+                                                       "output": 0.0, "net": 0.0, "tout": 0.0, "transfer": 0.0,
+                                                       "wsale": 0.0})
         m["net"] += q
         k = kinds.get(et)
         if k in ("purchase", "pos", "output"):
             m[k] += q
         elif k in ("asm", "sale", "neg"):
             m[k] += -q
+            if k == "sale" and is_warehouse(r.get("Location_Code"), receiving):
+                m["wsale"] += -q
         elif et == "Transfer":
             m["transfer"] += q
             if q < 0 and receiving and str(r.get("Location_Code") or "").upper() == receiving.upper():
@@ -473,7 +487,7 @@ def _window(months, now_stock, ms, cur):
     if not ms:
         return None
     pick = [months.get(m) or {} for m in ms]
-    s = {k: sum(_f(p.get(k)) for p in pick) for k in ("purchase", "asm", "sale", "neg", "pos", "output", "tout")}
+    s = {k: sum(_f(p.get(k)) for p in pick) for k in ("purchase", "asm", "sale", "neg", "pos", "output", "tout", "wsale")}
     opening = _stock_end(months, now_stock, _shift(ms[0], -1), cur)
     closing = _stock_end(months, now_stock, ms[-1], cur)
     real = opening + s["purchase"] - closing
@@ -481,7 +495,8 @@ def _window(months, now_stock, ms, cur):
     return {"from": _first(ms[0]).isoformat(), "to": _last(ms[-1]).isoformat(), "months": n,
             "purchases": round(s["purchase"], 3), "recorded": round(s["asm"] + s["sale"], 3), "asm": round(s["asm"], 3),
             "sale": round(s["sale"], 3), "neg": round(s["neg"], 3), "pos": round(s["pos"], 3),
-            "output": round(s["output"], 3), "tout": round(s["tout"], 3), "opening": round(opening, 3),
+            "output": round(s["output"], 3), "tout": round(s["tout"], 3), "wsale": round(s["wsale"], 3),
+            "opening": round(opening, 3),
             "closing": round(closing, 3), "real": round(real, 3),
             "m": {k: round(v / n, 3) for k, v in (("purchases", s["purchase"]), ("recorded", s["asm"] + s["sale"]),
                                                   ("real", real), ("tout", s["tout"]), ("neg", s["neg"]))}}
