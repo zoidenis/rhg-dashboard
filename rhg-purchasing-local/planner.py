@@ -419,7 +419,8 @@ def compute(d, P, groups_list, memory=None, theory=None):
             arrivals.append([max(0, at), o["qty"], o["order"], o.get("vendor") or "", bool(day)])
         before = sum(q for at, q, *_ in arrivals if at <= lead)
         at_arrival = stock + before - daily * lead
-        days_left = (stock + sum(q for at, q, *_ in arrivals if at == 0)) / daily if daily > 0 else None
+        # days the stock on hand covers by itself: no open order, no new order
+        days_left = stock / daily if daily > 0 else None
         sup = _supplier_rows(d.get("suppliers") or {}, d["vendor"]["no"], codes)
         mine = next((s for s in sup if s["this"]), None)
         unit_local = (mine or {}).get("last_local") or (sup[0]["last_local"] if sup else None) \

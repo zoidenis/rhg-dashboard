@@ -531,6 +531,8 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 #ipOrders td:nth-child(9){min-width:160px} #ipOrders td:nth-child(2){min-width:180px}
 #ipShow{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--ink);font:inherit;font-size:13px}
 #v-importpo .kpi.ip-on{outline:2px solid var(--warn);outline-offset:-2px}
+:root{--ip-cur:#2f6fb3}
+@media (prefers-color-scheme: dark){:root{--ip-cur:#6aa6e8}}
 #v-importpo .ip-pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;align-items:end;margin-top:12px}
 #v-importpo .ip-pg .ip-pv{grid-column:span 2}
 #v-importpo .ip-pg .field input,#v-importpo .ip-pg .field select{width:100%;box-sizing:border-box}
@@ -5764,6 +5766,8 @@ function ipPlChart(x, q){
   // the stock cannot go below zero: what is not there is not sold (the day it runs out is marked)
   const pts = [], safety = x.safety, L0 = Math.round(lead);
   let maxY = Math.max(1, safety), wo = x.stock, wi = x.stock, outWo = null, outWi = null;
+  const cs = t => Math.max(0, x.stock - x.daily * t);                  // the stock on hand alone: no order at all
+  const outCs = x.daily > 0 && x.stock / x.daily <= H ? x.stock / x.daily : null;
   for (let t = 0; t <= H; t++) {
     const inc = x.arrivals.filter(a => a[0] === t).reduce((s, a) => s + a[1], 0);
     if (t > 0) { wo = Math.max(0, wo - x.daily); wi = Math.max(0, wi - x.daily); }
@@ -5779,22 +5783,24 @@ function ipPlChart(x, q){
   const yt = [0, maxY / 2, maxY];
   let g = `<svg viewBox="0 0 ${Wd} ${Ht}" role="img" aria-label="Stock day by day" style="width:100%;height:auto;display:block">`
     + yt.map(v => `<line x1="${l}" x2="${Wd - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${fmt(v)}</text>`).join("")
-    + [[outWo, "runs out without it"], [outWi, "runs out"]].filter(o => o[0] != null && (o[1] === "runs out" || o[0] !== outWi)).map(([t, lab]) => `<circle cx="${X(t)}" cy="${Y(0)}" r="5" fill="var(--up)" stroke="var(--card)" stroke-width="2"><title>Day ${t}: ${lab}</title></circle><text x="${X(t) > Wd - 170 ? X(t) - 7 : X(t) + 7}" y="${Y(0) - 6}" font-size="11" fill="var(--up)" text-anchor="${X(t) > Wd - 170 ? "end" : "start"}">day ${t}: ${lab}</text>`).join("")
+    + [[outWo, "runs out without it", 22], [outWi, "runs out", 6]].filter(o => o[0] != null && (o[1] === "runs out" || o[0] !== outWi)).map(([t, lab, dy]) => `<circle cx="${X(t)}" cy="${Y(0)}" r="5" fill="var(--up)" stroke="var(--card)" stroke-width="2"><title>Day ${t}: ${lab}</title></circle><text x="${X(t) > Wd - 170 ? X(t) - 7 : X(t) + 7}" y="${Y(0) - dy}" font-size="11" fill="var(--up)" text-anchor="${X(t) > Wd - 170 ? "end" : "start"}">day ${t}: ${lab}</text>`).join("")
     + ticks.map(t => `<text x="${X(t)}" y="${Ht - 8}" text-anchor="middle" font-size="11" fill="var(--sub)">day ${t}</text>`).join("")
     + `<line x1="${l}" x2="${Wd - r}" y1="${Y(safety)}" y2="${Y(safety)}" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="5 4"/>`
     + `<line x1="${X(lead)}" x2="${X(lead)}" y1="${tp}" y2="${Ht - bt}" stroke="var(--sub)" stroke-width="1" stroke-dasharray="2 3"/><text x="${X(lead) + 4}" y="${Ht - bt - 6}" font-size="11" fill="var(--sub)">arrival</text>`
+    + `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(cs(p[0])).toFixed(1)}`).join("")}" fill="none" stroke="var(--ip-cur)" stroke-width="2" stroke-dasharray="2 3"/>`
+    + (outCs != null ? `<line x1="${X(outCs)}" x2="${X(outCs)}" y1="${tp}" y2="${Ht - bt}" stroke="var(--ip-cur)" stroke-width="1" stroke-dasharray="2 3"/><circle cx="${X(outCs)}" cy="${Y(0)}" r="5" fill="var(--ip-cur)" stroke="var(--card)" stroke-width="2"><title>Day ${fmt(outCs)}: the stock on hand is used up</title></circle><text x="${X(outCs) > Wd - 220 ? X(outCs) - 6 : X(outCs) + 6}" y="${tp + 24}" font-size="11" fill="var(--ip-cur)" text-anchor="${X(outCs) > Wd - 220 ? "end" : "start"}">stock on hand: ${fmt(outCs)} days (${esc(x.runout || "")})</text>` : "")
     + `<path d="${path(1)}" fill="none" stroke="var(--sub)" stroke-width="2" stroke-dasharray="6 4"/><path d="${path(2)}" fill="none" stroke="var(--ink)" stroke-width="2"/>`
     + x.arrivals.filter(a => a[0] <= H).map(a => `<circle cx="${X(a[0])}" cy="${Y(pts[Math.min(H, a[0])][2])}" r="4.5" fill="var(--ink)" stroke="var(--card)" stroke-width="2"><title>Open order ${esc(a[2])} (${esc(a[3])}): ${fmt(a[1], 1)}${a[4] ? "" : ", no expected date"}</title></circle>`).join("")
     + pts.filter((p, i) => i % 3 === 0).map(p => `<rect x="${X(p[0]) - 6}" y="${tp}" width="12" height="${Ht - tp - bt}" fill="transparent"><title>Day ${p[0]}: ${fmt(p[2], 1)} with this order, ${fmt(p[1], 1)} without</title></rect>`).join("")
     + `</svg>`;
-  return Pulse.legend([["var(--ink)", `With this order (${fmt(q, 1)} ${x.uom})`], ["var(--sub)", "Without it"], ["var(--warn)", `Safety stock (${fmt(safety, 1)})`]]) + g;
+  return Pulse.legend([["var(--ink)", `With this order (${fmt(q, 1)} ${x.uom})`], ["var(--sub)", "Without it (open orders only)"], ["var(--ip-cur)", `Stock on hand only: ${x.days_left == null ? "–" : fmt(x.days_left)} days`], ["var(--warn)", `Safety stock (${fmt(safety, 1)})`]]) + g;
 }
 Pulse.on("ipplan", key => {
   const x = ((ipPl.data || {}).lines || []).find(l => l.key === key); if (!x) return;
   const q = ipPlQty(x), loc = ipPl.data.currency || CUR, S = x.sources, w = x.windows.base;
   const sr = [["Real (opening + purchases − closing)", S.real], ["Recorded (assembly + sales)", S.recorded], ["Theoretical (sales × recipes)", S.theoretical], ["Purchases", S.purchases]];
   Pulse.pop({title: esc(x.group || `${x.item} · ${x.description}`), label: x.description, sub: esc(`${x.group ? x.codes.join(" + ") + " · " : ""}${x.uom} · every location`), body:
-    Pulse.tiles([{l: "Use per month", v: fmt(x.a, 1), s: `${fmt(x.daily, 2)} a day`}, {l: "Use until the next order", v: fmt(x.use_cover, 1), s: `${ipPl.data.cover_from} → ${ipPl.data.cover_to}`}, {l: "Stock now", v: fmt(x.stock, 1), s: (x.days_left == null ? "" : `days of stock: ${fmt(x.days_left)}, until ${x.runout}`) + `<br><a href="#ipWhere" data-ipwhere="1">where it is ↓</a>`},
+    Pulse.tiles([{l: "Use per month", v: fmt(x.a, 1), s: `${fmt(x.daily, 2)} a day`}, {l: "Use until the next order", v: fmt(x.use_cover, 1), s: `${ipPl.data.cover_from} → ${ipPl.data.cover_to}`}, {l: "Stock now", v: fmt(x.stock, 1), s: (x.days_left == null ? "" : `covers ${fmt(x.days_left)} days without any order, until ${x.runout}`) + `<br><a href="#ipWhere" data-ipwhere="1">where it is ↓</a>`},
       {l: "Open orders", v: fmt(x.open, 1), s: `${fmt(x.open_orders.length)} order(s) of every vendor`}, {l: "At arrival", v: fmt(x.at_arrival, 1), s: `on ${ipPl.data.arrival}`, cls: x.at_arrival < 0 ? "up" : ""},
       {l: "Recommended", v: fmt(x.recommended, 1), s: `worked out ${fmt(x.worked, 1)}${x.pack ? `, pack ${fmt(x.pack)}` : ""}${x.moq ? `, min ${fmt(x.moq)}` : ""}`}])
     + `<p class="meta">${esc(x.why)}${x.factor ? ` Seasonality factor ${fmt(x.factor, 2)}${x.season_on ? " (applied)" : " (not applied)"}.` : ""}</p>`
