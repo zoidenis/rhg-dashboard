@@ -317,6 +317,24 @@ def _less_customer(z):
     return out
 
 
+def where(d, codes):
+    """Where the stock is: [{location, qty, codes: {code: qty}}], the largest first, from the open item ledger
+    entries; a last row "(not split by location)" when they do not add up to the item cards' inventory."""
+    locs = {}
+    for c in codes:
+        for loc, q in ((d.get("by_location") or {}).get(c) or {}).items():
+            x = locs.setdefault(loc, {"location": loc, "qty": 0.0, "codes": {}})
+            x["qty"] += q
+            x["codes"][c] = round(x["codes"].get(c, 0.0) + q, 3)
+    rows = sorted(locs.values(), key=lambda x: -x["qty"])
+    for x in rows:
+        x["qty"] = round(x["qty"], 3)
+    gap = sum(_f(((d.get("cards") or {}).get(c) or {}).get("stock")) for c in codes) - sum(x["qty"] for x in rows)
+    if abs(gap) > 0.005 and d.get("by_location"):
+        rows.append({"location": "(not split by location)", "qty": round(gap, 3), "codes": {}})
+    return rows
+
+
 def compute(d, P, groups_list, memory=None, theory=None):
     """Every line of the plan with its recommendation. d: what read() gave; P: clean_params; theory: Finance's
     answer for the items over the history window ({"items": {...}} or pending / error)."""
@@ -414,6 +432,7 @@ def compute(d, P, groups_list, memory=None, theory=None):
             "a": round(a, 3), "daily": round(daily, 4), "cover": round(cover, 2), "safety": round(c_safety, 3),
             "use_cover": round(a * cover, 3), "customer_out": not P.get("customer", True),
             "stock": round(stock, 3), "stock_all": round(stock_all, 3), "open": round(e, 3), "worked": round(f, 3),
+            "where": where(d, codes), "receiving": d.get("receiving") or P["receiving"],
             "recommended": round(rec, 3), "pack": pack, "moq": moq,
             "days_left": None if days_left is None else round(days_left, 1),
             "runout": None if days_left is None else (today + timedelta(days=int(days_left))).isoformat(),

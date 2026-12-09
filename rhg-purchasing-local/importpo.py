@@ -306,11 +306,12 @@ def read_ledger(client, company, items, start):
 
 
 def read_open_stock(client, company, items):
-    """{item: {location: quantity}} from the open entries (Remaining Quantity above zero)."""
+    """{item: {location: quantity}} from the open entries (Remaining Quantity not zero: a location below zero shows
+    too, so the locations add up to the item card's inventory)."""
     out, items = {}, sorted(items)
     for i in range(0, len(items), 15):
         for r in client._get_all(client._url(company, config.BC_ILE_ENTITY), {
-                "$filter": f"Remaining_Quantity gt 0 and ({_or('Item_No', items[i:i + 15])})",
+                "$filter": f"Remaining_Quantity ne 0 and ({_or('Item_No', items[i:i + 15])})",
                 "$select": "Item_No,Location_Code,Remaining_Quantity"}):
             loc = out.setdefault(str(r.get("Item_No")), {})
             k = r.get("Location_Code") or "(no location)"

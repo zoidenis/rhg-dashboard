@@ -5779,7 +5779,7 @@ function ipPlChart(x, q){
   const yt = [0, maxY / 2, maxY];
   let g = `<svg viewBox="0 0 ${Wd} ${Ht}" role="img" aria-label="Stock day by day" style="width:100%;height:auto;display:block">`
     + yt.map(v => `<line x1="${l}" x2="${Wd - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${fmt(v)}</text>`).join("")
-    + [[outWo, "runs out without it"], [outWi, "runs out"]].filter(o => o[0] != null && (o[1] === "runs out" || o[0] !== outWi)).map(([t, lab]) => `<circle cx="${X(t)}" cy="${Y(0)}" r="5" fill="var(--up)" stroke="var(--card)" stroke-width="2"><title>Day ${t}: ${lab}</title></circle><text x="${X(t) + 7}" y="${Y(0) - 6}" font-size="11" fill="var(--up)">day ${t}: ${lab}</text>`).join("")
+    + [[outWo, "runs out without it"], [outWi, "runs out"]].filter(o => o[0] != null && (o[1] === "runs out" || o[0] !== outWi)).map(([t, lab]) => `<circle cx="${X(t)}" cy="${Y(0)}" r="5" fill="var(--up)" stroke="var(--card)" stroke-width="2"><title>Day ${t}: ${lab}</title></circle><text x="${X(t) > Wd - 170 ? X(t) - 7 : X(t) + 7}" y="${Y(0) - 6}" font-size="11" fill="var(--up)" text-anchor="${X(t) > Wd - 170 ? "end" : "start"}">day ${t}: ${lab}</text>`).join("")
     + ticks.map(t => `<text x="${X(t)}" y="${Ht - 8}" text-anchor="middle" font-size="11" fill="var(--sub)">day ${t}</text>`).join("")
     + `<line x1="${l}" x2="${Wd - r}" y1="${Y(safety)}" y2="${Y(safety)}" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="5 4"/>`
     + `<line x1="${X(lead)}" x2="${X(lead)}" y1="${tp}" y2="${Ht - bt}" stroke="var(--sub)" stroke-width="1" stroke-dasharray="2 3"/><text x="${X(lead) + 4}" y="${Ht - bt - 6}" font-size="11" fill="var(--sub)">arrival</text>`
@@ -5794,10 +5794,15 @@ Pulse.on("ipplan", key => {
   const q = ipPlQty(x), loc = ipPl.data.currency || CUR, S = x.sources, w = x.windows.base;
   const sr = [["Real (opening + purchases − closing)", S.real], ["Recorded (assembly + sales)", S.recorded], ["Theoretical (sales × recipes)", S.theoretical], ["Purchases", S.purchases]];
   Pulse.pop({title: esc(x.group || `${x.item} · ${x.description}`), label: x.description, sub: esc(`${x.group ? x.codes.join(" + ") + " · " : ""}${x.uom} · every location`), body:
-    Pulse.tiles([{l: "Use per month", v: fmt(x.a, 1), s: `${fmt(x.daily, 2)} a day`}, {l: "Use until the next order", v: fmt(x.use_cover, 1), s: `${ipPl.data.cover_from} → ${ipPl.data.cover_to}`}, {l: "Stock now", v: fmt(x.stock, 1), s: x.days_left == null ? "" : `days of stock: ${fmt(x.days_left)}, until ${x.runout}`},
+    Pulse.tiles([{l: "Use per month", v: fmt(x.a, 1), s: `${fmt(x.daily, 2)} a day`}, {l: "Use until the next order", v: fmt(x.use_cover, 1), s: `${ipPl.data.cover_from} → ${ipPl.data.cover_to}`}, {l: "Stock now", v: fmt(x.stock, 1), s: (x.days_left == null ? "" : `days of stock: ${fmt(x.days_left)}, until ${x.runout}`) + `<br><a href="#ipWhere" data-ipwhere="1">where it is ↓</a>`},
       {l: "Open orders", v: fmt(x.open, 1), s: `${fmt(x.open_orders.length)} order(s) of every vendor`}, {l: "At arrival", v: fmt(x.at_arrival, 1), s: `on ${ipPl.data.arrival}`, cls: x.at_arrival < 0 ? "up" : ""},
       {l: "Recommended", v: fmt(x.recommended, 1), s: `worked out ${fmt(x.worked, 1)}${x.pack ? `, pack ${fmt(x.pack)}` : ""}${x.moq ? `, min ${fmt(x.moq)}` : ""}`}])
     + `<p class="meta">${esc(x.why)}${x.factor ? ` Seasonality factor ${fmt(x.factor, 2)}${x.season_on ? " (applied)" : " (not applied)"}.` : ""}</p>`
+    + `<div id="ipWhere">` + Pulse.panel("Where the stock is", Pulse.list([["Location"]].concat(x.codes.length > 1 ? x.codes.map(c => [c, 1]) : []).concat([[`Total (${x.uom})`, 1], ["Share", 1]]),
+        x.where.map(r => ({cells: [esc(r.location) + (r.location === x.receiving ? " " + ipPill("receiving", "") : "")].concat(x.codes.length > 1 ? x.codes.map(c => r.codes[c] == null ? "–" : fmt(r.codes[c], 1)) : [])
+          .concat([`<b>${fmt(r.qty, 1)}</b>`, x.stock_all ? fmt(r.qty / x.stock_all * 100, 1) + "%" : "–"])}))
+          .concat(x.where.length ? [{cells: ["<b>Every location</b>"].concat(x.codes.length > 1 ? x.codes.map(c => fmt(x.where.reduce((a, r) => a + (r.codes[c] || 0), 0), 1)) : []).concat([`<b>${fmt(x.stock_all, 1)}</b>`, "100%"])}] : []),
+        {none: "No stock at any location."}), x.codes.length > 1 ? esc(x.codes.map(c => `${c}: ${x.descriptions[c] || ""}`).join(" · ")) : "from the open item ledger entries") + `</div>`
     + Pulse.panel("Stock day by day", ipPlChart(x, q), `day 0 = today; open orders on their expected date`)
     + Pulse.panel("Consumption per month, by source", Pulse.list([["Source"], [`${x.uom} / month`, 1]], sr.map(([l, v]) => ({cells: [esc(l), v == null ? "–" : fmt(v, 1)]})).concat([{cells: [`of which sales to customers from the warehouses${x.customer_out ? " (left out)" : ""}`, x.sources.customer ? fmt(x.sources.customer, 1) : "–"]}, {cells: ["Difference recorded vs real", x.diff == null ? "–" : fmt(x.diff, 1) + "%"]}, {cells: [`<b>Used: ${esc(x.basis === "auto" ? "automatic" : (ipPl.data.bases || {})[x.basis] || x.basis)}${x.season_on && x.factor ? " × seasonality" : ""}</b>`, `<b>${fmt(x.a, 1)}</b>`]}])), `${esc(w.from)} → ${esc(w.to)}`)
     + Pulse.panel("Suppliers of the last 12 months", Pulse.list([["Vendor"], ["Share", 1], [`Quantity (${x.uom})`, 1], ["Deliveries", 1], ["Every (days)", 1], ["Last"], ["Last price", 1], [`Last (${loc})`, 1], [`Average (${loc})`, 1]],
@@ -5806,6 +5811,7 @@ Pulse.on("ipplan", key => {
     + Pulse.panel("Open purchase orders", Pulse.list([["Order"], ["Vendor"], ["Status"], ["Expected"], [x.uom, 1]], x.open_orders.map(o => ({cells: [esc(o.order), esc(o.vendor), esc(o.status), esc(o.expected || "–"), fmt(o.qty, 1)]})), {none: "None."}))
     + `<p class="meta">BC keeps no order date on a posted invoice and deletes an order once it is invoiced, so the lead time a vendor really took cannot be read: it is the one entered, kept with the vendor's plan.</p>`});
 });
+document.addEventListener("click", ev => { const a = ev.target.closest("[data-ipwhere]"); if (!a) return; ev.preventDefault(); const w = document.getElementById("ipWhere"); if (w) w.scrollIntoView({behavior: "smooth", block: "start"}); });
 // products: similar codes joined (e.g. Ribeye = KR4113E + 008079), counted together
 function ipPlGroups(){
   const G = (ipPl.data || {}).groups || [];

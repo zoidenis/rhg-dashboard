@@ -81,6 +81,8 @@ class Planner(unittest.TestCase):
         self.assertEqual(x["key"], "Ribeye")
         self.assertEqual(x["a"], 330.0)
         self.assertEqual(x["stock"], 450.0)
+        # where: MAGAZINE 300 and LIFT 100 of KR4113E; the 50 kg of 008079 not split by location in the test data
+        self.assertEqual([(w["location"], w["qty"]) for w in x["where"]], [("MAGAZINE", 300.0), ("LIFT", 100.0), ("(not split by location)", 50.0)])
         with self.assertRaises(ValueError):
             planner.save_group("SALT", "Other", ["008079", "X1"], "erjon")
         # theoretical not available: back to automatic, said
