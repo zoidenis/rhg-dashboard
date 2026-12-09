@@ -539,6 +539,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 #v-importpo .ip-chip button{border:0;background:none;cursor:pointer;color:var(--sub);font-size:12px}
 #v-importpo .ip-pitems{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}
 #v-importpo tr.ip-dim td{opacity:.55}
+#v-importpo table.ip-t td .s.nw{white-space:nowrap}
 #v-importpo .ip-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--warn);margin-right:8px;animation:ipPulse 1.2s ease-in-out infinite}
 #ipPTable input{width:100%;min-width:80px;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 7px;color:var(--ink);font:inherit;font-size:12.5px;text-align:right}
 @media (max-width:640px){#v-importpo .ip-pg{grid-template-columns:repeat(2,minmax(0,1fr))} #v-importpo .ip-pg .ip-pv{grid-column:1/-1}}
@@ -1154,7 +1155,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
           <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="mini" id="ipPRead" type="button">Read BC again</button></div></div>
         <div class="ip-pg">
           <label class="field ip-pv">Vendor<input id="ipPV" list="ipPVl" placeholder="code or name, e.g. Meat 2000" autocomplete="off"><datalist id="ipPVl"></datalist></label>
-          <label class="field">History<select id="ipPM"><option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option><option value="6" selected>6 months</option><option value="9">9 months</option><option value="12">12 months</option></select></label>
+          <label class="field">History<select id="ipPM"><option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option><option value="6" selected>6 months</option><option value="9">9 months</option><option value="12">12 months</option></select><span class="meta" id="ipPMh" style="font-weight:400;min-height:15px"></span></label>
           <label class="field">Lead time (days)<input id="ipPL" type="number" min="0" placeholder="days"></label>
           <label class="field">Days to the next order<input id="ipPN" type="number" min="0" value="60"></label>
           <label class="field">Safety stock (days)<input id="ipPS" type="number" min="0" value="14"></label>
@@ -5703,6 +5704,8 @@ function ipPlQty(x){ const v = ipPl.qty[x.key]; return v != null && v !== "" ? N
 function ipPlDraw(){
   const d = ipPl.data, L = d.lines || [], K = d.kpis || {}, loc = d.currency || CUR, cur = (d.vendor || {}).currency || "";
   $("ipPBody").hidden = false;
+  const WB = (L[0] && L[0].windows.base) || null;
+  $("ipPMh").textContent = WB ? `${WB.from} → ${WB.to}` : "";
   const notes = [];
   if (!d.lead_set) notes.push(`<span class="up">Enter the lead time: until then the order is counted as arriving today.</span>`);
   if ((d.theory || {}).pending) notes.push("The theoretical use (sales × recipes) is still being read from Finance.");
@@ -5728,9 +5731,9 @@ function ipPlDraw(){
       const q = ipPlQty(x), price = x.this_vendor ? `${fmt(x.this_vendor.last_price, 2)} ${esc(x.this_vendor.currency || loc)}<span class="s">this vendor, ${esc(x.this_vendor.last_date)}</span>`
         : x.unit_local ? `${fmt(x.unit_local)} ${esc(loc)}<span class="s">${x.suppliers.length ? "last paid, " + esc(x.suppliers[0].name.split(" ").slice(0, 2).join(" ")) : "item card"}</span>` : "–";
       return `<tr class="${q > 0 ? "" : "ip-dim"}" data-pulse="ipplan|${esc(x.key)}" tabindex="0"><td><b>${esc(x.group ? x.group : x.item)}</b>${x.group ? ` ${ipPill("product", "")}` : ""}<span class="s">${esc(x.group ? x.codes.join(" + ") : x.description)} · ${esc(x.uom)}</span></td>
-        <td class="num">${fmt(x.a, 1)}<span class="s">${esc(x.basis === "auto" ? "automatic" : (d.bases || {})[x.basis] || x.basis)}${x.customer_out && x.sources.customer ? ", without customer sales" : ""}</span></td>
-        <td class="num">${fmt(x.use_cover, 1)}<span class="s">${esc(d.cover_from || "")} → ${esc(d.cover_to || "")}</span></td><td class="num">${fmt(x.stock, 1)}</td>
-        <td class="num ${x.days_left != null && x.days_left < d.lead ? "up" : ""}">${x.days_left == null ? "–" : fmt(x.days_left)}<span class="s">${x.runout ? "until " + esc(x.runout) : "no use"}</span></td>
+        <td class="num">${fmt(x.a, 1)}<span class="s">${esc(x.basis === "auto" ? "automatic" : (d.bases || {})[x.basis] || x.basis)}${x.customer_out && x.sources.customer ? ", without customer sales" : ""}</span><span class="s nw">${esc(x.windows.base.from)} → ${esc(x.windows.base.to)}</span></td>
+        <td class="num">${fmt(x.use_cover, 1)}<span class="s nw">${esc(d.cover_from || "")} → ${esc(d.cover_to || "")}</span></td><td class="num">${fmt(x.stock, 1)}</td>
+        <td class="num ${x.days_left != null && x.days_left < d.lead ? "up" : ""}">${x.days_left == null ? "–" : fmt(x.days_left)}<span class="s nw">${x.runout ? "until " + esc(x.runout) : "no use"}</span></td>
         <td class="num">${fmt(x.open, 1)}${x.open_orders.length ? `<span class="s">${fmt(x.open_orders.length)} order(s)</span>` : ""}</td>
         <td class="num ${x.at_arrival < 0 ? "up" : ""}">${fmt(x.at_arrival, 1)}</td><td class="num"><b>${fmt(x.recommended, 1)}</b></td>
         <td class="num"><input class="num" data-ipq2="${esc(x.key)}" value="${esc(ipPl.qty[x.key] ?? "")}" placeholder="${esc(fmt(x.recommended, 1))}" inputmode="decimal"></td>
