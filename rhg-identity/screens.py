@@ -125,6 +125,8 @@ PURCHASING = [
     ("reqs", "Buying", "Buying & prices", "byTabs", [
         ("reqs", "Requisitions", "location", ["purchasing.orders.view"]),
         ("po", "Purchase orders", "location", ["purchasing.orders.view"]),
+        # the import purchase approval form, from BC to the signatures (Geri, 9 Dec 2026; importpo.py)
+        ("importpo", "Import orders", "company", ["purchasing.orders.view"]),
         ("invoices", "Invoices", "location", ["purchasing.invoices.view"]),
         ("streams", "Purchase types", "location", ["purchasing.spend.view"]),
         ("services", "Services & CAPEX", "location", ["purchasing.spend.view"]),

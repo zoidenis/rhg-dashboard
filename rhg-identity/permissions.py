@@ -37,6 +37,10 @@ PERMISSIONS = {
     "purchasing.settings.manage": "Change purchasing thresholds",
     "purchasing.export":          "Export purchasing data",
     "purchasing.negotiations.edit": "Enter proposed prices and negotiation scenarios",
+    "purchasing.importpo.prepare": "Prepare import order forms and send them for approval",
+    "purchasing.importpo.verify":  "Verify the consumption of an import order form (Cost Controller)",
+    "purchasing.importpo.approve": "Approve import order forms (Head of purchasing) and set their thresholds",
+    "purchasing.importpo.cfo":     "Approve import order forms as CFO (exceptions and large orders)",
     "finance.budget.edit":        "Build and change the budget (draft, send for review)",
     "finance.budget.approve":     "Approve or reopen the budget, the version exported for Business Central",
 
@@ -79,6 +83,10 @@ ACTIONS = {
     "purchasing.actions.manage": "Purchasing: create and update actions",
     "purchasing.settings.manage": "Purchasing: change thresholds and email settings",
     "purchasing.negotiations.edit": "Purchasing: enter proposed prices and negotiation scenarios (Negotiations)",
+    "purchasing.importpo.prepare": "Purchasing: prepare import order forms and send them (Buying → Import orders)",
+    "purchasing.importpo.verify": "Purchasing: verify the consumption of import order forms (Cost Controller)",
+    "purchasing.importpo.approve": "Purchasing: approve import order forms (Head of purchasing), their thresholds",
+    "purchasing.importpo.cfo": "Purchasing: approve import order forms as CFO (exceptions, large orders)",
     "finance.budget.edit": "Finance: build and change the budget (Budget & forecast → Build the budget)",
     "finance.budget.approve": "Finance: approve or reopen the budget; only the approved version is exported for BC",
     "unicorn.use": "Unicorn, the business analyst: the morning brief and the chat",
@@ -418,7 +426,15 @@ ADDED_SCREENS = {"platform.s.executive.audit": "platform.s.executive.budget",
                  # thresholds (CFO, Finance director) builds and approves it
                  "finance.s.budget.build": "finance.s.budget.budget",
                  "finance.budget.edit": "finance.settings.manage",
-                 "finance.budget.approve": "finance.settings.manage"}
+                 "finance.budget.approve": "finance.settings.manage",
+                 # Buying → Import orders (9 Dec 2026): whoever reads the purchase orders and the cost controllers
+                 # (Recipe integrity); prepare: who manages purchasing actions; verify: the cost controllers; approve:
+                 # who sets the purchasing thresholds (Head of purchasing); CFO: who sets the finance thresholds
+                 "purchasing.s.reqs.importpo": ("purchasing.s.reqs.po", "finance.s.inventory.recipes"),
+                 "purchasing.importpo.prepare": "purchasing.actions.manage",
+                 "purchasing.importpo.verify": "finance.s.inventory.recipes",
+                 "purchasing.importpo.approve": "purchasing.settings.manage",
+                 "purchasing.importpo.cfo": "finance.settings.manage"}
 # Screens taken out of the catalogue: removed from every role once ADDED_SCREENS has passed them on.
 REMOVED_SCREENS = ("purchasing.s.live", "finance.s.sales.today", "finance.s.cash.today", "finance.s.kartela.today", "finance.s.inventory.today",
                    "finance.s.budget.today", "finance.s.assets.today", "purchasing.s.exceptions.today",

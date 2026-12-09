@@ -473,6 +473,71 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 .rg-sec{margin:6px 0 18px}.rg-sec>h3{margin:0 0 4px;font-size:14px}
 .rg-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:8px 24px}
 @media (max-width:760px){.rg-panel{grid-template-columns:minmax(0,1fr)}}
+/* Buying → Import orders (importpo.py) */
+#v-importpo .ip-steps{display:flex;gap:0;list-style:none;margin:12px 0 4px;padding:0;flex-wrap:wrap}
+#v-importpo .ip-steps li{flex:1 1 120px;position:relative;padding:8px 10px 8px 30px;font-size:12px;font-weight:600;color:var(--sub);border-top:3px solid var(--line)}
+#v-importpo .ip-steps li::before{content:"";position:absolute;left:8px;top:10px;width:14px;height:14px;border-radius:50%;border:2px solid var(--line);background:var(--card);box-sizing:border-box}
+#v-importpo .ip-steps li.done{color:var(--ink);border-top-color:var(--down)} #v-importpo .ip-steps li.done::before{background:var(--down);border-color:var(--down)}
+#v-importpo .ip-steps li.on{color:var(--ink);border-top-color:var(--warn)} #v-importpo .ip-steps li.on::before{border-color:var(--warn);background:var(--warn-bg)}
+#v-importpo .ip-steps li.bad{color:var(--up);border-top-color:var(--up)} #v-importpo .ip-steps li.bad::before{background:var(--up);border-color:var(--up)}
+#v-importpo .ip-steps li.skip{opacity:.45}
+#v-importpo .ip-steps li small{display:block;font-weight:400;color:var(--sub);margin-top:2px}
+#v-importpo .ip-sec{margin-bottom:16px}
+#v-importpo .ip-sec h2 .ip-n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:var(--ink);color:var(--card);font-size:12px;margin-right:8px;vertical-align:2px}
+#v-importpo .ip-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 14px;margin-top:10px}
+#v-importpo .ip-kv{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--sub);font-weight:600}
+#v-importpo .ip-kv b{font-size:13.5px;color:var(--ink);font-weight:600}
+#v-importpo .ip-kv b.up{color:var(--up)}
+#v-importpo .ip-grid .field input[type=checkbox]{width:auto}
+#v-importpo .ip-check{display:flex;gap:8px;align-items:flex-start;font-size:13px;font-weight:600;color:var(--ink);grid-column:1/-1}
+#v-importpo .ip-check input{margin-top:3px}
+#v-importpo table.ip-t{width:100%;border-collapse:collapse;font-size:12.5px}
+#v-importpo table.ip-t th{font-size:11.5px;text-align:left;color:var(--sub);font-weight:600;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+#v-importpo table.ip-t td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+#v-importpo table.ip-t td.num,#v-importpo table.ip-t th.num{text-align:right;white-space:nowrap}
+#v-importpo table.ip-t tr.tot td{font-weight:700;border-bottom:0}
+#v-importpo table.ip-t tr[data-pulse]{cursor:pointer} #v-importpo table.ip-t tr[data-pulse]:hover td{background:var(--bg)}
+#v-importpo table.ip-t input,#v-importpo table.ip-t select{width:100%;min-width:70px;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 7px;color:var(--ink);font:inherit;font-size:12.5px}
+#v-importpo table.ip-t input.num{text-align:right}
+#v-importpo table.ip-t td:first-child{min-width:210px}
+#v-importpo table.ip-t select{min-width:140px}
+#v-importpo table.ip-t td .s{display:block;color:var(--sub);font-size:11px;margin-top:2px;white-space:normal}
+#v-importpo .ip-miss{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:10px 14px;margin-top:12px;font-size:12.5px}
+#v-importpo .ip-miss ul{margin:6px 0 0;padding-left:18px} #v-importpo .ip-miss li{margin:2px 0}
+#v-importpo .ip-err{background:var(--up-bg);color:var(--up);border-radius:12px;padding:10px 14px;margin-top:12px;font-size:12.5px;font-weight:600}
+#v-importpo .ip-read{display:flex;gap:10px;align-items:center;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:10px 14px;margin-top:12px;font-size:12.5px;color:var(--sub)}
+#v-importpo .ip-read::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--warn);animation:ipPulse 1.2s ease-in-out infinite}
+@keyframes ipPulse{50%{opacity:.25}}
+#v-importpo .ip-ck{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+#v-importpo .ip-ck li{display:flex;gap:9px;font-size:13px;align-items:flex-start}
+#v-importpo .ip-ck li span:first-child{flex:0 0 20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
+#v-importpo .ip-ck .y span:first-child{background:var(--down-bg);color:var(--down)} #v-importpo .ip-ck .n span:first-child{background:var(--up-bg);color:var(--up)} #v-importpo .ip-ck .u span:first-child{background:var(--bg);color:var(--sub)}
+#v-importpo .ip-ev{list-style:none;margin:8px 0 0;padding:0;border-left:2px solid var(--line)}
+#v-importpo .ip-ev li{position:relative;padding:4px 0 10px 16px;font-size:12.5px}
+#v-importpo .ip-ev li::before{content:"";position:absolute;left:-6px;top:8px;width:10px;height:10px;border-radius:50%;background:var(--card);border:2px solid var(--sub)}
+#v-importpo .ip-ev li.k::before{border-color:var(--down);background:var(--down)} #v-importpo .ip-ev li.x::before{border-color:var(--up);background:var(--up)}
+#v-importpo .ip-ev .w{color:var(--sub);font-size:11.5px} #v-importpo .ip-ev .c{margin-top:3px;background:var(--bg);border-radius:8px;padding:6px 9px}
+#v-importpo .ip-act{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+#v-importpo .ip-act h3{margin:0 0 8px;font-size:14px}
+#v-importpo .ip-act textarea{width:100%;box-sizing:border-box;min-height:60px;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--card);color:var(--ink);font:inherit;font-size:13px}
+#v-importpo .ip-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#v-importpo .ip-files{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#v-importpo .ip-file{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12.5px;background:var(--card)}
+#v-importpo .ip-file a{color:var(--ink);font-weight:600}
+#v-importpo .ip-file button{border:0;background:none;color:var(--up);cursor:pointer;font-size:13px;padding:0 2px}
+#v-importpo .ip-add{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+#v-importpo .ip-add .search{min-width:220px;flex:1 1 220px}
+#v-importpo .ip-flag{display:inline-block;margin:1px 4px 1px 0} #v-importpo .ip-flag .ng-pill{white-space:normal}
+#ipOrders td:nth-child(9){min-width:160px} #ipOrders td:nth-child(2){min-width:180px}
+#ipShow{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--ink);font:inherit;font-size:13px}
+#v-importpo .kpi.ip-on{outline:2px solid var(--warn);outline-offset:-2px}
+.ip-new h3{margin:6px 0 6px;font-size:14px} .ip-new .ip-opts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.ip-new .ip-res{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:8px}
+.ip-new .ip-res div{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:12.5px;cursor:pointer}
+.ip-new .ip-res div:hover{background:var(--bg)} .ip-new .ip-res div.on{background:var(--down-bg)}
+.ip-new .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.ip-new .row .field{flex:1 1 200px}
+@media (max-width:760px){#v-importpo .ip-steps li{flex-basis:45%} #v-importpo .card-head{flex-direction:column;align-items:stretch}}
 </style>
 <!-- brand layer last, so the Revo tokens override the built-in defaults -->
 <link rel="stylesheet" href="/brand.css">
@@ -503,6 +568,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
     <button data-view="purch" id="purchNav">Purchasing</button>
     <button data-view="reqs" data-tab="Requisitions" data-group="Buying" style="display:none">Buying</button>
     <button data-view="po" data-parent="reqs" data-tab="Purchase orders" style="display:none">Purchase orders</button>
+    <button data-view="importpo" data-parent="reqs" data-tab="Import orders" style="display:none">Import orders</button>
     <button data-view="invoices" data-parent="reqs" data-tab="Invoices" style="display:none">Invoices</button>
     <button data-view="streams" data-parent="reqs" data-tab="Purchase types" style="display:none">Purchase types</button>
     <button data-view="services" data-parent="reqs" data-tab="Services &amp; CAPEX" style="display:none">Services &amp; CAPEX</button>
@@ -1004,7 +1070,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 
   <section class="view" id="v-reqs">
     <div class="ov-tabs pu-tabs" id="puTabs" role="tablist" aria-label="Purchasing"><button data-t="reqs" class="on" role="tab" aria-selected="true">Buying</button><button data-t="compare" role="tab" aria-selected="false">Prices &amp; contracts</button><button data-t="suppliers" role="tab" aria-selected="false">Supplier performance</button><button data-t="purchasers" role="tab" aria-selected="false">Purchaser performance</button></div>
-    <div class="ov-tabs" id="byTabs" role="tablist"><button data-t="reqs" class="on" role="tab" aria-selected="true">Requisitions <span class="count" id="reqCount">0</span></button><button data-t="po" role="tab" aria-selected="false">Purchase orders <span class="count n" id="poAll" title="Open purchase orders in Business Central">0</span><span class="count" id="poCount" hidden title="Orders that need attention">0</span></button><button data-t="invoices" role="tab" aria-selected="false">Invoices</button><button data-t="streams" role="tab" aria-selected="false">Purchase types</button><button data-t="services" role="tab" aria-selected="false">Services &amp; CAPEX</button><button data-t="buyloc" role="tab" aria-selected="false">Location intelligence</button><button data-t="buycharts" role="tab" aria-selected="false">Purchasing charts</button></div>
+    <div class="ov-tabs" id="byTabs" role="tablist"><button data-t="reqs" class="on" role="tab" aria-selected="true">Requisitions <span class="count" id="reqCount">0</span></button><button data-t="po" role="tab" aria-selected="false">Purchase orders <span class="count n" id="poAll" title="Open purchase orders in Business Central">0</span><span class="count" id="poCount" hidden title="Orders that need attention">0</span></button><button data-t="importpo" role="tab" aria-selected="false">Import orders</button><button data-t="invoices" role="tab" aria-selected="false">Invoices</button><button data-t="streams" role="tab" aria-selected="false">Purchase types</button><button data-t="services" role="tab" aria-selected="false">Services &amp; CAPEX</button><button data-t="buyloc" role="tab" aria-selected="false">Location intelligence</button><button data-t="buycharts" role="tab" aria-selected="false">Purchasing charts</button></div>
     <div id="reqSetup"></div>
     <div id="reqBody">
       <div class="kpis five" id="reqKpis"></div>
@@ -1067,6 +1133,29 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
       <div class="po-chips" id="poChips" role="group" aria-label="Show"></div>
       <div class="scroll"><table id="poTable"></table></div>
     </div>
+  </section>
+
+  <section class="view" id="v-importpo">
+    <div id="ipList">
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head"><div><h2>Import orders <span class="ng-pill warn" title="Until the first forms are approved in pulse">Pilot</span></h2>
+          <p class="hint">The import purchase approval form: the purchases, the consumption Business Central recorded, the stock and the recipes compared before an import quantity is ordered; then the quantity, the full cost, the risks and the signatures. Required for every order to an import vendor (Vendor Posting Group HUAJ). Nothing is written to Business Central: the order is released there after approval.</p></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="mini dark" id="ipNew" type="button" hidden>New form</button><button class="mini" id="ipSet" type="button" hidden>Thresholds</button><button class="mini" id="ipRefresh" type="button">Read again</button></div></div>
+        <div class="kpis five" id="ipKpis"></div>
+        <p class="meta" id="ipMsg"></p>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head"><div><h2>Import orders in Business Central</h2><p class="hint">Every open purchase order of an import vendor with its form. Released without an approved form and changed after approval come first.</p></div>
+          <input class="search" id="ipSearch" placeholder="Search order, vendor or purchaser" aria-label="Search the import orders"></div>
+        <div class="scroll"><table id="ipOrders" data-nosort></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Forms</h2><p class="hint">Every import form of the company, the newest first. Click one to open it.</p></div>
+          <select id="ipShow" aria-label="Show"><option value="">Every form</option><option value="wait">Waiting for you</option><option value="open">In progress</option><option value="draft">Draft</option><option value="verification">Cost controller verifies</option><option value="approval">Head of purchasing approves</option><option value="cfo">CFO approves</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></div>
+        <div class="scroll"><table id="ipForms" data-nosort></table></div>
+      </div>
+    </div>
+    <div id="ipForm" hidden></div>
   </section>
 
   <section class="view" id="v-purchasers">
@@ -4726,7 +4815,7 @@ function pcPareto(){
 }
 window.addEventListener("resize", () => { if ($("v-buycharts") && $("v-buycharts").classList.contains("on") && data) { pcVariance(); pcPareto(); } });
 // Buying and Prices & contracts: views under one menu item each, with one tab bar on top of the open one
-var TAB_BARS = {byTabs: ["reqs", "po", "invoices", "streams", "services", "buyloc", "buycharts"],
+var TAB_BARS = {byTabs: ["reqs", "po", "importpo", "invoices", "streams", "services", "buyloc", "buycharts"],
                 pcTabs: ["compare", "contracts", "savings", "prices", "locations", "items", "negotiations"],
                 spTabs: ["suppliers", "suploc", "supco"]};
 function pcTabsSync(view){
@@ -4791,6 +4880,7 @@ document.querySelectorAll("#nav button:not(#purchNav)").forEach(b => b.onclick =
   if (b.dataset.view === "savings" && !svData) svQuick("lastmonth");
   if (b.dataset.view === "prices" && !pqData) pqWeek("1");
   if (b.dataset.view === "negotiations" && !ngData) ngQuick("lastmonth");
+  if (b.dataset.view === "importpo") { if (ipCur) ipOpen(ipCur.id, true); else ipLoad(); }
   // the screen is part of the address, so a link from the control center can open it
   if (history.replaceState) history.replaceState(null, "", (b.dataset.view === "overview" ? location.pathname : "#" + b.dataset.view).replace(/^#/, location.search + "#"));
   pcTabsSync(b.dataset.view);
@@ -5131,6 +5221,419 @@ document.addEventListener("click", e => {
   svTree();
 });
 document.addEventListener("keydown", e => { const r = e.target.closest && e.target.closest("#svTree tr[data-svt]"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); r.click(); } });
+// ---------- Buying → Import orders: the import purchase approval form (importpo.py, /api/importpo) ----------
+let ipData = null, ipCur = null, ipTimer = null, ipShowSt = "", ipKpiF = "";
+const IP_ST = {draft: ["Draft", ""], verification: ["Cost controller verifies", "warn"], approval: ["Head of purchasing approves", "warn"],
+  cfo: ["CFO approves", "warn"], approved: ["Approved", "good"], rejected: ["Rejected", "up"]};
+const IP_RES = {ok: ["Go on: real consumption", "good"], lower: ["Go on: the lower of the two", "warn"], stop: ["Stop: the Cost Controller verifies", "up"],
+  no_basis: ["Stop: no real consumption", "up"]};
+const IP_ACT = {created: "Created", edited: "Edited", submitted: "Prepared and sent", verified: "Verified the consumption", approve: "Approved",
+  approve_changed: "Approved with changed quantities", reject: "Rejected", return: "Sent back for changes", attached: "File attached",
+  "removed file": "File removed", linked: "Order linked"};
+const IP_STORE = {chilled: "Fresh / chilled", frozen: "Frozen / dry"};
+const ipPill = (t, c) => `<span class="ng-pill ${c || ""}">${esc(t)}</span>`;
+const ipCo = () => $("company").value || "";
+const ipN = (v, d = 2) => v == null || v === "" ? "–" : fmt(v, d);
+const ipPct = v => v == null ? "–" : `${fmt(v, 1)}%`;
+async function ipPost(what, body){
+  const r = await fetch("/api/importpo/" + what, {method: "POST", headers: {"Content-Type": "application/json", "X-Requested-With": "RHG-Purchasing"},
+    body: JSON.stringify(Object.assign({company: ipCo()}, body))});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "The request failed.");
+  return j;
+}
+async function ipLoad(){
+  if (ipCur) return;
+  $("ipMsg").textContent = "Reading the import orders from Business Central…";
+  try {
+    const r = await fetch("/api/importpo?" + new URLSearchParams({company: ipCo()}));
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "failed");
+    ipData = j; $("ipMsg").textContent = j.error || "";
+    ipRender();
+  } catch (e) { $("ipMsg").textContent = "Could not read: " + e.message; }
+}
+function ipRender(){
+  const d = ipData; if (!d) return;
+  const can = d.can || {}, O = d.orders || [], F = d.forms || [];
+  $("ipNew").hidden = !can.prepare; $("ipSet").hidden = !can.settings;
+  const n = f => O.filter(o => o.flags.includes(f)).length;
+  const open = F.filter(f => !["approved", "rejected"].includes(f.status)).length;
+  const tile = (k, l, v, s, cls) => `<div class="card kpi clickable${ipKpiF && ipKpiF === k ? " ip-on" : ""}" data-ipk="${k}" role="button" tabindex="0"><div class="l">${esc(l)}</div><div class="v ${cls || ""}">${v}</div><div class="s">${esc(s)}</div></div>`;
+  $("ipKpis").innerHTML = tile("wait", "Waiting for you", fmt(d.waiting.length), "forms at a step that is yours", d.waiting.length ? "warn" : "")
+    + tile("", "Import orders open in BC", fmt(O.length), "orders of the import vendors (HUAJ)")
+    + tile("Released without an approved form", "Released without approval", fmt(n("Released without an approved form")), "released in BC, no approved form", n("Released without an approved form") ? "up" : "")
+    + tile("Quantities changed after approval", "Changed after approval", fmt(n("Quantities changed after approval")), "the order differs from what was approved", n("Quantities changed after approval") ? "up" : "")
+    + tile("No form yet", "Without a form", fmt(n("No form yet")), `open orders still to be prepared · ${fmt(open)} form(s) in progress`, n("No form yet") ? "warn" : "");
+  document.querySelectorAll("#ipKpis [data-ipk]").forEach(t => t.onclick = () => {
+    const k = t.dataset.ipk; ipKpiF = ipKpiF === k ? "" : k;
+    if (k === "wait" || k === "open") { ipShowSt = ipKpiF ? k : ""; $("ipShow").value = ipShowSt; }
+    ipRender();
+  });
+  const q = ($("ipSearch").value || "").trim().toLowerCase();
+  const flagF = ipKpiF && !["wait", "open", ""].includes(ipKpiF) ? ipKpiF : "";
+  const rows = O.filter(o => (!q || `${o.no} ${o.vendor} ${o.vendor_no} ${o.purchaser}`.toLowerCase().includes(q)) && (!flagF || o.flags.includes(flagF)));
+  $("ipOrders").innerHTML = `<tr><th>Order</th><th>Vendor</th><th>Order date</th><th>Status in BC</th><th>Purchaser</th><th class="num">Amount</th><th>Expected</th><th>Form</th><th>Attention</th><th></th></tr>`
+    + (rows.map(o => `<tr><td><b>${esc(o.no)}</b></td><td>${esc(o.vendor)}<div class="meta">${esc(o.vendor_no)}</div></td><td>${esc(o.order_date || "–")}</td>
+        <td>${esc(o.status || "–")}</td><td>${esc(o.purchaser || "–")}</td><td class="num">${fmt(o.amount, 2)} ${esc(o.currency || CUR)}</td><td>${esc(o.expected || "–")}</td>
+        <td>${o.form ? ipPill(`No. ${o.form} · ${(IP_ST[o.form_status] || [o.form_status])[0]}`, (IP_ST[o.form_status] || [])[1]) : "–"}</td>
+        <td>${o.flags.map(f => `<span class="ip-flag">${ipPill(f, f === "No form yet" ? "warn" : "up")}</span>`).join("") || ""}</td>
+        <td>${o.form ? `<button class="mini" data-ipopen="${o.form}" type="button">Open form</button>` : can.prepare ? `<button class="mini dark" data-ipnewpo="${esc(o.no)}" type="button">Prepare form</button>` : ""}</td></tr>`).join("")
+      || `<tr><td colspan="10" class="meta">${O.length ? "No order matches." : "No open order of an import vendor in Business Central."}</td></tr>`);
+  const wait = new Set(d.waiting.map(f => f.id));
+  const st = $("ipShow").value;
+  const fr = F.filter(f => !st || (st === "wait" ? wait.has(f.id) : st === "open" ? !["approved", "rejected"].includes(f.status) : f.status === st));
+  $("ipForms").innerHTML = `<tr><th>No.</th><th>Order</th><th>Vendor</th><th>Status</th><th>Prepared by</th><th>Created</th><th>Last change</th><th class="num">Amount</th><th></th></tr>`
+    + (fr.map(f => `<tr data-ipopen="${f.id}" style="cursor:pointer"><td><b>${f.id}</b></td><td>${esc(f.po_no || "before the order")}</td><td>${esc(f.vendor_name || f.vendor_no)}</td>
+        <td>${ipPill((IP_ST[f.status] || [f.status_label])[0], (IP_ST[f.status] || [])[1])}${wait.has(f.id) ? " " + ipPill("Your step", "warn") : ""}</td><td>${esc(f.created_by)}</td>
+        <td>${esc((f.created_at || "").replace("T", " ").slice(0, 16))}</td><td>${esc((f.updated_at || "").replace("T", " ").slice(0, 16))}</td>
+        <td class="num">${f.amount == null ? "–" : fmt(f.amount, 2) + " " + esc(f.currency || "")}</td><td><button class="mini" data-ipopen="${f.id}" type="button">Open</button></td></tr>`).join("")
+      || `<tr><td colspan="9" class="meta">${F.length ? "No form in this view." : "No form yet. Prepare one from an order above, or with New form."}</td></tr>`);
+}
+$("ipSearch").oninput = () => ipRender();
+$("ipShow").onchange = () => { ipShowSt = $("ipShow").value; ipKpiF = ""; ipRender(); };
+$("ipRefresh").onclick = () => { ipData = null; ipLoad(); };
+$("v-importpo").addEventListener("click", ev => {
+  const o = ev.target.closest("[data-ipopen]"); if (o) { ev.preventDefault(); ipOpen(Number(o.dataset.ipopen)); return; }
+  const n = ev.target.closest("[data-ipnewpo]"); if (n) { ev.preventDefault(); ipCreate({po_no: n.dataset.ipnewpo}); }
+});
+async function ipCreate(body){
+  try { const j = await ipPost("create", body); if (Pulse.close) Pulse.close(); const bd = $("pzBd"); if (bd) bd.classList.remove("show"); ipOpen(j.id); }
+  catch (e) { alertBox(e.message); }
+}
+function alertBox(text){ const m = $("ipFormMsg") && !$("ipForm").hidden ? $("ipFormMsg") : $("ipMsg"); m.innerHTML = `<span class="up">${esc(text)}</span>`; m.scrollIntoView({block: "nearest", behavior: "smooth"}); }
+
+// ---- a form
+async function ipOpen(id, quiet){
+  clearTimeout(ipTimer);
+  try {
+    const r = await fetch("/api/importpo/form?" + new URLSearchParams({company: ipCo(), id}));
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed");
+    const keep = ipFocus();
+    ipCur = j; $("ipList").hidden = true; $("ipForm").hidden = false;
+    ipDraw(); ipRefocus(keep);
+    if (!quiet) window.scrollTo({top: 0});
+    if (j.reading || (j.snapshot.theory || {}).pending) ipTimer = setTimeout(() => { if (ipCur && ipCur.id === id && $("v-importpo").classList.contains("on")) ipOpen(id, true); }, 3000);
+  } catch (e) { ipCur = null; $("ipForm").hidden = true; $("ipList").hidden = false; alertBox(e.message); }
+}
+function ipFocus(){
+  const a = document.activeElement; if (!a || !$("ipForm").contains(a) || !a.dataset) return null;
+  const key = a.dataset.ip || a.dataset.ipl || a.dataset.ipr || a.dataset.ipq || a.dataset.ipv || a.id; return key ? {key, s: a.selectionStart} : null;
+}
+function ipRefocus(k){
+  if (!k) return;
+  const el = [...$("ipForm").querySelectorAll("input,select,textarea")].find(x => (x.dataset.ip || x.dataset.ipl || x.dataset.ipr || x.dataset.ipq || x.dataset.ipv || x.id) === k.key);
+  if (el) { el.focus({preventScroll: true}); try { if (k.s != null && el.setSelectionRange) el.setSelectionRange(k.s, k.s); } catch (_) {} }
+}
+function ipBack(){ clearTimeout(ipTimer); ipCur = null; $("ipForm").hidden = true; $("ipList").hidden = false; ipData = null; ipLoad(); }
+async function ipSave(patch, reread){
+  try { await ipPost("save", {id: ipCur.id, patch, reread: !!reread}); await ipOpen(ipCur.id, true); }
+  catch (e) { alertBox(e.message); }
+}
+function ipSteps(v){
+  const ev = v.events || [], E = v.eval || {}, st = v.status;
+  const done = a => ev.some(e => e.action === a);
+  const last = a => [...ev].reverse().find(e => e.action === a);
+  const at = e => e ? `<small>${esc(e.who)} · ${esc(e.at.replace("T", " ").slice(0, 16))}</small>` : "";
+  const cc = E.needs_cc || done("verified") || st === "verification";
+  const cfo = E.needs_cfo || st === "cfo" || ev.some(e => e.step === "cfo" && e.action !== "edited");
+  const order = ["draft", "verification", "approval", "cfo", "approved"];
+  const pos = st === "rejected" ? 99 : order.indexOf(st);
+  const step = (k, label, e, skip) => {
+    const i = order.indexOf(k);
+    const cls = skip ? "skip" : st === "rejected" && k === "approved" ? "bad" : i < pos || (st === "approved" && k === "approved") ? "done" : i === pos ? "on" : "";
+    return `<li class="${cls}">${label}${skip ? "<small>not needed</small>" : at(e)}</li>`;
+  };
+  const decided = [...ev].reverse().find(e => ["approve", "approve_changed", "reject"].includes(e.action));
+  return `<ol class="ip-steps">${step("draft", "Prepared", last("submitted"))}${step("verification", "Cost Controller", last("verified"), !cc)}
+    ${step("approval", "Head of purchasing", [...ev].reverse().find(e => e.step === "approval" && ["approve", "approve_changed"].includes(e.action)))}${step("cfo", "CFO", [...ev].reverse().find(e => e.step === "cfo" && ["approve", "approve_changed"].includes(e.action)), !cfo)}
+    ${step("approved", st === "rejected" ? "Rejected" : "Approved", st === "approved" || st === "rejected" ? decided : null)}</ol>`;
+}
+function ipDraw(){
+  const v = ipCur, E = v.eval, S = v.snapshot || {}, can = v.can || {}, I = v.inputs || {}, H = I.header || {};
+  const draft = v.status === "draft", edit = draft && can.prepare;
+  const T = (E || {}).totals || {}, cur = T.currency || (S.fx || {}).currency || "", loc = T.local || S.local || CUR;
+  const po = S.po || {}, vend = S.vendor || {}, hd = (E || {}).header || {};
+  const inp = (key, val, ph, type, cls) => edit ? `<input data-ip="${key}" value="${esc(val ?? "")}" placeholder="${esc(ph ?? "")}"${type ? ` type="${type}"` : ""}${cls ? ` class="${cls}"` : ""}>` : `<b>${esc(val === 0 || val ? val : "–")}</b>`;
+  let h = `<div class="card ip-sec"><div class="card-head"><div><button class="mini" id="ipBack" type="button">← Import orders</button>
+      <h2 style="margin-top:10px">Form no. ${v.id} · ${v.po_no ? "Order " + esc(v.po_no) : "Before the order"} · ${esc(vend.name || v.vendor_name || v.vendor_no)} ${ipPill((IP_ST[v.status] || [v.status_label])[0], (IP_ST[v.status] || [])[1])}</h2>
+      <p class="hint">${esc(v.company)} · prepared by ${esc(v.created_by)} on ${esc(v.created_at.replace("T", " ").slice(0, 16))} · read from Business Central ${esc((S.read_at || "–").replace("T", " ").slice(0, 16))}. Nothing is written to Business Central.</p></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${E ? `<button class="mini" id="ipPdf" type="button">Form (PDF)</button>` : ""}${E && can.export ? `<button class="mini" id="ipXlsx" type="button">Figures and ledger (Excel)</button>` : ""}
+      ${edit ? `<button class="mini" id="ipReread" type="button">Read BC again</button>` : ""}${can.prepare && !draft ? `<button class="mini" id="ipCopy" type="button">Copy to a new form</button>` : ""}</div></div>
+    ${ipSteps(v)}
+    ${v.reading || (S.theory || {}).pending ? `<div class="ip-read">${esc(v.reading || "Reading the theoretical use (sales × recipes) from Finance…")}</div>` : ""}
+    ${(S.errors || []).length ? `<div class="ip-err">${S.errors.map(esc).join("<br>")}</div>` : ""}
+    <p class="meta" id="ipFormMsg"></p>`;
+  if (!E) { $("ipForm").innerHTML = h + `<p class="meta">The figures are being read from Business Central.</p></div>`; ipBind(); return; }
+  const L = E.lines || [];
+  const stops = L.filter(x => ["stop", "no_basis"].includes(x.B.status) && !x.B.verified).length;
+  const maxH = Math.max(0, ...L.map(x => x.C.h || 0));
+  const tile = (l, val, s, cls) => `<div class="card kpi"><div class="l">${esc(l)}</div><div class="v ${cls || ""}">${val}</div><div class="s">${s}</div></div>`;
+  h += `<div class="kpis five" style="margin-top:12px">`
+    + tile("Order value", `${fmt(T.value, 2)} <small>${esc(cur)}</small>`, T.value_local != null && cur !== loc ? `${fmt(T.value_local)} ${esc(loc)} at ${ipN((S.fx || {}).rate, 4)}` : `${fmt(T.lines)} line(s)`)
+    + tile("Landed cost", `${fmt(T.landed)} <small>${esc(loc)}</small>`, `with ${fmt(T.extras)} ${esc(loc)} transport, customs, excise and other`)
+    + tile("Lines that stop", `${fmt(stops)} <small>/ ${fmt(L.length)}</small>`, stops ? "the Cost Controller verifies before approval" : "purchases, consumption and stock agree", stops ? "up" : "")
+    + tile("Months held after arrival", fmt(maxH, 1), E.exceptions.length ? `above the limit: ${esc(E.exceptions.join(", "))}` : "the longest line, stock + open orders + this order", E.exceptions.length ? "up" : "")
+    + tile("Signatures", E.needs_cfo ? "+ CFO" : "Standard", `${E.needs_cc ? "Cost Controller, " : ""}Head of purchasing${E.needs_cfo ? ", CFO (exception or amount)" : ""}`, E.needs_cfo ? "warn" : "")
+    + `</div>`;
+  if (draft && E.missing.length) h += `<div class="ip-miss"><b>Before it can be sent (${fmt(E.missing.length)}):</b><ul>${E.missing.map(m => `<li>${esc(m)}</li>`).join("")}</ul></div>`;
+  h += `</div>`;
+  // A
+  const rate = (S.fx || {}).rate;
+  h += `<div class="card ip-sec"><div class="card-head"><div><h2><span class="ip-n">A</span>The order</h2><p class="hint">From Business Central: the order's header and the vendor's card. The fields below them are entered here.</p></div></div>
+    <div class="ip-grid">
+      <div class="ip-kv">Company in BC<b>${esc(v.company)}</b></div>
+      <div class="ip-kv">Purchase order in BC<b>${esc(v.po_no || "not created yet")}${po.status ? " · " + esc(po.status) : ""}</b></div>
+      <div class="ip-kv">Vendor<b>${esc(vend.no || v.vendor_no)} ${esc(vend.name || v.vendor_name)}</b></div>
+      <div class="ip-kv">Country of origin<b>${esc(po.country || vend.country || "–")}</b></div>
+      <div class="ip-kv">Purchaser Code<b class="${v.po_no && !po.purchaser ? "up" : ""}">${esc(po.purchaser || (v.po_no ? "missing on the order" : vend.purchaser || "–"))}</b></div>
+      <div class="ip-kv">Receiving location<b>${esc(hd.location || "MAGAZINE")}</b></div>
+      <div class="ip-kv">Requested receipt date<b class="${v.po_no && !po.requested ? "up" : ""}">${esc(po.requested || (v.po_no ? "missing on the order" : "–"))}</b></div>
+      <div class="ip-kv">Currency and rate<b>${esc(cur)}${cur !== loc ? ` · 1 ${esc(cur)} = ${rate ? fmt(rate, 4) : "?"} ${esc(loc)}` : ""}</b>${(S.fx || {}).date ? `<span class="meta">BC rate from ${esc(S.fx.date)}</span>` : ""}</div>
+      <div class="ip-kv">Payment terms<b>${esc(po.terms || vend.terms || "–")}</b></div>
+      ${po.incoterms || vend.incoterms ? `<div class="ip-kv">Delivery terms (Incoterms)<b>${esc(po.incoterms || vend.incoterms)}</b></div>` : ""}
+    </div>
+    <div class="ip-grid" style="margin-top:14px">
+      ${!po.incoterms && !vend.incoterms ? `<label class="field">Delivery terms (Incoterms)${inp("header.incoterms", H.incoterms, "not on the order: e.g. FCA, DAP")}</label>` : ""}
+      <label class="field">Vendor lead time (days)${inp("header.lead_days", edit ? H.lead_days : hd.lead_days, hd.lead_days != null ? String(hd.lead_days) : "from the vendor card", "number")}</label>
+      <label class="field">Days from arrival to the next order${inp("header.next_order_days", edit ? H.next_order_days : hd.next_order_days, String(hd.next_order_days ?? ""), "number")}</label>
+      <div class="ip-kv">Months covered (b)<b>${ipN(hd.cover_months)}</b><span class="meta">arrival ${esc(hd.arrival || "–")}</span></div>
+      ${!v.po_no ? `<label class="field">Currency of the offer${inp("header.currency", H.currency, vend.currency || loc)}</label>` : ""}
+      <label class="field">Transport (${esc(loc)})${inp("header.extra.transport", (H.extra || {}).transport, "estimate", "number")}</label>
+      <label class="field">Customs (${esc(loc)})${inp("header.extra.customs", (H.extra || {}).customs, "estimate", "number")}</label>
+      <label class="field">Excise (${esc(loc)})${inp("header.extra.excise", (H.extra || {}).excise, "estimate", "number")}</label>
+      <label class="field">Other costs (${esc(loc)})${inp("header.extra.other", (H.extra || {}).other, "estimate", "number")}</label>
+      <label class="field">Alternative offer: vendor${inp("header.alt_vendor", H.alt_vendor, E.alt_needed ? "required for this amount" : "optional")}</label>
+      <label class="field">Alternative offer: price${inp("header.alt_price", H.alt_price, "per unit, in its currency")}</label>
+      <label class="ip-check"><input type="checkbox" data-ip="header.season"${H.season ? " checked" : ""}${edit ? "" : " disabled"}> Apply seasonality: the months this order covers, a year earlier, against the same months as the basis a year earlier (factor per item in Section B)</label>
+      <label class="ip-check"><input type="checkbox" data-ip="header.menu_ok"${H.menu_ok ? " checked" : ""}${edit ? "" : " disabled"}> The head chef / operations confirmed the items stay on the menu and their recipes do not change</label>
+      <label class="field">Who confirmed it${inp("header.menu_who", H.menu_who, "name of the head chef / operations")}</label>
+    </div></div>`;
+  // the lines
+  h += `<div class="card ip-sec"><div class="card-head"><div><h2>Items of the order</h2><p class="hint">Quantities in the item's base unit. The quantity, the price and the shelf life of each line; shelf life, storage, pack and minimum order are remembered for the item's next form.</p></div></div>
+    <div class="scroll"><table class="ip-t" data-nosort><tr><th>Item</th><th>UoM</th><th class="num">On the order</th><th class="num">Quantity (g)</th><th class="num">Unit price (${esc(cur)})</th><th class="num">Shelf life (days)</th><th>Storage</th><th class="num">Pack</th><th class="num">Min. order</th><th class="num">Safety stock (c)</th>${edit && !v.po_no ? "<th></th>" : ""}</tr>`
+    + L.map(x => {
+      const li = (I.lines || {})[x.item] || {};
+      const cell = (f, val, ph) => edit ? `<input class="num" data-ipl="${esc(x.item)}|${f}" value="${esc(val ?? "")}" placeholder="${esc(ph ?? "")}" inputmode="decimal">` : esc(val || ph || "–");
+      return `<tr><td><b>${esc(x.item)}</b><span class="s">${esc(x.description)}${x.group ? " · " + esc(x.group) : ""}</span></td><td>${esc(x.uom)}</td>
+        <td class="num">${x.on_po ? ipN(x.po_qty, 2) + (x.po_uom && x.po_uom !== x.uom ? `<span class="s">${esc(x.po_uom)} × ${fmt(x.po_per, 3)}</span>` : "") : "–"}</td>
+        <td class="num">${cell("qty", li.qty, x.C.g)}${x.on_po && li.qty && Number(li.qty) !== x.po_qty ? `<span class="s up">differs from the order in BC</span>` : ""}</td>
+        <td class="num">${cell("price", li.price, x.D.price == null ? "" : x.D.price)}</td><td class="num">${cell("shelf_days", li.shelf_days, x.C.shelf_days ?? "days")}</td>
+        <td>${edit ? `<select data-ipl="${esc(x.item)}|storage"><option value="">${x.C.storage ? "" : "Choose…"}</option>${Object.entries(IP_STORE).map(([k, l]) => `<option value="${k}"${(li.storage || x.C.storage) === k ? " selected" : ""}>${l}${x.C.storage_hint === k && !li.storage ? " (from the description)" : ""}</option>`).join("")}</select>` : esc(IP_STORE[x.C.storage] || "–")}</td>
+        <td class="num">${cell("pack", li.pack, x.C.pack ?? "")}</td><td class="num">${cell("moq", li.moq, x.C.moq ?? "")}</td><td class="num">${cell("safety", li.safety, fmt(x.C.c, 2))}</td>
+        ${edit && !v.po_no ? `<td><button class="mini" data-ipdel="${esc(x.item)}" type="button" title="Remove the item">✕</button></td>` : ""}</tr>`;
+    }).join("") + `</table></div>`
+    + (edit && !v.po_no ? `<div class="ip-add"><input class="search" id="ipAddQ" placeholder="Add an item: code or name"><div id="ipAddRes" style="flex-basis:100%"></div></div>` : "")
+    + `</div>`;
+  // B
+  const W = hd.windows || {};
+  h += `<div class="card ip-sec"><div class="card-head"><div><h2><span class="ip-n">B</span>Need analysis</h2><p class="hint">Every location of the company, from the Item Ledger Entries: ${esc(W.base ? W.base[0] + " to " + W.base[W.base.length - 1] : "")} (${fmt((W.base || []).length)} months). Real consumption = opening stock + purchases − closing stock. Recorded = Assembly Consumption + Sale. Theoretical = the sales × today's recipes. Click a line for its detail.</p></div></div>
+    <div class="scroll"><table class="ip-t" data-nosort><tr><th>Item</th><th class="num">Purchases</th><th class="num">Recorded</th><th class="num">Adjustments − / +</th><th class="num">Real consumption</th><th class="num">Theoretical</th><th class="num">Out of ${esc(hd.location || "MAGAZINE")}</th><th class="num">Last year</th><th class="num">Difference</th><th>Result</th></tr>`
+    + L.map(x => {
+      const B = x.B, w = B.base, th = B.theory;
+      const mo = (t, m) => `${ipN(t)}<span class="s">${ipN(m)} / mo</span>`;
+      const res = IP_RES[B.status];
+      return `<tr data-pulse="ipitem|${esc(x.item)}" tabindex="0"><td><b>${esc(x.item)}</b><span class="s">${esc(x.description)}</span></td><td class="num">${mo(w.purchases, w.m.purchases)}</td>
+        <td class="num">${mo(w.recorded, w.m.recorded)}</td><td class="num">−${ipN(w.neg)} / +${ipN(w.pos)}</td><td class="num"><b>${ipN(w.real)}</b><span class="s">${ipN(w.m.real)} / mo</span></td>
+        <td class="num">${th ? `${ipN(th.qty)}<span class="s">${ipN(th.m)} / mo · ${ipPct(th.diff)}</span>` : `<span class="s">${(S.theory || {}).pending ? "reading…" : (S.theory || {}).error ? "not read" : "in no recipe sold"}</span>`}</td>
+        <td class="num">${mo(w.tout, w.m.tout)}</td><td class="num">${B.ly ? `${ipN(B.ly.m.real)} / mo<span class="s">same months</span>` : "–"}${B.season ? `<span class="s">${ipN(B.season.m.real)} / mo in the months covered${B.factor ? ` · factor ${fmt(B.factor, 2)}` : ""}</span>` : ""}</td>
+        <td class="num ${B.diff > v.params.diff_stop ? "up" : ""}">${ipPct(B.diff)}</td>
+        <td>${ipPill(res[0], res[1])}${B.verified ? `<span class="s">verified: ${ipN(B.verified.monthly)} / month by ${esc(B.verified.by)}</span>` : ""}</td></tr>`;
+    }).join("") + `</table></div>
+    <p class="meta">Up to ${fmt(v.params.diff_ok)}%: the real consumption is the basis; ${fmt(v.params.diff_ok)}–${fmt(v.params.diff_stop)}%: the lower of the two, with the reason; above ${fmt(v.params.diff_stop)}%, the theoretical use off by more, or no real consumption: the order stops until the Cost Controller verifies the recipes and the postings. Purchases come first when the sources disagree: they rest on invoices.
+    ${(S.theory || {}).error ? `<br><span class="up">Theoretical use: ${esc(S.theory.error)}</span>` : (S.theory || {}).method ? `<br>Theoretical: ${esc(S.theory.method)} Recipes read ${esc((S.theory.recipes_read_at || "").replace("T", " ").slice(0, 16))}.` : ""}</p></div>`;
+  // C
+  h += `<div class="card ip-sec"><div class="card-head"><div><h2><span class="ip-n">C</span>Quantity</h2><p class="hint">f = a × b + c − d − e. a = verified monthly consumption${H.season ? " (× seasonality)" : ""}; b = months covered (lead time + days to the next order); c = safety stock (${fmt(v.params.safety_days)} days of use unless set); d = stock now at every location; e = other open purchase orders. h = months the stock holds after arrival; it must stay within ${fmt(v.params.shelf_pct)}% of the shelf life and within ${fmt(v.params.max_cover_chilled)} months for fresh and chilled, ${fmt(v.params.max_cover_frozen)} for frozen and dry. An exception needs a written reason and the CFO.</p></div></div>
+    <div class="scroll"><table class="ip-t" data-nosort><tr><th>Item</th><th class="num">a</th><th class="num">b</th><th class="num">c</th><th class="num">d</th><th class="num">e</th><th class="num">f worked out</th><th class="num">rounded (pack / MOQ)</th><th class="num">g ordered</th><th class="num">h held</th><th class="num">i shelf life</th><th>j ≤ ${fmt(v.params.shelf_pct)}% of i</th><th>Max cover</th><th class="num">k</th><th>Reason (k)</th></tr>`
+    + L.map(x => {
+      const C = x.C, li = (I.lines || {})[x.item] || {};
+      const yn = b => b == null ? "–" : b ? ipPill("Yes", "good") : ipPill("No", "up");
+      return `<tr><td><b>${esc(x.item)}</b><span class="s">${esc(x.description)}</span></td><td class="num">${ipN(C.a)}</td><td class="num">${ipN(C.b)}</td><td class="num">${ipN(C.c)}</td>
+        <td class="num">${ipN(C.d)}</td><td class="num">${ipN(C.e)}</td><td class="num"><b>${ipN(C.f)}</b></td><td class="num">${ipN(C.suggested)}</td><td class="num"><b>${ipN(C.g)}</b></td>
+        <td class="num ${C.exception ? "up" : ""}">${ipN(C.h)}</td><td class="num">${ipN(C.i)}</td><td>${yn(C.j)}</td>
+        <td>${C.max_cover == null ? "–" : `${fmt(C.max_cover, 1)} · ${C.cover_ok ? ipPill("within", "good") : ipPill("above", "up")}`}</td><td class="num">${ipPct(C.k)}</td>
+        <td style="min-width:180px">${edit ? `<input data-ipl="${esc(x.item)}|reason" value="${esc(li.reason || "")}" placeholder="${C.need_reason ? "required: promotion, shortage, MOQ…" : "optional"}">` : esc(C.reason || "–")}${C.need_reason && !C.reason ? `<span class="s up">a reason is required</span>` : ""}</td></tr>`;
+    }).join("") + `</table></div></div>`;
+  // D
+  h += `<div class="card ip-sec"><div class="card-head"><div><h2><span class="ip-n">D</span>Price and full cost</h2><p class="hint">The price in ${esc(cur)} at Business Central's exchange rate, against the item card's last direct cost and the vendor's price list. The extra costs of Section A are allocated by value.</p></div></div>
+    <div class="scroll"><table class="ip-t" data-nosort><tr><th>Item</th><th class="num">Price (${esc(cur)})</th><th class="num">Price (${esc(loc)})</th><th class="num">Last direct cost</th><th class="num">Last purchase</th><th class="num">Change</th><th>Price list</th><th class="num">Value (${esc(cur)})</th><th class="num">Extra costs</th><th class="num">Landed per unit</th><th class="num">Landed total (${esc(loc)})</th></tr>`
+    + L.map(x => {
+      const D = x.D, lp = D.last_purchase;
+      const pl = (D.contracts || []).slice(0, 2).map(c => `${ipN(c.price)} ${esc(c.currency || loc)}${c.min_qty ? ` (min ${fmt(c.min_qty)})` : ""}`).join("<br>") || "none";
+      return `<tr><td><b>${esc(x.item)}</b><span class="s">${esc(x.description)}</span></td><td class="num">${ipN(D.price)}</td><td class="num">${ipN(D.price_local)}</td><td class="num">${ipN(D.last_direct)}</td>
+        <td class="num">${lp ? `${ipN(lp.unit)}<span class="s">${esc(lp.date)} · ${ipN(lp.qty)} ${esc(x.uom)}</span>` : "–"}</td><td class="num ${D.change > 0 ? "up" : D.change < 0 ? "down" : ""}">${ipPct(D.change)}</td>
+        <td>${pl}</td><td class="num">${ipN(D.value)}</td><td class="num">${ipN(D.extras_local)}</td><td class="num">${ipN(D.landed_unit)}</td><td class="num"><b>${ipN(D.landed_total)}</b></td></tr>`;
+    }).join("") + `<tr class="tot"><td>Total</td><td></td><td class="num">${ipN(T.value_local)}</td><td></td><td></td><td></td><td></td><td class="num">${ipN(T.value)}</td><td class="num">${ipN(T.extras)}</td><td></td><td class="num">${ipN(T.landed)}</td></tr></table></div>
+    <p class="meta">Stock value after arrival (capital tied up): <b>${ipN(T.capital)} ${esc(loc)}</b>, the stock and the open orders at the item's unit cost plus this order landed.</p></div>`;
+  // E
+  h += `<div class="card ip-sec"><div class="card-head"><div><h2><span class="ip-n">E</span>Risks and checklist</h2><p class="hint">Pulse proposes the level where the figures show it (expiry from the months held against the shelf life; the exchange rate from the currency); the others are yours.</p></div></div>
+    <div class="scroll"><table class="ip-t" data-nosort><tr><th>Risk</th><th style="width:150px">Assessment</th><th>Measure</th></tr>`
+    + E.risks.map(r => `<tr><td>${esc(r.label)}${r.hint ? `<span class="s">pulse proposes: ${esc(r.hint)}</span>` : ""}</td>
+      <td>${edit ? `<select data-ipr="${r.key}|level"><option value="">Choose…</option>${["Low", "Medium", "High"].map(l => `<option${r.level === l ? " selected" : ""}>${l}</option>`).join("")}</select>` : ipPill(r.level || "–", r.level === "High" ? "up" : r.level === "Medium" ? "warn" : "good")}</td>
+      <td>${edit ? `<input data-ipr="${r.key}|measure" value="${esc(r.measure)}" placeholder="what is done about it">` : esc(r.measure || "–")}</td></tr>`).join("") + `</table></div>
+    <ul class="ip-ck">${E.checks.map(([t, ok]) => `<li class="${ok ? "y" : ok === false ? "n" : "u"}"><span>${ok ? "✓" : ok === false ? "✗" : "–"}</span><span>${esc(t)}</span></li>`).join("")}</ul>
+    <h3 style="margin:16px 0 0;font-size:14px">Attached</h3>
+    <div class="ip-files">${(v.files || []).map(f => `<span class="ip-file"><a href="/api/importpo/file?${new URLSearchParams({company: v.company, id: v.id, file: f.id})}" target="_blank" rel="noopener">${esc(f.name)}</a><span class="meta">${fmt(f.size / 1024)} KB · ${esc(f.who)}</span>${edit ? `<button type="button" data-ipdetach="${f.id}" title="Remove">✕</button>` : ""}</span>`).join("") || `<span class="meta">No file yet: attach the supplier's offer.</span>`}</div>
+    ${["approved", "rejected"].includes(v.status) ? "" : `<div class="ip-add"><label class="mini" style="cursor:pointer">Attach a file<input type="file" id="ipFile" hidden accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx,.msg,.eml"></label><span class="meta">The supplier's offer (PDF, picture, Excel, Word or email), up to 10 MB. The Item Ledger Entries are in the Excel of the form.</span></div>`}
+    </div>`;
+  // F
+  const me = v.me, mine = me === v.created_user;
+  const act = [];
+  if (draft && can.prepare) {
+    act.push(`<div class="ip-act"><h3>Send for approval</h3>${E.missing.length ? `<p class="meta up">${fmt(E.missing.length)} thing(s) to complete first, listed at the top.</p>` : `<p class="meta">It goes to ${E.needs_cc ? "the Cost Controller (a line stops), then " : ""}the Head of purchasing${E.needs_cfo ? ", then the CFO" : ""}. The figures stay as they are now.</p>`}
+      <textarea id="ipCmt" placeholder="A note for who signs next (optional)"></textarea><div class="ip-btns"><button class="mini dark" id="ipSubmit" type="button"${E.missing.length ? " disabled" : ""}>Prepared: send for approval</button></div></div>`);
+  }
+  if (v.status === "verification" && can.verify && mine) act.push(`<div class="ip-act"><p class="meta">You prepared this form: the Cost Controller verifies it.</p></div>`);
+  if (v.status === "verification" && can.verify && !mine) {
+    const st = L.filter(x => ["stop", "no_basis"].includes(x.B.status));
+    act.push(`<div class="ip-act"><h3>Cost Controller: verify the consumption</h3><p class="meta">For each line that stopped, the monthly consumption you verified (recipes, postings, counts), in the item's unit. It becomes a of Section C.</p>
+      <table class="ip-t" data-nosort><tr><th>Item</th><th class="num">Real / month</th><th class="num">Recorded / month</th><th class="num">Theoretical / month</th><th class="num">Verified / month</th></tr>
+      ${st.map(x => `<tr><td><b>${esc(x.item)}</b><span class="s">${esc(x.description)}</span></td><td class="num">${ipN(x.B.base.m.real)}</td><td class="num">${ipN(x.B.base.m.recorded)}</td><td class="num">${x.B.theory ? ipN(x.B.theory.m) : "–"}</td>
+        <td class="num"><input class="num" data-ipv="${esc(x.item)}" value="${esc(x.B.verified ? x.B.verified.monthly : "")}" placeholder="${esc(fmt(x.B.base.m.real, 2))}" inputmode="decimal"></td></tr>`).join("")}</table>
+      <textarea id="ipCmt" placeholder="What was verified and what was found (required)"></textarea><div class="ip-btns"><button class="mini dark" id="ipVerify" type="button">Verified: send to the Head of purchasing</button></div></div>`);
+  }
+  if ((v.status === "approval" && can.approve) || (v.status === "cfo" && can.cfo)) {
+    act.push(mine ? `<div class="ip-act"><p class="meta">You prepared this form: another person approves it.</p></div>`
+      : `<div class="ip-act"><h3>${v.status === "cfo" ? "CFO" : "Head of purchasing"}: decide</h3>
+      <table class="ip-t" data-nosort><tr><th>Item</th><th class="num">Worked out (f)</th><th class="num">Ordered (g)</th><th class="num">Months held</th><th class="num">Approved quantity</th></tr>
+      ${L.map(x => `<tr><td><b>${esc(x.item)}</b><span class="s">${esc(x.description)}</span></td><td class="num">${ipN(x.C.f)}</td><td class="num">${ipN(x.C.g)}</td><td class="num ${x.C.exception ? "up" : ""}">${ipN(x.C.h)}</td>
+        <td class="num"><input class="num" data-ipq="${esc(x.item)}" placeholder="${esc(fmt(x.C.g, 2))}" inputmode="decimal"></td></tr>`).join("")}</table>
+      <textarea id="ipCmt" placeholder="Comment (required to change quantities, send back or reject)"></textarea>
+      <div class="ip-btns"><button class="mini dark" data-ipdec="approve" type="button">Approve</button><button class="mini" data-ipdec="approve_changed" type="button">Approve with the quantities above</button>
+      <button class="mini" data-ipdec="return" type="button">Send back for changes</button><button class="mini" data-ipdec="reject" type="button" style="color:var(--up)">Reject</button></div></div>`);
+  }
+  if (v.status === "approved") {
+    act.push(`<div class="ip-act"><h3>Approved${v.decision.outcome === "approved_changed" ? " with changed quantities" : ""}</h3><p class="meta">${v.po_no ? `Release order ${esc(v.po_no)} in Business Central${v.decision.qty ? " with the approved quantities" : ""}, then file the PDF of the form in SharePoint (RHG-Blerje → 06_Importe_dhe_Dogana) with the order's name.` : "Create the order in Business Central with these quantities, then link its number here."}</p>
+      ${!v.po_no && can.prepare ? `<div class="ip-btns"><input class="search" id="ipLinkNo" placeholder="Purchase order number in BC" style="min-width:200px"><button class="mini dark" id="ipLink" type="button">Link the order</button></div>` : ""}</div>`);
+  }
+  if (draft && !v.po_no && can.prepare) act.push(`<div class="ip-act"><h3>Already in Business Central?</h3><p class="meta">Link the order and pulse reads its lines and prices.</p><div class="ip-btns"><input class="search" id="ipLinkNo" placeholder="Purchase order number" style="min-width:200px"><button class="mini" id="ipLink" type="button">Link the order</button></div></div>`);
+  h += `<div class="card ip-sec"><div class="card-head"><div><h2><span class="ip-n">F</span>Signatures</h2><p class="hint">Prepared: Purchasing coordinator / Purchase manager · verified: Cost Controller (when a line stops) · approved: Head of purchasing · additional: CFO (an exception${v.params.cfo_amount ? `, or above ${fmt(v.params.cfo_amount)} ${esc(loc)}` : ""}). Who prepared a form does not approve it.</p></div></div>
+    <ul class="ip-ev">${v.events.filter(e => e.action !== "edited").map(e => `<li class="${["approve", "approve_changed", "verified", "submitted"].includes(e.action) ? "k" : ["reject", "return"].includes(e.action) ? "x" : ""}"><b>${esc(IP_ACT[e.action] || e.action)}</b> · ${esc(e.who)}<div class="w">${esc(e.at.replace("T", " ").slice(0, 16))}</div>${e.comment ? `<div class="c">${esc(e.comment)}</div>` : ""}</li>`).join("")}</ul>
+    ${act.join("")}</div>`;
+  $("ipForm").innerHTML = h;
+  ipBind();
+}
+function ipBind(){
+  const v = ipCur;
+  $("ipBack").onclick = ipBack;
+  if ($("ipPdf")) $("ipPdf").onclick = () => window.open("/api/importpo/pdf?" + new URLSearchParams({company: v.company, id: v.id}), "_blank");
+  if ($("ipXlsx")) $("ipXlsx").onclick = () => exportGo("/api/importpo/xlsx?" + new URLSearchParams({company: v.company, id: v.id}));
+  if ($("ipReread")) $("ipReread").onclick = async () => { try { await ipPost("refresh", {id: v.id}); ipOpen(v.id, true); } catch (e) { alertBox(e.message); } };
+  if ($("ipCopy")) $("ipCopy").onclick = async () => { try { const j = await ipPost("copy", {id: v.id}); ipOpen(j.id); } catch (e) { alertBox(e.message); } };
+  const set = (o, path, val) => { const k = path.split("."); let x = o; k.slice(0, -1).forEach(p => x = x[p] = x[p] || {}); x[k[k.length - 1]] = val; };
+  $("ipForm").querySelectorAll("[data-ip]").forEach(el => el.onchange = () => {
+    const path = el.dataset.ip, val = el.type === "checkbox" ? el.checked : el.value, patch = {};
+    if (path.startsWith("header.extra.")) { const ex = Object.assign({}, (v.inputs.header || {}).extra || {}); ex[path.split(".")[2]] = val; patch.header = {extra: ex}; }
+    else set(patch, path, val);
+    ipSave(patch, path === "header.currency");
+  });
+  $("ipForm").querySelectorAll("[data-ipl]").forEach(el => el.onchange = () => { const [it, f] = el.dataset.ipl.split("|"); ipSave({lines: {[it]: {[f]: el.value}}}); });
+  $("ipForm").querySelectorAll("[data-ipr]").forEach(el => el.onchange = () => {
+    const [k, f] = el.dataset.ipr.split("|"), r = Object.assign({}, ((v.inputs.risks || {})[k]) || {}); r[f] = el.value; ipSave({risks: {[k]: r}});
+  });
+  $("ipForm").querySelectorAll("[data-ipdel]").forEach(b => b.onclick = () => ipSave({lines: {[b.dataset.ipdel]: null}}, true));
+  $("ipForm").querySelectorAll("[data-ipdetach]").forEach(b => b.onclick = async () => { try { await ipPost("detach", {id: v.id, file: Number(b.dataset.ipdetach)}); ipOpen(v.id, true); } catch (e) { alertBox(e.message); } });
+  if ($("ipFile")) $("ipFile").onchange = () => {
+    const f = $("ipFile").files[0]; if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { alertBox("A file of up to 10 MB."); return; }
+    const mime = f.type || ({msg: "application/vnd.ms-outlook", eml: "message/rfc822"})[f.name.split(".").pop().toLowerCase()] || "";
+    const rd = new FileReader();
+    rd.onload = async () => { try { await ipPost("attach", {id: v.id, name: f.name, mime, data: String(rd.result).split(",")[1]}); ipOpen(v.id, true); } catch (e) { alertBox(e.message); } };
+    rd.readAsDataURL(f);
+  };
+  if ($("ipSubmit")) $("ipSubmit").onclick = async () => { try { const j = await ipPost("submit", {id: v.id, comment: $("ipCmt").value}); await ipOpen(v.id); ipNotified(j); } catch (e) { alertBox(e.message); } };
+  if ($("ipVerify")) $("ipVerify").onclick = async () => {
+    const ver = {}; $("ipForm").querySelectorAll("[data-ipv]").forEach(i => { if (i.value.trim() !== "") ver[i.dataset.ipv] = i.value; });
+    try { const j = await ipPost("verify", {id: v.id, verified: ver, comment: $("ipCmt").value}); await ipOpen(v.id); ipNotified(j); } catch (e) { alertBox(e.message); }
+  };
+  $("ipForm").querySelectorAll("[data-ipdec]").forEach(b => b.onclick = async () => {
+    const qty = {}; $("ipForm").querySelectorAll("[data-ipq]").forEach(i => { if (i.value.trim() !== "") qty[i.dataset.ipq] = i.value; });
+    try { const j = await ipPost("decide", {id: v.id, action: b.dataset.ipdec, comment: $("ipCmt").value, qty}); await ipOpen(v.id); ipNotified(j); } catch (e) { alertBox(e.message); }
+  });
+  if ($("ipLink")) $("ipLink").onclick = async () => { try { await ipPost("link", {id: v.id, po_no: $("ipLinkNo").value.trim()}); ipOpen(v.id); } catch (e) { alertBox(e.message); } };
+  if ($("ipAddQ")) {
+    let t = null;
+    $("ipAddQ").oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+      const q = $("ipAddQ").value.trim(); if (q.length < 2) { $("ipAddRes").innerHTML = ""; return; }
+      const r = await fetch("/api/importpo/items?" + new URLSearchParams({company: v.company, vendor: v.vendor_no, q})); const j = await r.json();
+      $("ipAddRes").innerHTML = `<div class="ip-files">${(j.items || []).slice(0, 12).map(x => `<button class="mini" type="button" data-ipadd="${esc(x.no)}">+ ${esc(x.no)} ${esc(x.description)}</button>`).join("") || `<span class="meta">No item found.</span>`}</div>`;
+      $("ipAddRes").querySelectorAll("[data-ipadd]").forEach(b => b.onclick = () => ipSave({lines: {[b.dataset.ipadd]: {}}}, true));
+    }, 300); };
+  }
+}
+function ipNotified(j){
+  const n = j && j.notified; if (!n) return;
+  $("ipFormMsg").innerHTML = n.sent ? `Email sent to ${esc(n.to.join(", "))}.` : `<span class="warn">${esc(n.note || "")}</span>`;
+}
+// the detail of a line: its months, the recipes that use it, where the stock is, the other orders
+Pulse.on("ipitem", item => {
+  const x = ((ipCur || {}).eval || {}).lines.find(l => l.item === item); if (!x) return;
+  const B = x.B, w = B.base, u = x.uom;
+  const kv = rows => `<table class="ip-t" style="font-size:12.5px" data-nosort>${rows.map(([k, val]) => `<tr><td>${esc(k)}</td><td class="num">${val}</td></tr>`).join("")}</table>`;
+  const win = (t, z) => z ? Pulse.panel(t, kv([["Opening stock", ipN(z.opening)], ["Purchases", ipN(z.purchases)], ["Assembly consumption", ipN(z.asm)], ["Sale", ipN(z.sale)],
+    ["Negative adjustments", ipN(z.neg)], ["Positive adjustments", ipN(z.pos)], ["Closing stock", ipN(z.closing)], ["Real consumption", `<b>${ipN(z.real)}</b>`], ["Real per month", ipN(z.m.real)]]), `${esc(z.from)} → ${esc(z.to)}`) : "";
+  const th = B.theory;
+  Pulse.pop({title: esc(`${x.item} · ${x.description}`), label: x.description, sub: esc(`${u} · ${x.group || ""}`), body:
+    Pulse.tiles([{l: "Real per month", v: ipN(w.m.real), s: u}, {l: "Recorded per month", v: ipN(w.m.recorded), s: `difference ${ipPct(B.diff)}`},
+      {l: "Theoretical per month", v: th ? ipN(th.m) : "–", s: th ? `${fmt(th.recipes)} recipes use it · ${ipPct(th.diff)}` : "in no recipe sold"},
+      {l: "Stock now", v: ipN(x.C.d), s: `${u} at every location`}, {l: "Open orders", v: ipN(x.C.e), s: `${fmt(x.open_orders.length)} other order(s)`}])
+    + `<p class="meta">${esc(B.why)}</p>`
+    + `<div class="ip-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${win("Basis", w)}${win("Same months last year", B.ly)}${win("Months covered, last year", B.season)}</div>`
+    + (th && th.top.length ? Pulse.panel("Where the recipes take it (theoretical)", Pulse.list([["Sold item"], ["Description"], [`Quantity of ${x.item}`, 1]], th.top.map(t => ({cells: [esc(t[0]), esc(t[1]), ipN(t[2])]})))) : "")
+    + Pulse.panel("Stock by location (open entries)", Pulse.list([["Location"], [u, 1]], Object.entries(x.stock_by_location).sort((a, b) => b[1] - a[1]).map(([k, q]) => ({cells: [esc(k), ipN(q)]})), {none: "No stock."}))
+    + Pulse.panel("Other open purchase orders", Pulse.list([["Order"], ["Vendor"], ["Status"], ["Expected"], [u, 1]], x.open_orders.map(o => ({cells: [esc(o.order), esc(o.vendor), esc(o.status), esc(o.expected || "–"), ipN(o.qty)]})), {none: "None."}))});
+});
+// a new form: from an open order of BC, or from a vendor and items before the order exists
+$("ipNew").onclick = () => {
+  const free = ((ipData || {}).orders || []).filter(o => !o.form);
+  let chosen = new Set(), vendorsList = [];
+  Pulse.pop({title: "New import form", label: "New import form", wide: false, body: el => {
+    el.innerHTML = `<div class="ip-new"><h3>From an order in Business Central</h3><div class="row"><label class="field">Purchase order number<input id="ipNPo" placeholder="e.g. 300279"></label><button class="mini dark" id="ipNPoGo" type="button">Prepare the form</button></div>
+      ${free.length ? `<p class="meta" style="margin:10px 0 4px">Open import orders without a form:</p><div class="ip-opts">${free.slice(0, 20).map(o => `<button class="mini" type="button" data-ipnpo="${esc(o.no)}">${esc(o.no)} · ${esc(o.vendor)}</button>`).join("")}</div>` : ""}
+      <h3 style="margin-top:18px">Before the order: a vendor and items</h3><p class="meta">Pulse works out the quantities; the order is created in BC after approval and linked to the form.</p>
+      <div class="row"><label class="field">Import vendor<select id="ipNV"><option value="">Reading the import vendors…</option></select></label></div>
+      <div class="row" style="margin-top:8px"><label class="field">Items<input id="ipNQ" placeholder="code or name; the vendor's items on its orders come first"></label></div>
+      <div class="ip-res" id="ipNRes"></div><p class="meta" id="ipNSel" style="margin-top:8px"></p>
+      <div class="ip-btns" style="margin-top:8px"><button class="mini dark" id="ipNGo" type="button" disabled>Prepare the form</button></div><p class="meta" id="ipNMsg"></p></div>`;
+    const go = async body => { try { const j = await ipPost("create", body); $("pzBd").classList.remove("show"); ipOpen(j.id); } catch (e) { $("ipNMsg").innerHTML = `<span class="up">${esc(e.message)}</span>`; } };
+    el.querySelector("#ipNPoGo").onclick = () => { const n = el.querySelector("#ipNPo").value.trim(); if (n) go({po_no: n}); };
+    el.querySelectorAll("[data-ipnpo]").forEach(b => b.onclick = () => go({po_no: b.dataset.ipnpo}));
+    const sel = () => { el.querySelector("#ipNSel").textContent = chosen.size ? `${chosen.size} item(s): ${[...chosen].join(", ")}` : ""; el.querySelector("#ipNGo").disabled = !(chosen.size && el.querySelector("#ipNV").value); };
+    const search = async () => {
+      const r = await fetch("/api/importpo/items?" + new URLSearchParams({company: ipCo(), vendor: el.querySelector("#ipNV").value, q: el.querySelector("#ipNQ").value.trim()}));
+      const j = await r.json();
+      el.querySelector("#ipNRes").innerHTML = (j.items || []).map(x => `<div data-it="${esc(x.no)}" class="${chosen.has(x.no) ? "on" : ""}"><span><b>${esc(x.no)}</b> ${esc(x.description)}</span><span class="meta">${esc(x.uom)}${x.vendor_item ? " · on its orders" : ""}</span></div>`).join("") || `<div class="meta">No item found.</div>`;
+      el.querySelectorAll("#ipNRes [data-it]").forEach(d => d.onclick = () => { const k = d.dataset.it; chosen.has(k) ? chosen.delete(k) : chosen.add(k); d.classList.toggle("on"); sel(); });
+    };
+    let t = null;
+    el.querySelector("#ipNQ").oninput = () => { clearTimeout(t); t = setTimeout(search, 300); };
+    el.querySelector("#ipNV").onchange = () => { sel(); search(); };
+    el.querySelector("#ipNGo").onclick = () => { const vn = el.querySelector("#ipNV"); go({vendor_no: vn.value, vendor_name: (vendorsList.find(x => x.no === vn.value) || {}).name || "", items: [...chosen]}); };
+    fetch("/api/importpo/vendors?" + new URLSearchParams({company: ipCo()})).then(r => r.json()).then(j => {
+      vendorsList = j.vendors || [];
+      el.querySelector("#ipNV").innerHTML = `<option value="">Choose the vendor…</option>` + vendorsList.map(x => `<option value="${esc(x.no)}">${esc(x.name)} · ${esc(x.no)}${x.country ? " · " + esc(x.country) : ""}${x.currency ? " · " + esc(x.currency) : ""}</option>`).join("");
+    }).catch(() => { el.querySelector("#ipNV").innerHTML = `<option value="">The vendors could not be read</option>`; });
+  }});
+};
+$("company").addEventListener("change", () => { ipData = null; ipCur = null; clearTimeout(ipTimer); $("ipForm").hidden = true; $("ipList").hidden = false; if ($("v-importpo").classList.contains("on")) ipLoad(); });
+// the thresholds of the form (the Head of purchasing may adjust them)
+$("ipSet").onclick = () => {
+  const P = (ipData || {}).params || {};
+  const F = [["window_months", "Months of history read (basis)"], ["diff_ok", "Difference that lets the order go on with the real consumption (%)"],
+    ["diff_stop", "Difference above which the order stops (%)"], ["max_cover_chilled", "Most months covered: fresh and chilled"], ["max_cover_frozen", "Most months covered: frozen and dry"],
+    ["shelf_pct", "Stock used before this share of the shelf life (%)"], ["safety_days", "Safety stock (days of use)"], ["reason_pct", "Ordered quantity away from the worked out one that needs a reason (%)"],
+    ["next_order_days", "Days from arrival to the next order (default)"], ["cfo_amount", `Landed value that needs the CFO (${CUR}; 0 = only exceptions)`],
+    ["alt_offer_amount", `Landed value that needs an alternative offer (${CUR}; 0 = never)`], ["posting_groups", "Vendor posting groups of the import vendors"]];
+  Pulse.pop({title: "Import orders: thresholds", label: "Thresholds", wide: false, body: el => {
+    el.innerHTML = `<div class="ip-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${F.map(([k, l]) => `<label class="field">${esc(l)}<input data-ps="${k}" value="${esc(P[k] ?? "")}"></label>`).join("")}</div>
+      <div class="ip-btns" style="margin-top:12px"><button class="mini dark" id="ipSetGo" type="button">Save</button></div><p class="meta" id="ipSetMsg">The form's proposal of 2 Dec 2026; the Head of purchasing may adjust them. Every change is kept in the audit trail.</p>`;
+    el.querySelector("#ipSetGo").onclick = async () => {
+      const params = {}; el.querySelectorAll("[data-ps]").forEach(i => params[i.dataset.ps] = i.value);
+      try { const j = await ipPost("settings", {params}); ipData.params = j.params; el.querySelector("#ipSetMsg").innerHTML = `<span class="down">Saved.</span>`; }
+      catch (e) { el.querySelector("#ipSetMsg").innerHTML = `<span class="up">${esc(e.message)}</span>`; }
+    };
+  }});
+};
 // ---------- Prices & contracts → Negotiations (negotiations.py) ----------
 let ngData = null, ngTimer = null, ngScen = 0, ngSort = "savings", ngSaveT = {};
 const ngOpen = new Set();

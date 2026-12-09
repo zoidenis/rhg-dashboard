@@ -47,6 +47,7 @@ import transit
 import pricesim
 import mkkpi
 import budgetbuild
+import theoretical
 import plan
 import ocdiag
 import emcaudit
@@ -3274,6 +3275,20 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200, {"registry": [{k: r.get(k) or "" for k in ("ref", "name", "brand", "company", "bc", "dept")}
                                               for r in locintel.registry()]})
+            return
+        if url.path == "/internal/theoretical":
+            # Purchasing → Import orders: what the sales of a period should have taken of each item by the recipes
+            if not self._service_call():
+                self._send(403, {"error": "Forbidden."})
+                return
+            try:
+                a, b = theoretical.parse_period(q)
+            except ValueError as exc:
+                self._send(400, {"error": str(exc) or "Give the period as YYYY-MM-DD."})
+                return
+            items = [x for x in (q.get("items") or "").split(",") if x.strip()]
+            self._send(200, theoretical.request(client, q.get("company") or config.BC_COMPANY, items, a, b,
+                                                q.get("refresh") == "1"))
             return
         if url.path == "/internal/transit":
             # Purchasing → Document control → Transfers in transit (moved from Finance, Geri 22 Nov 2026): read here,

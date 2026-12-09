@@ -39,6 +39,8 @@ import savings
 import savings_report
 import poreco
 import negotiations
+import importpo
+import importpo_doc
 import suppliers as supplier_view
 import itemhist
 import pricechg
@@ -1476,7 +1478,10 @@ WRITE_PERMISSIONS = {"/api/settings": "settings", "/api/actions": "actions", "/a
 # ---------------------------------------------------------------- access scope (access.py)
 # downloads: the export action of the role (Admin → Roles & permissions → Actions)
 EXPORT_PATHS = {"/api/savings/pdf", "/api/savings/xlsx", "/api/purchasers/xlsx", "/api/price-changes/xlsx",
-                "/api/negotiations/xlsx"}
+                "/api/negotiations/xlsx", "/api/importpo/xlsx"}
+IMPORTPO_SCREEN = "purchasing.s.reqs.importpo"
+IMPORTPO_ACTIONS = {"prepare": "purchasing.importpo.prepare", "verify": "purchasing.importpo.verify",
+                    "approve": "purchasing.importpo.approve", "cfo": "purchasing.importpo.cfo"}
 NEGOTIATIONS_SCREEN = "purchasing.s.compare.negotiations"
 NEGOTIATIONS_EDIT = "purchasing.negotiations.edit"
 ACCESS_FREE = {"/api/session", "/api/logout", "/api/password", "/api/health", "/api/users", "/api/cache",
@@ -1494,6 +1499,51 @@ ACCESS_SCOPE_SET = {"/api/dashboard", "/api/streams", "/api/comparisons", "/api/
 ACCESS_SELF_CUT = {"/api/transit"}
 # answered cut to the locations in scope
 ACCESS_FILTERED = {"/api/today/locations", "/api/locations", "/api/recipients/locations"}
+
+
+# ---------------------------------------------------------------- Buying → Import orders: who is told of a step
+IMPORTPO_ROLES = {"verification": ["cost_controller"], "approval": ["purchasing_manager"], "cfo": ["cfo"]}
+
+
+def importpo_notify(company, v, actor):
+    """An email at each step of an import form: to the Cost Controller, the Head of purchasing (Purchasing manager in
+    Email recipients) or the CFO of the company when the form waits for them; to who prepared it when it is
+    approved, rejected or sent back. A notice that cannot be sent is said on the screen, the step stands."""
+    st = v["status"]
+    if st in IMPORTPO_ROLES:
+        d = recipients.load()
+        people = {str(k).strip().upper(): row for k, row in (d.get("people") or {}).items()}
+        to = []
+        for c in (company, recipients.GROUP):
+            row = people.get(str(c).upper()) or {}
+            for role in IMPORTPO_ROLES[st]:
+                to += recipients.parse(row.get(role, ""))[0]
+        to = list(dict.fromkeys(to))
+        ask = {"verification": "verify the consumption", "approval": "approve", "cfo": "approve as CFO"}[st]
+    else:
+        to = [x for x in [importpo._row(v["id"])["created_email"]] if x]
+        ask = ""
+    if not to:
+        return {"sent": False, "note": "Nobody to tell: set the people in Settings → Email recipients."}
+    po = v["po_no"] or "(order not created yet)"
+    tot = (v.get("eval") or {}).get("totals") or {}
+    link = f"{config.PUBLIC_URL.rstrip('/')}/purchasing/#importpo"
+    who = actor.get("name") or actor.get("username") or ""
+    head = (f"Import order {po} · {v['vendor_name']}: please {ask}" if ask else
+            f"Import order {po} · {v['vendor_name']}: {v['status_label'].lower()}")
+    last = next((e for e in reversed(v["events"]) if e["comment"]), None)
+    body_t = (f"{head}.\nForm no. {v['id']}, {company}. Value {tot.get('landed') or 0:,.0f} {tot.get('local') or ''} "
+              f"landed. Last step by {who}." + (f" Comment: {last['comment']}" if last else "") + f"\nOpen it in pulse: {link}")
+    esc = lambda t: html.escape(str(t))                                      # noqa: E731
+    body_h = (f"<p><b>{esc(head)}</b></p><p>Form no. {v['id']}, {esc(company)}. Landed value "
+              f"{tot.get('landed') or 0:,.0f} {esc(tot.get('local') or '')}. Last step by {esc(who)}.</p>"
+              + (f"<p>Comment: {esc(last['comment'])}</p>" if last else "") +
+              f"<p><a href=\"{esc(link)}\">Open Buying → Import orders in pulse</a></p>")
+    try:
+        notify.send_mail(to, [], head[:200], body_h, body_t)
+        return {"sent": True, "to": to}
+    except Exception as exc:                                       # noqa: BLE001
+        return {"sent": False, "to": to, "note": f"The email could not be sent: {str(exc)[:200]}"}
 
 
 # ---------------------------------------------------------------- Reports center (identity, reportcat.py)
@@ -1716,6 +1766,167 @@ class Handler(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(length).decode("utf-8"))
         except ValueError:
             return {}
+
+    # ---- Buying → Import orders: the import purchase approval form (importpo.py)
+    def _importpo_can(self, user):
+        can = {k: auth.can(user, p) for k, p in IMPORTPO_ACTIONS.items()}
+        can["settings"] = auth.can(user, "settings") or can["approve"]
+        can["export"] = auth.can(user, "export")
+        return can
+
+    def _importpo_file(self, body, ctype, name, inline=False):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Disposition", f'{"inline" if inline else "attachment"}; filename="{name}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _importpo_get(self, url, q, user):
+        if not auth.can(user, IMPORTPO_SCREEN):
+            self._send(403, {"error": "Your role does not hold Import orders."})
+            return
+        company = q.get("company") or config.BC_COMPANY
+        can = self._importpo_can(user)
+        P = importpo.params()
+        try:
+            if url.path == "/api/importpo":
+                r = importpo.listing(client, company, P)
+                r.update(can=can, params=P, waiting=importpo.waiting_for(r["forms"], can), currency=company_currency(company))
+                self._send(200, r)
+            elif url.path == "/api/importpo/vendors":
+                v = importpo.vendors(client, company, P, 0 if q.get("refresh") == "1" else 1800)
+                self._send(200, {"vendors": sorted(v.values(), key=lambda x: x["name"].lower())})
+            elif url.path == "/api/importpo/items":
+                # the items to choose for a form without an order: the vendor's items on its orders first, then a search
+                cat = client.item_catalog(company)
+                vendor, text = (q.get("vendor") or "").strip(), (q.get("q") or "").strip().upper()
+                mine = {}
+                for o in client.purchase_order_cards(company):
+                    if vendor and o.get("vendor_no") == vendor:
+                        for ln in o.get("lines") or []:
+                            if str(ln.get("type") or "").lower() == "item" and ln.get("no"):
+                                mine[str(ln["no"])] = o.get("order_date") or ""
+                out = []
+                for no, c in cat.items():
+                    hay = f"{no} {c.get('desc') or ''} {c.get('barcode') or ''}".upper()
+                    if (text and all(w in hay for w in text.split())) or (not text and no in mine):
+                        out.append({"no": no, "description": c.get("desc") or "", "uom": c.get("uom") or "",
+                                    "group": c.get("g4") or c.get("g3") or "", "vendor_item": no in mine})
+                out.sort(key=lambda x: (not x["vendor_item"], x["description"].lower()))
+                self._send(200, {"items": out[:60]})
+            elif url.path == "/api/importpo/form":
+                v = importpo.view(int(q.get("id") or 0), P)
+                if v["company"] != company:
+                    raise ValueError("The form belongs to another company.")
+                self._send(200, dict(v, can=can, me=user.get("username") or ""))
+            elif url.path == "/api/importpo/pdf":
+                v = importpo.view(int(q.get("id") or 0), P)
+                store.audit("export", "import form pdf", user["username"], {}, {"form": v["id"], "po": v["po_no"]}, "")
+                self._importpo_file(importpo_doc.render_pdf(v), "application/pdf",
+                                    f"Formular_Import_{v['po_no'] or 'pa-PO'}_{v['id']}.pdf", inline=True)
+            elif url.path == "/api/importpo/xlsx":
+                fid = int(q.get("id") or 0)
+                v = importpo.view(fid, P)
+                store.audit("export", "import form xlsx", user["username"], {}, {"form": v["id"], "po": v["po_no"]}, "")
+                self._importpo_file(importpo_doc.render_xlsx(v, importpo.ledger_rows(fid)),
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    f"Import_{v['po_no'] or 'pa-PO'}_{v['id']}_Item_Ledger_Entries.xlsx")
+            elif url.path == "/api/importpo/file":
+                name, mime, data = importpo.file_of(int(q.get("id") or 0), int(q.get("file") or 0))
+                self._importpo_file(data, mime, name.replace('"', ""))
+            else:
+                self._send(404, {"error": "Not found"})
+        except ValueError as exc:
+            self._send(404, {"error": str(exc)})
+        except BCError as exc:
+            self._send(502, {"error": str(exc)[:300]})
+
+    def _importpo_post(self, url, body, user):
+        if not auth.can(user, IMPORTPO_SCREEN):
+            self._send(403, {"error": "Your role does not hold Import orders."})
+            return
+        if self.headers.get("X-Requested-With") != "RHG-Purchasing":
+            self._send(403, {"error": "This request must come from the Purchasing tower."})
+            return
+        can = self._importpo_can(user)
+        company = str(body.get("company") or config.BC_COMPANY)
+        fid = int(body.get("id") or 0)
+        need = {"/api/importpo/create": "prepare", "/api/importpo/save": "prepare", "/api/importpo/refresh": "prepare",
+                "/api/importpo/submit": "prepare", "/api/importpo/copy": "prepare", "/api/importpo/link": "prepare",
+                "/api/importpo/attach": None, "/api/importpo/detach": "prepare", "/api/importpo/verify": "verify",
+                "/api/importpo/decide": None, "/api/importpo/settings": "settings"}
+        if url.path not in need:
+            self._send(404, {"error": "Not found"})
+            return
+        right = need[url.path]
+        if url.path == "/api/importpo/decide":
+            try:
+                right = "cfo" if importpo.view(fid)["status"] == "cfo" else "approve"
+            except ValueError as exc:
+                self._send(404, {"error": str(exc)})
+                return
+        if url.path == "/api/importpo/attach":          # whoever takes part in a step may add a file to it
+            right = None if any(can[k] for k in ("prepare", "verify", "approve", "cfo")) else "prepare"
+        if right and not can.get(right):
+            labels = {"prepare": "prepare import forms", "verify": "verify the consumption (Cost Controller)",
+                      "approve": "approve import forms (Head of purchasing)", "cfo": "approve as CFO",
+                      "settings": "change the import form thresholds"}
+            self._send(403, {"error": f"Your role cannot {labels[right]}."})
+            return
+        P = importpo.params()
+        local = company_currency(company)
+        try:
+            if fid and url.path not in ("/api/importpo/create", "/api/importpo/settings") and importpo.view(fid, P)["company"] != company:
+                raise ValueError("The form belongs to another company.")
+            out = {"ok": True}
+            before = importpo.view(fid, P)["status"] if fid and url.path != "/api/importpo/settings" else None
+            if url.path == "/api/importpo/create":
+                fid = importpo.create(company, body.get("po_no"), body.get("vendor_no"), body.get("vendor_name"),
+                                      body.get("items") or [], user)
+                importpo.start_read(client, fid, P, local)
+            elif url.path == "/api/importpo/save":
+                importpo.save_inputs(fid, body.get("patch") or {}, user)
+                if body.get("reread"):
+                    importpo.start_read(client, fid, P, local)
+            elif url.path == "/api/importpo/refresh":
+                if importpo.view(fid, P)["status"] != "draft":
+                    raise ValueError("A sent form keeps the figures it was signed on.")
+                importpo.start_read(client, fid, P, local)
+            elif url.path == "/api/importpo/link":
+                importpo.link_po(fid, body.get("po_no"), user)
+                if importpo.view(fid, P)["status"] == "draft":
+                    importpo.start_read(client, fid, P, local)
+            elif url.path == "/api/importpo/submit":
+                importpo.submit(fid, user, str(body.get("comment") or "")[:600])
+            elif url.path == "/api/importpo/verify":
+                importpo.verify(fid, user, body.get("verified") or {}, str(body.get("comment") or "")[:600])
+            elif url.path == "/api/importpo/decide":
+                importpo.decide(fid, user, str(body.get("action") or ""), str(body.get("comment") or "")[:600], body.get("qty"))
+            elif url.path == "/api/importpo/copy":
+                fid = importpo.copy(fid, user)
+                importpo.start_read(client, fid, P, local)
+            elif url.path == "/api/importpo/attach":
+                importpo.attach(fid, user, body.get("name"), str(body.get("mime") or ""), body.get("data"))
+            elif url.path == "/api/importpo/detach":
+                importpo.detach(fid, body.get("file"), user)
+            elif url.path == "/api/importpo/settings":
+                out["params"] = importpo.save_params(body.get("params") or {}, user.get("username") or "")
+                store.audit("settings", "import orders", user["username"], {}, out["params"], "")
+                self._send(200, out)
+                return
+            after = importpo.view(fid, P)
+            if before != after["status"] and url.path in ("/api/importpo/submit", "/api/importpo/verify", "/api/importpo/decide"):
+                out["notified"] = importpo_notify(company, after, user)
+            store.audit("import form", url.path.rsplit("/", 1)[-1], user["username"], {"status": before},
+                        {"form": fid, "status": after["status"], "po": after["po_no"]}, "")
+            out.update(id=fid, status=after["status"])
+            self._send(200, out)
+        except ValueError as exc:
+            self._send(400, {"error": str(exc)})
+        except BCError as exc:
+            self._send(502, {"error": str(exc)[:300]})
 
     # ---- Purchasing → Prices & contracts → Negotiations (negotiations.py)
     def _negotiations_get(self, url, q, user):
@@ -2175,6 +2386,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(body)
             elif url.path.startswith("/api/negotiations"):
                 self._negotiations_get(url, q, user)
+            elif url.path == "/api/importpo" or url.path.startswith("/api/importpo/"):
+                self._importpo_get(url, q, user)
             elif url.path in ("/api/price-changes", "/api/price-changes/xlsx"):
                 # Purchase price changes (pricechg.py): against the last purchase and the contract, by purchaser
                 company = q.get("company") or config.BC_COMPANY
@@ -2612,6 +2825,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path.startswith("/api/negotiations/"):
             self._negotiations_post(url, body, user)
+            return
+        if url.path.startswith("/api/importpo/"):
+            self._importpo_post(url, body, user)
             return
         needed = WRITE_PERMISSIONS.get(url.path) or ("actions" if url.path.startswith("/api/actions") else None)
         if needed and not auth.can(user, needed):
