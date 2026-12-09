@@ -531,6 +531,17 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 #ipOrders td:nth-child(9){min-width:160px} #ipOrders td:nth-child(2){min-width:180px}
 #ipShow{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--ink);font:inherit;font-size:13px}
 #v-importpo .kpi.ip-on{outline:2px solid var(--warn);outline-offset:-2px}
+#v-importpo .ip-pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;align-items:end;margin-top:12px}
+#v-importpo .ip-pg .ip-pv{grid-column:span 2}
+#v-importpo .ip-pg .field input,#v-importpo .ip-pg .field select{width:100%;box-sizing:border-box}
+#v-importpo .ip-pg .ip-check{grid-column:auto;align-self:center;font-size:12px}
+#v-importpo .ip-chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 6px 3px 10px;font-size:12px;font-weight:600;margin:2px 4px 2px 0;background:var(--card)}
+#v-importpo .ip-chip button{border:0;background:none;cursor:pointer;color:var(--sub);font-size:12px}
+#v-importpo .ip-pitems{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}
+#v-importpo tr.ip-dim td{opacity:.55}
+#v-importpo .ip-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--warn);margin-right:8px;animation:ipPulse 1.2s ease-in-out infinite}
+#ipPTable input{width:100%;min-width:80px;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 7px;color:var(--ink);font:inherit;font-size:12.5px;text-align:right}
+@media (max-width:640px){#v-importpo .ip-pg{grid-template-columns:repeat(2,minmax(0,1fr))} #v-importpo .ip-pg .ip-pv{grid-column:1/-1}}
 .ip-new h3{margin:6px 0 6px;font-size:14px} .ip-new .ip-opts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .ip-new .ip-res{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:8px}
 .ip-new .ip-res div{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:12.5px;cursor:pointer}
@@ -1137,6 +1148,29 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 
   <section class="view" id="v-importpo">
     <div id="ipList">
+      <div class="card" id="ipPlanner" style="margin-bottom:16px">
+        <div class="card-head"><div><h2>Order planner</h2>
+          <p class="hint">How much to order from a vendor now, item by item: the use of the last months at every location (purchases, assemblies, sales and recipes), the stock, the open orders of every vendor, the lead time and the days until the next order. Change a parameter and the quantities follow.</p></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="mini" id="ipPRead" type="button">Read BC again</button></div></div>
+        <div class="ip-pg">
+          <label class="field ip-pv">Vendor<input id="ipPV" list="ipPVl" placeholder="code or name, e.g. Meat 2000" autocomplete="off"><datalist id="ipPVl"></datalist></label>
+          <label class="field">History<select id="ipPM"><option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option><option value="6" selected>6 months</option><option value="9">9 months</option><option value="12">12 months</option></select></label>
+          <label class="field">Lead time (days)<input id="ipPL" type="number" min="0" placeholder="days"></label>
+          <label class="field">Days to the next order<input id="ipPN" type="number" min="0" value="60"></label>
+          <label class="field">Safety stock (days)<input id="ipPS" type="number" min="0" value="14"></label>
+          <label class="field">Consumption<select id="ipPB"><option value="auto">Automatic</option><option value="real">Real</option><option value="recorded">Recorded</option><option value="theoretical">Theoretical</option><option value="purchases">Purchases</option></select></label>
+          <label class="field">Stock counted<select id="ipPC"><option value="all">Every location</option><option value="receiving">MAGAZINE only</option></select></label>
+          <label class="ip-check"><input type="checkbox" id="ipPZ"> Seasonality</label>
+        </div>
+        <div class="ip-pitems"><span id="ipPItems"></span><input class="search" id="ipPAdd" placeholder="Add an item: code or name" style="min-width:220px"></div>
+        <div id="ipPAddR" class="ip-files"></div>
+        <p class="meta" id="ipPMsg" style="margin-top:10px">Choose a vendor: pulse lists the items bought from it, with the quantity to order now.</p>
+        <div id="ipPBody" hidden>
+          <div class="kpis five" id="ipPKpis" style="margin-top:6px"></div>
+          <div class="scroll"><table class="ip-t" id="ipPTable" data-nosort></table></div>
+          <div id="ipPFoot" style="margin-top:10px"></div>
+        </div>
+      </div>
       <div class="card" style="margin-bottom:16px">
         <div class="card-head"><div><h2>Import orders <span class="ng-pill warn" title="Until the first forms are approved in pulse">Pilot</span></h2>
           <p class="hint">The import purchase approval form: the purchases, the consumption Business Central recorded, the stock and the recipes compared before an import quantity is ordered; then the quantity, the full cost, the risks and the signatures. Required for every order to an import vendor (Vendor Posting Group HUAJ). Nothing is written to Business Central: the order is released there after approval.</p></div>
@@ -5615,6 +5649,201 @@ $("ipNew").onclick = () => {
     }).catch(() => { el.querySelector("#ipNV").innerHTML = `<option value="">The vendors could not be read</option>`; });
   }});
 };
+// ---- Import orders → Order planner: how much to order from a vendor, item by item (planner.py, /api/importpo/plan)
+const ipPl = {vendor: "", items: [], data: null, timer: null, qty: {}, applied: "", vendors: null, seq: 0};
+const ipPlP = () => ({months: $("ipPM").value, lead: $("ipPL").value, next: $("ipPN").value, safety: $("ipPS").value,
+  basis: $("ipPB").value, scope: $("ipPC").value, season: $("ipPZ").checked ? "1" : ""});
+async function ipPlVendors(){
+  if (ipPl.vendors) return;
+  try {
+    const r = await fetch("/api/importpo/allvendors?" + new URLSearchParams({company: ipCo()})); const j = await r.json();
+    ipPl.vendors = j.vendors || [];
+    $("ipPVl").innerHTML = ipPl.vendors.map(v => `<option value="${esc(v.no)} · ${esc(v.name)}">${v.import ? "import" : ""}</option>`).join("");
+  } catch (_) { ipPl.vendors = []; }
+}
+function ipPlVendorOf(text){
+  const t = (text || "").trim(); if (!t) return "";
+  const code = t.split(" · ")[0].trim();
+  const v = (ipPl.vendors || []).find(x => x.no.toUpperCase() === code.toUpperCase() || x.name.toUpperCase() === t.toUpperCase());
+  return v ? v.no : "";
+}
+function ipPlLater(ms){ clearTimeout(ipPl.timer); ipPl.timer = setTimeout(() => ipPlLoad(false), ms ?? 350); }
+async function ipPlLoad(refresh){
+  clearTimeout(ipPl.timer);
+  if (!ipPl.vendor) { $("ipPBody").hidden = true; $("ipPMsg").textContent = "Choose a vendor: pulse lists the items bought from it, with the quantity to order now."; return; }
+  const seq = ++ipPl.seq;
+  $("ipPMsg").textContent = "Working it out…";
+  try {
+    const q = Object.assign({company: ipCo(), vendor: ipPl.vendor, items: ipPl.items.join(",")}, ipPlP(), refresh ? {refresh: "1"} : {});
+    const r = await fetch("/api/importpo/plan?" + new URLSearchParams(q)); const j = await r.json();
+    if (seq !== ipPl.seq) return;
+    if (!r.ok) throw new Error(j.error || "failed");
+    if (j.pending) { $("ipPMsg").innerHTML = `<span class="ip-dot"></span>${esc(j.stage || "Reading Business Central…")}`; ipPl.timer = setTimeout(() => ipPlLoad(false), 3000); return; }
+    // the vendor's saved plan: its parameters and items, the first time the vendor is opened
+    if (j.plan && ipPl.applied !== ipPl.vendor) {
+      ipPl.applied = ipPl.vendor;
+      const p = j.plan.params || {};
+      $("ipPM").value = String(p.months || 6); $("ipPL").value = p.lead ?? ""; $("ipPN").value = p.next ?? 60; $("ipPS").value = p.safety ?? 14;
+      $("ipPB").value = p.basis || "auto"; $("ipPC").value = p.scope || "all"; $("ipPZ").checked = !!p.season;
+      ipPl.items = j.plan.items || [];
+      return ipPlLoad(false);
+    }
+    ipPl.applied = ipPl.vendor;
+    if (!$("ipPL").value && j.vendor && j.vendor.lead_days != null) $("ipPL").value = j.vendor.lead_days;
+    ipPl.data = j; ipPlDraw();
+    if ((j.theory || {}).pending && ["theoretical", "auto"].includes($("ipPB").value)) ipPl.timer = setTimeout(() => ipPlLoad(false), 5000);
+  } catch (e) { if (seq === ipPl.seq) $("ipPMsg").innerHTML = `<span class="up">${esc(e.message)}</span>`; }
+}
+function ipPlQty(x){ const v = ipPl.qty[x.key]; return v != null && v !== "" ? Number(v) : x.recommended; }
+function ipPlDraw(){
+  const d = ipPl.data, L = d.lines || [], K = d.kpis || {}, loc = d.currency || CUR, cur = (d.vendor || {}).currency || "";
+  $("ipPBody").hidden = false;
+  const notes = [];
+  if (!d.lead_set) notes.push(`<span class="up">Enter the lead time: until then the order is counted as arriving today.</span>`);
+  if ((d.theory || {}).pending) notes.push("The theoretical use (sales × recipes) is still being read from Finance.");
+  if ((d.errors || []).length) notes.push(`<span class="up">${d.errors.map(esc).join("; ")}</span>`);
+  $("ipPMsg").innerHTML = `${esc(d.vendor.name)} · ${esc(d.vendor.no)}${d.vendor.country ? " · " + esc(d.vendor.country) : ""}${d.vendor.currency ? " · " + esc(d.vendor.currency) : ""} · read ${esc((d.read_at || "").replace("T", " ").slice(0, 16))}`
+    + (d.plan ? ` · plan saved by ${esc(d.plan.by)} on ${esc((d.plan.at || "").slice(0, 10))}` : "") + (notes.length ? "<br>" + notes.join("<br>") : "");
+  // the items: the vendor's, or those chosen
+  const chosen = ipPl.items.length ? ipPl.items : null;
+  $("ipPItems").innerHTML = (chosen ? chosen.map(i => `<span class="ip-chip">${esc(i)}<button type="button" data-iprm="${esc(i)}" title="Remove">✕</button></span>`).join("")
+      : `<span class="meta">Every item bought from this vendor in the last 24 months (${fmt((d.vendor_items || []).length)})${(d.vendor_items || []).length ? "" : ": none yet, add the items to order"}.</span>`)
+    + (chosen ? ` <button class="mini" type="button" id="ipPAll">Every item of this vendor</button>` : "");
+  const tile = (l, v, s, cls) => `<div class="card kpi"><div class="l">${esc(l)}</div><div class="v ${cls || ""}">${v}</div><div class="s">${s}</div></div>`;
+  const val = L.reduce((a, x) => a + (ipPlQty(x) > 0 && x.unit_local ? ipPlQty(x) * x.unit_local : 0), 0);
+  const n = L.filter(x => ipPlQty(x) > 0).length;
+  $("ipPKpis").innerHTML = tile("Items to order", `${fmt(n)} <small>/ ${fmt(L.length)}</small>`, "with the quantities in the table")
+    + tile("Estimated value", `${fmt(val)} <small>${esc(loc)}</small>`, "at the last price paid for each item")
+    + tile("First item to run out", K.first_runout ? `${fmt(Math.max(0, Math.round((new Date(K.first_runout) - new Date(new Date().toDateString())) / 864e5)))} <small>days</small>` : "–", K.first_runout ? `on ${esc(K.first_runout)}, at today's stock and use` : "no item in use")
+    + tile("Short before arrival", fmt(K.short_before_arrival || 0), `item(s) that run out before an order placed today arrives (${esc(d.arrival || "")})`, K.short_before_arrival ? "up" : "")
+    + tile("Months covered", fmt(d.cover, 2), `lead time ${fmt(d.lead)} + ${fmt((d.params || {}).next)} days to the next order`);
+  const W = (d.windows || {}).base || [];
+  $("ipPTable").innerHTML = `<tr><th>Item</th><th class="num">Use / month</th><th class="num">Stock now</th><th class="num">Days of stock</th><th class="num">Open orders</th><th class="num">At arrival</th><th class="num">Recommended</th><th class="num" style="width:110px">Order</th><th class="num">Last price</th><th class="num">Value (${esc(loc)})</th></tr>`
+    + (L.map(x => {
+      const q = ipPlQty(x), price = x.this_vendor ? `${fmt(x.this_vendor.last_price, 2)} ${esc(x.this_vendor.currency || loc)}<span class="s">this vendor, ${esc(x.this_vendor.last_date)}</span>`
+        : x.unit_local ? `${fmt(x.unit_local)} ${esc(loc)}<span class="s">${x.suppliers.length ? "last paid, " + esc(x.suppliers[0].name.split(" ").slice(0, 2).join(" ")) : "item card"}</span>` : "–";
+      return `<tr class="${q > 0 ? "" : "ip-dim"}" data-pulse="ipplan|${esc(x.key)}" tabindex="0"><td><b>${esc(x.group ? x.group : x.item)}</b>${x.group ? ` ${ipPill("product", "")}` : ""}<span class="s">${esc(x.group ? x.codes.join(" + ") : x.description)} · ${esc(x.uom)}</span></td>
+        <td class="num">${fmt(x.a, 1)}<span class="s">${esc(x.basis === "auto" ? "automatic" : (d.bases || {})[x.basis] || x.basis)}</span></td><td class="num">${fmt(x.stock, 1)}</td>
+        <td class="num ${x.days_left != null && x.days_left < d.lead ? "up" : ""}">${x.days_left == null ? "–" : fmt(x.days_left)}<span class="s">${x.runout ? "until " + esc(x.runout) : "no use"}</span></td>
+        <td class="num">${fmt(x.open, 1)}${x.open_orders.length ? `<span class="s">${fmt(x.open_orders.length)} order(s)</span>` : ""}</td>
+        <td class="num ${x.at_arrival < 0 ? "up" : ""}">${fmt(x.at_arrival, 1)}</td><td class="num"><b>${fmt(x.recommended, 1)}</b></td>
+        <td class="num"><input class="num" data-ipq2="${esc(x.key)}" value="${esc(ipPl.qty[x.key] ?? "")}" placeholder="${esc(fmt(x.recommended, 1))}" inputmode="decimal"></td>
+        <td class="num">${price}</td><td class="num">${q > 0 && x.unit_local ? fmt(q * x.unit_local) : "–"}</td></tr>`;
+    }).join("") || `<tr><td colspan="10" class="meta">No item: add the items to order above.</td></tr>`);
+  $("ipPFoot").innerHTML = `<span class="meta">Use / month: the last ${fmt(W.length)} whole months (${esc(W[0] || "")} to ${esc(W[W.length - 1] || "")}), every location. Recommended = use × months covered + safety stock − stock − open orders of every vendor${L.some(x => x.pack || x.moq) ? ", rounded to the pack and minimum order" : ""}. Click a line for its sources, suppliers and the stock day by day.</span>`
+    + (d.can && d.can.prepare ? `<div class="ip-btns"><button class="mini dark" id="ipPForm" type="button"${n ? "" : " disabled"}>Prepare the approval form with these quantities</button><button class="mini" id="ipPSave" type="button">Save as this vendor's plan</button><button class="mini" id="ipPGroup" type="button">Join codes into a product</button></div>` : "");
+  ipPlBind();
+}
+function ipPlBind(){
+  $("ipPItems").querySelectorAll("[data-iprm]").forEach(b => b.onclick = () => { ipPl.items = ipPl.items.filter(i => i !== b.dataset.iprm); ipPlLoad(false); });
+  if ($("ipPAll")) $("ipPAll").onclick = () => { ipPl.items = []; ipPlLoad(false); };
+  $("ipPTable").querySelectorAll("[data-ipq2]").forEach(i => i.onchange = () => { ipPl.qty[i.dataset.ipq2] = i.value.trim(); const k = ipFocus(); ipPlDraw(); ipRefocus(k); });
+  if ($("ipPSave")) $("ipPSave").onclick = async () => {
+    try { await ipPost("plan/save", {vendor: ipPl.vendor, params: ipPlP(), items: ipPl.items}); ipPl.data.plan = {by: "you", at: new Date().toISOString()}; ipPlDraw(); }
+    catch (e) { $("ipPMsg").innerHTML += `<br><span class="up">${esc(e.message)}</span>`; }
+  };
+  if ($("ipPForm")) $("ipPForm").onclick = async () => {
+    const qty = {}; (ipPl.data.lines || []).forEach(x => { const q = ipPlQty(x); if (q > 0) qty[x.item] = Math.round(q * 1000) / 1000; });
+    try { const j = await ipPost("plan/form", {vendor: ipPl.vendor, vendor_name: ipPl.data.vendor.name, params: ipPlP(), qty}); ipOpen(j.id); }
+    catch (e) { $("ipPMsg").innerHTML += `<br><span class="up">${esc(e.message)}</span>`; }
+  };
+  if ($("ipPGroup")) $("ipPGroup").onclick = () => ipPlGroups();
+}
+// the stock day by day, with and without this order (thin lines, one axis, a legend)
+function ipPlChart(x, q){
+  const lead = ipPl.data.lead || 0, next = (ipPl.data.params || {}).next || 60, H = Math.max(30, Math.round(lead + next + 15));
+  // the stock cannot go below zero: what is not there is not sold (the day it runs out is marked)
+  const pts = [], safety = x.safety, L0 = Math.round(lead);
+  let maxY = Math.max(1, safety), wo = x.stock, wi = x.stock, outWo = null, outWi = null;
+  for (let t = 0; t <= H; t++) {
+    const inc = x.arrivals.filter(a => a[0] === t).reduce((s, a) => s + a[1], 0);
+    if (t > 0) { wo = Math.max(0, wo - x.daily); wi = Math.max(0, wi - x.daily); }
+    wo += inc; wi += inc + (t === L0 ? q : 0);
+    if (wo <= 0 && outWo == null && x.daily > 0) outWo = t;
+    if (wi <= 0 && outWi == null && x.daily > 0) outWi = t;
+    pts.push([t, wo, wi]); maxY = Math.max(maxY, wi, wo);
+  }
+  const minY = 0;
+  const Wd = 760, Ht = 230, l = 54, r = 12, tp = 14, bt = 26, X = t => l + (Wd - l - r) * t / H, Y = v => tp + (Ht - tp - bt) * (maxY - v) / (maxY - minY || 1);
+  const path = k => pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[k]).toFixed(1)}`).join("");
+  const ticks = [0, Math.round(H / 4), Math.round(H / 2), Math.round(3 * H / 4), H];
+  const yt = [0, maxY / 2, maxY];
+  let g = `<svg viewBox="0 0 ${Wd} ${Ht}" role="img" aria-label="Stock day by day" style="width:100%;height:auto;display:block">`
+    + yt.map(v => `<line x1="${l}" x2="${Wd - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${fmt(v)}</text>`).join("")
+    + [[outWo, "runs out without it"], [outWi, "runs out"]].filter(o => o[0] != null && (o[1] === "runs out" || o[0] !== outWi)).map(([t, lab]) => `<circle cx="${X(t)}" cy="${Y(0)}" r="5" fill="var(--up)" stroke="var(--card)" stroke-width="2"><title>Day ${t}: ${lab}</title></circle><text x="${X(t) + 7}" y="${Y(0) - 6}" font-size="11" fill="var(--up)">day ${t}: ${lab}</text>`).join("")
+    + ticks.map(t => `<text x="${X(t)}" y="${Ht - 8}" text-anchor="middle" font-size="11" fill="var(--sub)">day ${t}</text>`).join("")
+    + `<line x1="${l}" x2="${Wd - r}" y1="${Y(safety)}" y2="${Y(safety)}" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="5 4"/>`
+    + `<line x1="${X(lead)}" x2="${X(lead)}" y1="${tp}" y2="${Ht - bt}" stroke="var(--sub)" stroke-width="1" stroke-dasharray="2 3"/><text x="${X(lead) + 4}" y="${Ht - bt - 6}" font-size="11" fill="var(--sub)">arrival</text>`
+    + `<path d="${path(1)}" fill="none" stroke="var(--sub)" stroke-width="2" stroke-dasharray="6 4"/><path d="${path(2)}" fill="none" stroke="var(--ink)" stroke-width="2"/>`
+    + x.arrivals.filter(a => a[0] <= H).map(a => `<circle cx="${X(a[0])}" cy="${Y(pts[Math.min(H, a[0])][2])}" r="4.5" fill="var(--ink)" stroke="var(--card)" stroke-width="2"><title>Open order ${esc(a[2])} (${esc(a[3])}): ${fmt(a[1], 1)}${a[4] ? "" : ", no expected date"}</title></circle>`).join("")
+    + pts.filter((p, i) => i % 3 === 0).map(p => `<rect x="${X(p[0]) - 6}" y="${tp}" width="12" height="${Ht - tp - bt}" fill="transparent"><title>Day ${p[0]}: ${fmt(p[2], 1)} with this order, ${fmt(p[1], 1)} without</title></rect>`).join("")
+    + `</svg>`;
+  return Pulse.legend([["var(--ink)", `With this order (${fmt(q, 1)} ${x.uom})`], ["var(--sub)", "Without it"], ["var(--warn)", `Safety stock (${fmt(safety, 1)})`]]) + g;
+}
+Pulse.on("ipplan", key => {
+  const x = ((ipPl.data || {}).lines || []).find(l => l.key === key); if (!x) return;
+  const q = ipPlQty(x), loc = ipPl.data.currency || CUR, S = x.sources, w = x.windows.base;
+  const sr = [["Real (opening + purchases − closing)", S.real], ["Recorded (assembly + sales)", S.recorded], ["Theoretical (sales × recipes)", S.theoretical], ["Purchases", S.purchases]];
+  Pulse.pop({title: esc(x.group || `${x.item} · ${x.description}`), label: x.description, sub: esc(`${x.group ? x.codes.join(" + ") + " · " : ""}${x.uom} · every location`), body:
+    Pulse.tiles([{l: "Use per month", v: fmt(x.a, 1), s: `${fmt(x.daily, 2)} a day`}, {l: "Stock now", v: fmt(x.stock, 1), s: x.days_left == null ? "" : `days of stock: ${fmt(x.days_left)}, until ${x.runout}`},
+      {l: "Open orders", v: fmt(x.open, 1), s: `${fmt(x.open_orders.length)} order(s) of every vendor`}, {l: "At arrival", v: fmt(x.at_arrival, 1), s: `on ${ipPl.data.arrival}`, cls: x.at_arrival < 0 ? "up" : ""},
+      {l: "Recommended", v: fmt(x.recommended, 1), s: `worked out ${fmt(x.worked, 1)}${x.pack ? `, pack ${fmt(x.pack)}` : ""}${x.moq ? `, min ${fmt(x.moq)}` : ""}`}])
+    + `<p class="meta">${esc(x.why)}${x.factor ? ` Seasonality factor ${fmt(x.factor, 2)}${x.season_on ? " (applied)" : " (not applied)"}.` : ""}</p>`
+    + Pulse.panel("Stock day by day", ipPlChart(x, q), `day 0 = today; open orders on their expected date`)
+    + Pulse.panel("Consumption per month, by source", Pulse.list([["Source"], [`${x.uom} / month`, 1]], sr.map(([l, v]) => ({cells: [esc(l), v == null ? "–" : fmt(v, 1)]})).concat([{cells: ["Difference recorded vs real", x.diff == null ? "–" : fmt(x.diff, 1) + "%"]}, {cells: [`<b>Used: ${esc(x.basis === "auto" ? "automatic" : (ipPl.data.bases || {})[x.basis] || x.basis)}${x.season_on && x.factor ? " × seasonality" : ""}</b>`, `<b>${fmt(x.a, 1)}</b>`]}])), `${esc(w.from)} → ${esc(w.to)}`)
+    + Pulse.panel("Suppliers of the last 12 months", Pulse.list([["Vendor"], ["Share", 1], [`Quantity (${x.uom})`, 1], ["Deliveries", 1], ["Every (days)", 1], ["Last"], ["Last price", 1], [`Last (${loc})`, 1], [`Average (${loc})`, 1]],
+      x.suppliers.map(s => ({cells: [`${esc(s.name)}${s.this ? " " + ipPill("this vendor", "good") : ""}`, s.share == null ? "–" : fmt(s.share, 1) + "%", fmt(s.qty, 1), fmt(s.deliveries), s.gap_days == null ? "–" : fmt(s.gap_days), esc(s.last_date),
+        `${fmt(s.last_price, 2)} ${esc(s.currency || loc)}`, fmt(s.last_local), fmt(s.avg_local)]})), {none: "No purchase invoice of this item in the last 12 months."}))
+    + Pulse.panel("Open purchase orders", Pulse.list([["Order"], ["Vendor"], ["Status"], ["Expected"], [x.uom, 1]], x.open_orders.map(o => ({cells: [esc(o.order), esc(o.vendor), esc(o.status), esc(o.expected || "–"), fmt(o.qty, 1)]})), {none: "None."}))
+    + `<p class="meta">BC keeps no order date on a posted invoice and deletes an order once it is invoiced, so the lead time a vendor really took cannot be read: it is the one entered, kept with the vendor's plan.</p>`});
+});
+// products: similar codes joined (e.g. Ribeye = KR4113E + 008079), counted together
+function ipPlGroups(){
+  const G = (ipPl.data || {}).groups || [];
+  let pick = new Set(), name = "", old = "";
+  Pulse.pop({title: "Products: similar codes joined", label: "Products", wide: false, body: el => {
+    const draw = () => {
+      el.innerHTML = `<div class="ip-new"><p class="meta">A product counts its codes together: their use, their stock and their open orders (e.g. the same cut bought under two codes, or chilled and frozen). The codes must share a unit.</p>
+        ${G.length ? `<h3>Products</h3>${G.map(g => `<div class="ip-opts"><b>${esc(g.name)}</b> ${g.items.map(esc).join(" + ")} <button class="mini" type="button" data-ged="${esc(g.name)}">Change</button><button class="mini" type="button" data-gdel="${esc(g.name)}" style="color:var(--up)">Remove</button></div>`).join("")}` : ""}
+        <h3 style="margin-top:14px">${old ? "Change " + esc(old) : "New product"}</h3>
+        <div class="row"><label class="field">Name<input id="ipGN" value="${esc(name)}" placeholder="e.g. Ribeye"></label></div>
+        <div class="row" style="margin-top:8px"><label class="field">Codes<input id="ipGQ" placeholder="code or name"></label></div>
+        <div class="ip-res" id="ipGR"></div><p class="meta" id="ipGS">${pick.size ? [...pick].map(esc).join(" + ") : ""}</p>
+        <div class="ip-btns"><button class="mini dark" id="ipGGo" type="button">Save the product</button></div><p class="meta" id="ipGM"></p></div>`;
+      const save = async body => { try { const j = await ipPost("group", body); G.splice(0, G.length, ...j.groups); ipPl.data.groups = j.groups; pick = new Set(); name = ""; old = ""; draw(); ipPlLoad(true); } catch (e) { el.querySelector("#ipGM").innerHTML = `<span class="up">${esc(e.message)}</span>`; } };
+      el.querySelectorAll("[data-gdel]").forEach(b => b.onclick = () => save({name: b.dataset.gdel, delete: true}));
+      el.querySelectorAll("[data-ged]").forEach(b => b.onclick = () => { const g = G.find(x => x.name === b.dataset.ged); old = name = g.name; pick = new Set(g.items); draw(); });
+      el.querySelector("#ipGGo").onclick = () => save({name: el.querySelector("#ipGN").value.trim(), items: [...pick], old});
+      el.querySelector("#ipGN").oninput = e => { name = e.target.value; };
+      let t = null;
+      el.querySelector("#ipGQ").oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+        const qv = el.querySelector("#ipGQ").value.trim(); if (qv.length < 2) return;
+        const j = await (await fetch("/api/importpo/items?" + new URLSearchParams({company: ipCo(), q: qv}))).json();
+        el.querySelector("#ipGR").innerHTML = (j.items || []).map(x => `<div data-it="${esc(x.no)}" class="${pick.has(x.no) ? "on" : ""}"><span><b>${esc(x.no)}</b> ${esc(x.description)}</span><span class="meta">${esc(x.uom)}</span></div>`).join("") || `<div class="meta">No item found.</div>`;
+        el.querySelectorAll("#ipGR [data-it]").forEach(dv => dv.onclick = () => { const k = dv.dataset.it; pick.has(k) ? pick.delete(k) : pick.add(k); dv.classList.toggle("on"); el.querySelector("#ipGS").textContent = [...pick].join(" + "); });
+      }, 300); };
+    };
+    draw();
+  }});
+}
+$("ipPV").onchange = () => { const v = ipPlVendorOf($("ipPV").value); if (!v) { $("ipPMsg").innerHTML = `<span class="up">Choose a vendor from the list.</span>`; return; } if (v !== ipPl.vendor) { ipPl.vendor = v; ipPl.items = []; ipPl.qty = {}; ipPl.applied = ""; $("ipPL").value = ""; } ipPlLoad(false); };
+$("ipPV").onfocus = () => ipPlVendors();
+["ipPM", "ipPB", "ipPC", "ipPZ"].forEach(id => $(id).onchange = () => ipPlLater(0));
+["ipPL", "ipPN", "ipPS"].forEach(id => $(id).oninput = () => ipPlLater(450));
+$("ipPRead").onclick = () => ipPlLoad(true);
+(() => {
+  let t = null;
+  $("ipPAdd").oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+    const qv = $("ipPAdd").value.trim(); if (qv.length < 2 || !ipPl.vendor) { $("ipPAddR").innerHTML = ""; return; }
+    const j = await (await fetch("/api/importpo/items?" + new URLSearchParams({company: ipCo(), vendor: ipPl.vendor, q: qv}))).json();
+    $("ipPAddR").innerHTML = (j.items || []).slice(0, 12).map(x => `<button class="mini" type="button" data-ipadd2="${esc(x.no)}">+ ${esc(x.no)} ${esc(x.description)}</button>`).join("") || `<span class="meta">No item found.</span>`;
+    $("ipPAddR").querySelectorAll("[data-ipadd2]").forEach(b => b.onclick = () => {
+      const base = ipPl.items.length ? ipPl.items : ((ipPl.data || {}).vendor_items || []).map(v => v.no);
+      ipPl.items = [...new Set([...base, b.dataset.ipadd2])]; $("ipPAdd").value = ""; $("ipPAddR").innerHTML = ""; ipPlLoad(false);
+    });
+  }, 300); };
+})();
+$("company").addEventListener("change", () => { ipPl.vendors = null; ipPl.vendor = ""; ipPl.data = null; $("ipPV").value = ""; ipPlLoad(false); });
 $("company").addEventListener("change", () => { ipData = null; ipCur = null; clearTimeout(ipTimer); $("ipForm").hidden = true; $("ipList").hidden = false; if ($("v-importpo").classList.contains("on")) ipLoad(); });
 // the thresholds of the form (the Head of purchasing may adjust them)
 $("ipSet").onclick = () => {

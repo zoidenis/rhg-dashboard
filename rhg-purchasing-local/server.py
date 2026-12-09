@@ -41,6 +41,7 @@ import poreco
 import negotiations
 import importpo
 import importpo_doc
+import planner
 import suppliers as supplier_view
 import itemhist
 import pricechg
@@ -1795,6 +1796,46 @@ class Handler(BaseHTTPRequestHandler):
                 r = importpo.listing(client, company, P)
                 r.update(can=can, params=P, waiting=importpo.waiting_for(r["forms"], can), currency=company_currency(company))
                 self._send(200, r)
+            elif url.path == "/api/importpo/plan":
+                # the order planner: the recommended quantity of each item of a vendor (planner.py)
+                vendor = (q.get("vendor") or "").strip()[:30]
+                if not vendor:
+                    self._send(400, {"error": "Choose the vendor."})
+                    return
+                items = [x.strip()[:30] for x in (q.get("items") or "").split(",") if x.strip()][:200]
+                PP = planner.clean_params(q)
+                d, stage = planner.request(client, company, vendor, items, PP["receiving"], q.get("refresh") == "1")
+                if d is None:
+                    self._send(200, {"pending": True, "stage": stage})
+                    return
+                if d.get("error"):
+                    self._send(400, {"error": d["error"]})
+                    return
+                out = {"vendor": d["vendor"], "read_at": d["read_at"], "errors": d["errors"], "groups": planner.groups(company),
+                       "vendor_items": [{"no": i, "description": ((d.get("cards") or {}).get(i) or {}).get("description") or "",
+                                         "last": d["bought_last"].get(i, "")} for i in d.get("vendor_items") or []],
+                       "plan": planner.plan_of(company, vendor), "can": can, "currency": company_currency(company),
+                       "bases": planner.BASES, "ledger_rows": d.get("ledger_rows")}
+                if d.get("items"):
+                    W = importpo.windows(date.today(), PP["months"], date.today(), 1)["base"]
+                    a = importpo._first(W[0])
+                    b = importpo._last(W[-1])
+                    theory = importpo.theoretical(company, d["all_items"], a, b) if d["all_items"] else {}
+                    r = planner.compute(d, PP, out["groups"], importpo.memory_of(company, d["items"]), theory)
+                    out.update(r, theory={k: theory.get(k) for k in ("pending", "error", "stage", "method")})
+                else:
+                    out.update(lines=[], kpis={}, params=PP)
+                self._send(200, out)
+            elif url.path == "/api/importpo/allvendors":
+                imp = {}
+                try:
+                    imp = importpo.vendors(client, company, P)
+                except BCError:
+                    pass
+                rows = [{"no": str(v.get("No")), "name": v.get("Name") or "", "import": str(v.get("No")) in imp}
+                        for v in client.vendor_cards(company) if v.get("No") and not str(v.get("Blocked") or "").strip()]
+                rows.sort(key=lambda x: (not x["import"], x["name"].lower()))
+                self._send(200, {"vendors": rows})
             elif url.path == "/api/importpo/vendors":
                 v = importpo.vendors(client, company, P, 0 if q.get("refresh") == "1" else 1800)
                 self._send(200, {"vendors": sorted(v.values(), key=lambda x: x["name"].lower())})
@@ -1856,7 +1897,8 @@ class Handler(BaseHTTPRequestHandler):
         need = {"/api/importpo/create": "prepare", "/api/importpo/save": "prepare", "/api/importpo/refresh": "prepare",
                 "/api/importpo/submit": "prepare", "/api/importpo/copy": "prepare", "/api/importpo/link": "prepare",
                 "/api/importpo/attach": None, "/api/importpo/detach": "prepare", "/api/importpo/verify": "verify",
-                "/api/importpo/decide": None, "/api/importpo/settings": "settings"}
+                "/api/importpo/decide": None, "/api/importpo/settings": "settings", "/api/importpo/plan/save": "prepare",
+                "/api/importpo/group": "prepare", "/api/importpo/plan/form": "prepare"}
         if url.path not in need:
             self._send(404, {"error": "Not found"})
             return
@@ -1877,7 +1919,35 @@ class Handler(BaseHTTPRequestHandler):
             return
         P = importpo.params()
         local = company_currency(company)
+        who = user.get("name") or user.get("username") or ""
         try:
+            if url.path == "/api/importpo/plan/save":
+                self._send(200, {"plan": planner.save_plan(company, str(body.get("vendor") or "").strip()[:30],
+                                                           body.get("params") or {}, body.get("items") or [], who)})
+                return
+            if url.path == "/api/importpo/group":
+                if body.get("delete"):
+                    out = planner.delete_group(company, str(body.get("name") or ""))
+                else:
+                    out = planner.save_group(company, body.get("name"), body.get("items"), who, str(body.get("old") or ""))
+                store.audit("import planner", "product", user["username"], {}, {"name": body.get("name"), "items": body.get("items"),
+                                                                                "delete": bool(body.get("delete"))}, "")
+                self._send(200, {"groups": out})
+                return
+            if url.path == "/api/importpo/plan/form":
+                # the planner's quantities become an import form (Sections A–F), read from BC in the background
+                qty = {str(k)[:30]: v for k, v in (body.get("qty") or {}).items() if importpo._opt(v) and importpo._opt(v) > 0}
+                if not qty:
+                    raise ValueError("No quantity to order.")
+                pp = planner.clean_params(body.get("params") or {})
+                fid = importpo.create(company, body.get("po_no") or "", body.get("vendor"), body.get("vendor_name"), list(qty), user)
+                importpo.save_inputs(fid, {"header": {"lead_days": "" if pp["lead"] is None else str(pp["lead"]),
+                                                      "next_order_days": str(pp["next"]), "season": pp["season"]},
+                                           "lines": {k: {"qty": str(v)} for k, v in qty.items()}}, user)
+                importpo.start_read(client, fid, P, local)
+                store.audit("import form", "from planner", user["username"], {}, {"form": fid, "vendor": body.get("vendor")}, "")
+                self._send(200, {"ok": True, "id": fid})
+                return
             if fid and url.path not in ("/api/importpo/create", "/api/importpo/settings") and importpo.view(fid, P)["company"] != company:
                 raise ValueError("The form belongs to another company.")
             out = {"ok": True}
