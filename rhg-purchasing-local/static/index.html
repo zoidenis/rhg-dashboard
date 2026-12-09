@@ -5690,7 +5690,11 @@ async function ipPlLoad(refresh){
     }
     ipPl.applied = ipPl.vendor;
     if (!$("ipPL").value && j.vendor && j.vendor.lead_days != null) $("ipPL").value = j.vendor.lead_days;
-    ipPl.data = j; ipPlDraw();
+    // the same figures again (Finance still reading the theoretical use): the table is left as it is, a quantity
+    // being typed and a button being pressed stay put
+    const sig = JSON.stringify([j.lines, j.kpis, j.plan, j.groups, (j.theory || {}).pending, j.read_at]);
+    const same = sig === ipPl.sig; ipPl.sig = sig;
+    ipPl.data = j; if (!same) ipPlDraw();
     if ((j.theory || {}).pending && ["theoretical", "auto"].includes($("ipPB").value)) ipPl.timer = setTimeout(() => ipPlLoad(false), 5000);
   } catch (e) { if (seq === ipPl.seq) $("ipPMsg").innerHTML = `<span class="up">${esc(e.message)}</span>`; }
 }
@@ -5807,8 +5811,9 @@ function ipPlGroups(){
         ${G.length ? `<h3>Products</h3>${G.map(g => `<div class="ip-opts"><b>${esc(g.name)}</b> ${g.items.map(esc).join(" + ")} <button class="mini" type="button" data-ged="${esc(g.name)}">Change</button><button class="mini" type="button" data-gdel="${esc(g.name)}" style="color:var(--up)">Remove</button></div>`).join("")}` : ""}
         <h3 style="margin-top:14px">${old ? "Change " + esc(old) : "New product"}</h3>
         <div class="row"><label class="field">Name<input id="ipGN" value="${esc(name)}" placeholder="e.g. Ribeye"></label></div>
-        <div class="row" style="margin-top:8px"><label class="field">Codes<input id="ipGQ" placeholder="code or name"></label></div>
-        <div class="ip-res" id="ipGR"></div><p class="meta" id="ipGS">${pick.size ? [...pick].map(esc).join(" + ") : ""}</p>
+        <div class="row" style="margin-top:8px"><label class="field">Add a code: search it and click it, then the next one (at least two)<input id="ipGQ" placeholder="code or name, e.g. 008079"></label></div>
+        <div class="ip-res" id="ipGR" hidden></div>
+        <p class="meta" style="margin:10px 0 4px">Codes in this product (${fmt(pick.size)}):</p><div class="ip-files" id="ipGS"></div>
         <div class="ip-btns"><button class="mini dark" id="ipGGo" type="button">Save the product</button></div><p class="meta" id="ipGM"></p></div>`;
       const save = async body => { try { const j = await ipPost("group", body); G.splice(0, G.length, ...j.groups); ipPl.data.groups = j.groups; pick = new Set(); name = ""; old = ""; draw(); ipPlLoad(true); } catch (e) { el.querySelector("#ipGM").innerHTML = `<span class="up">${esc(e.message)}</span>`; } };
       el.querySelectorAll("[data-gdel]").forEach(b => b.onclick = () => save({name: b.dataset.gdel, delete: true}));
@@ -5816,17 +5821,27 @@ function ipPlGroups(){
       el.querySelector("#ipGGo").onclick = () => save({name: el.querySelector("#ipGN").value.trim(), items: [...pick], old});
       el.querySelector("#ipGN").oninput = e => { name = e.target.value; };
       let t = null;
+      const chips = () => {
+        const box = el.querySelector("#ipGS");
+        box.innerHTML = [...pick].map(k => `<span class="ip-chip" style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 6px 3px 10px;font-size:12px;font-weight:600">${esc(k)}<button type="button" data-gx="${esc(k)}" style="border:0;background:none;cursor:pointer;color:var(--sub)" title="Remove">✕</button></span>`).join("") || `<span class="meta">None yet.</span>`;
+        box.previousElementSibling.textContent = `Codes in this product (${pick.size}):`;
+        box.querySelectorAll("[data-gx]").forEach(b => b.onclick = () => { pick.delete(b.dataset.gx); chips(); });
+      };
+      chips();
+      const add = k => { pick.add(k); const q = el.querySelector("#ipGQ"); q.value = ""; el.querySelector("#ipGR").hidden = true; chips(); q.focus(); };
+      el.querySelector("#ipGQ").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); const f = el.querySelector("#ipGR [data-it]"); if (f && !el.querySelector("#ipGR").hidden) add(f.dataset.it); } };
       el.querySelector("#ipGQ").oninput = () => { clearTimeout(t); t = setTimeout(async () => {
-        const qv = el.querySelector("#ipGQ").value.trim(); if (qv.length < 2) return;
+        const qv = el.querySelector("#ipGQ").value.trim(); if (qv.length < 2) { el.querySelector("#ipGR").hidden = true; return; }
         const j = await (await fetch("/api/importpo/items?" + new URLSearchParams({company: ipCo(), q: qv}))).json();
         el.querySelector("#ipGR").innerHTML = (j.items || []).map(x => `<div data-it="${esc(x.no)}" class="${pick.has(x.no) ? "on" : ""}"><span><b>${esc(x.no)}</b> ${esc(x.description)}</span><span class="meta">${esc(x.uom)}</span></div>`).join("") || `<div class="meta">No item found.</div>`;
-        el.querySelectorAll("#ipGR [data-it]").forEach(dv => dv.onclick = () => { const k = dv.dataset.it; pick.has(k) ? pick.delete(k) : pick.add(k); dv.classList.toggle("on"); el.querySelector("#ipGS").textContent = [...pick].join(" + "); });
+        el.querySelector("#ipGR").hidden = false;
+        el.querySelectorAll("#ipGR [data-it]").forEach(dv => dv.onclick = () => add(dv.dataset.it));
       }, 300); };
     };
     draw();
   }});
 }
-$("ipPV").onchange = () => { const v = ipPlVendorOf($("ipPV").value); if (!v) { $("ipPMsg").innerHTML = `<span class="up">Choose a vendor from the list.</span>`; return; } if (v !== ipPl.vendor) { ipPl.vendor = v; ipPl.items = []; ipPl.qty = {}; ipPl.applied = ""; $("ipPL").value = ""; } ipPlLoad(false); };
+$("ipPV").onchange = async () => { await ipPlVendors(); const v = ipPlVendorOf($("ipPV").value); if (!v) { $("ipPMsg").innerHTML = `<span class="up">Choose a vendor from the list.</span>`; return; } if (v !== ipPl.vendor) { ipPl.vendor = v; ipPl.items = []; ipPl.qty = {}; ipPl.applied = ""; $("ipPL").value = ""; } ipPlLoad(false); };
 $("ipPV").onfocus = () => ipPlVendors();
 ["ipPM", "ipPB", "ipPC", "ipPZ"].forEach(id => $(id).onchange = () => ipPlLater(0));
 ["ipPL", "ipPN", "ipPS"].forEach(id => $(id).oninput = () => ipPlLater(450));
