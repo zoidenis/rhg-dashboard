@@ -30,6 +30,7 @@ import channels
 import pricelist
 import pl_memo
 import reportcat
+import bankgl
 import cashloc
 import kartloc
 import supstock
@@ -365,6 +366,12 @@ def _dashboard_build(company, anchor, mode, dimension, compare="prior", remember
     bank = _safe(sources, "Bank ledger entries",
                  lambda: client.bank_entries(company, c_from.isoformat(), c_to.isoformat()), [], False)
     cash = finance.cash_position(cur, bank, settings, kmap)
+    try:    # the bank accounts behind each cash account (read in the background; never holds the dashboard up);
+        # company-wide, so not with a department chosen (its G/L balances are the department's share)
+        if not dimension:
+            bankgl.split(cash, bankgl.get(client, company), c_to.isoformat(), bank, settings["thresholds"]["materiality"])
+    except Exception as exc:                                     # noqa: BLE001
+        print(f"Cash by bank account: {exc}")
     inv_placeholder = {"loaded": False, "exceptions": [],
                        "note": "Inventory is read when its screen is opened: it needs four snapshots of "
                                "15,000 item cards, which is too slow to do on every refresh."}
@@ -1695,6 +1702,10 @@ def _statement_exceptions(pl, bs, cash, settings):
                         "impact": abs(line["vs_budget"] or 0), "document": "",
                         "next_action": "Confirm whether the variance is timing or permanent.",
                         "drill": {"kind": "pl", "key": ""}})
+    for c in (cash or {}).get("checks") or []:
+        out.append({"code": c["code"], "severity": c["severity"], "area": "Cash & bank", "rule": c["rule"],
+                    "title": c["title"], "detail": c["detail"], "impact": c["impact"], "document": "",
+                    "next_action": c["next_action"], "drill": {"kind": "account", "key": c["account"]}})
     for f in bs["flags"][:10]:
         out.append({"code": f"bs-{f['account']}", "severity": "warning", "area": "Balance sheet",
                     "rule": "Account balance on the unexpected side",

@@ -1204,6 +1204,7 @@ table.bn-plan td{padding:3px 4px}
     <div id="clMain">
     <div class="card" style="margin-bottom:15px"><h2>Cash and bank</h2><p class="hint" id="cashNote"></p>
       <div id="cashBars"></div><details class="pz-fold"><summary>Table</summary><div class="scroll"><table id="cashTable"></table></div></details></div>
+    <div class="card" style="margin-bottom:15px" id="cashChecksCard"><h2>Checks on the cash accounts</h2><p class="hint" id="cashChecksNote"></p><div id="cashChecks"></div></div>
     <div class="card"><h2>Bank movements in the period</h2><p class="hint">From the bank ledger entries</p>
       <div id="bankBars"></div><details class="pz-fold"><summary>Table</summary><div class="scroll"><table id="bankTable"></table></div></details></div>
     </div>
@@ -3927,10 +3928,24 @@ function lqViz(){
   $("lqIcBars").innerHTML = Pulse.bars((M.intercompany || []).map(x => ({key: x.vendor, segs: [[Math.max(0, x["Overdue"] || 0), "var(--ch-1)", "overdue"], [Math.max(0, x.total - Math.max(0, x["Overdue"] || 0)), "var(--ch-0)", "due later"]], text: `<b>${fmt(x.total)}</b>`,
     open: PN[x.vendor] ? `ap|${PN[x.vendor]}` : null})), null, {none: "None."});
 }
+// one row per bank account of BC where a G/L account holds more than one (or holds postings of its own): 513400 ARKA ALL
+// is A001 ARKA QENDRORE ALL and A005 Arka Green Coast ALL (bankgl.py)
+function cashRows(c){
+  const out = [];
+  c.accounts.forEach(a => {
+    const B = a.banks || [];
+    if (B.length > 1 || (B.length && a.direct)) {
+      B.forEach(b => out.push({key: `${a.account} · ${b.no} ${b.name}`, account: a.account, balance: b.balance, movement: b.movement, bank: b}));
+      if (a.direct) out.push({key: `${a.account} · posted on the account directly`, account: a.account, balance: a.direct, movement: null, direct: true});
+    } else out.push({key: `${a.account} ${a.name}`, account: a.account, balance: a.balance, movement: a.movement, bank: B[0]});
+  });
+  return out;
+}
+function cashOwn(b){ return b && b.currency ? ` <span class="meta">${fmt(b.balance_own, 2)} ${esc(b.currency)}</span>` : ""; }
 function cashViz(){
   const c = data.cash; if (!c) return;
-  $("cashBars").innerHTML = Pulse.bars(c.accounts.slice().sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance)).map(a => ({key: `${a.account} ${a.name}`, segs: [[Math.abs(a.balance), a.balance < 0 ? "var(--ch-1)" : "var(--ch-0)", "balance"]],
-    text: `<b>${fmt(a.balance)}</b> <span class="meta">${sign(a.movement)}</span>`, open: `account|${a.account}`})), [["var(--ch-0)", "balance"], ["var(--ch-1)", "overdrawn"]], {none: "No account is identified as cash or bank."});
+  $("cashBars").innerHTML = Pulse.bars(cashRows(c).sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance)).map(a => ({key: a.key, segs: [[Math.abs(a.balance), a.balance < 0 ? "var(--ch-1)" : a.direct ? "var(--ch-2)" : "var(--ch-0)", "balance"]],
+    text: `<b>${fmt(a.balance)}</b>${cashOwn(a.bank)}${a.movement == null ? "" : ` <span class="meta">${sign(a.movement)}</span>`}`, open: `account|${a.account}`})), [["var(--ch-0)", "balance"], ["var(--ch-1)", "overdrawn"]], {none: "No account is identified as cash or bank."});
   $("bankBars").innerHTML = Pulse.bars(c.bank_movements.map(b => ({key: b.bank, segs: [[Math.abs(b.in), "var(--ch-0)", "in"], [Math.abs(b.out), "var(--ch-1)", "out"]], text: `<b>${sign(b.net)}</b> <span class="meta">${esc(b.currency || "")}</span>`})),
     [["var(--ch-0)", "in"], ["var(--ch-1)", "out"]], {none: "No bank movement in this period."});
 }
@@ -4009,15 +4024,26 @@ function renderLiquidity(){
 function renderCash(){
   const c = data.cash;
   $("cashNote").textContent = c.note;
-  $("cashTable").innerHTML = `<tr><th>Account</th><th>Name</th><th class="num">Balance</th><th class="num">Movement in period</th></tr>` +
-    (c.accounts.length ? c.accounts.map(a=>`<tr><td><a href="#" class="acc" data-acc="${esc(a.account)}">${esc(a.account)}</a></td>
-      <td class="name">${esc(a.name)}</td><td class="num"><b>${fmt(a.balance)}</b></td><td class="num">${sign(a.movement)}</td></tr>`).join("")
-      : `<tr><td colspan="4" class="empty">No account is identified as cash or bank. Name the accounts, or map them in Settings.</td></tr>`);
+  $("cashTable").innerHTML = `<tr><th>Account</th><th>Name</th><th>Bank accounts in Business Central</th><th class="num">Balance</th><th class="num">Movement in period</th></tr>` +
+    (c.accounts.length ? c.accounts.map(a=>{ const B = a.banks || [], many = B.length > 1 || (B.length && a.direct);
+      return `<tr${many ? ` class="total"` : ""}><td><a href="#" class="acc" data-acc="${esc(a.account)}">${esc(a.account)}</a></td>
+      <td class="name">${esc(a.name)}</td><td class="name">${many ? `<span class="rhg-pill warning">${fmt(B.length)} ${fcSp("bank accounts")}</span>` : B.length ? `${esc(B[0].no)} ${esc(B[0].name)}${cashOwn(B[0])}` : "–"}</td>
+      <td class="num"><b>${fmt(a.balance)}</b></td><td class="num">${sign(a.movement)}</td></tr>`
+      + (many ? B.map(b => `<tr><td></td><td></td><td class="name">${esc(b.no)} ${esc(b.name)}${cashOwn(b)}</td><td class="num">${fmt(b.balance)}</td><td class="num">${sign(b.movement)}</td></tr>`).join("")
+        + (a.direct ? `<tr><td></td><td></td><td class="name"><i>${fcSp("posted on the account directly")}</i></td><td class="num">${fmt(a.direct)}</td><td class="num"></td></tr>` : "") : ""); }).join("")
+      : `<tr><td colspan="5" class="empty">No account is identified as cash or bank. Name the accounts, or map them in Settings.</td></tr>`);
+  const K = c.checks || [], BB = c.by_bank || {};
+  $("cashChecksNote").textContent = BB.ready === false ? BB.note : BB.error ? BB.error : BB.note || "";
+  $("cashChecks").innerHTML = BB.ready === false ? "" : K.length ? `<div class="scroll"><table><tr><th>Check</th><th>What it found</th><th>What to do</th></tr>` + K.map(k => `<tr>
+      <td><span class="rhg-pill ${k.severity}">${esc(k.severity)}</span> ${esc(k.rule)}</td>
+      <td class="name"><a href="#" class="acc" data-acc="${esc(k.account)}"><b>${esc(k.title)}</b></a><div class="meta">${esc(k.detail)}</div></td>
+      <td class="name meta">${esc(k.next_action)}</td></tr>`).join("") + `</table></div>`
+    : `<p class="meta">${fcSp("Every cash account matches its bank accounts: none holds more than one, none is below zero, no transit account is left open.")}</p>`;
   $("bankTable").innerHTML = `<tr><th>Bank account</th><th>Currency</th><th class="num">In</th><th class="num">Out</th><th class="num">Net</th></tr>` +
     (c.bank_movements.length ? c.bank_movements.map(b=>`<tr><td class="name">${esc(b.bank)}</td><td>${esc(b.currency||"–")}</td>
       <td class="num down">${fmt(b.in)}</td><td class="num up">${fmt(b.out)}</td><td class="num"><b>${sign(b.net)}</b></td></tr>`).join("")
       : `<tr><td colspan="5" class="empty">No bank movement in this period.</td></tr>`);
-  document.querySelectorAll("#cashTable .acc").forEach(a=>a.onclick=e=>{e.preventDefault();openDrill("account",a.dataset.acc);});
+  document.querySelectorAll("#cashTable .acc, #cashChecks .acc").forEach(a=>a.onclick=e=>{e.preventDefault();openDrill("account",a.dataset.acc);});
   cashViz();
 }
 
