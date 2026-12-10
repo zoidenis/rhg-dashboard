@@ -79,6 +79,11 @@ h1{font-size:23px;margin:0;font-weight:800;letter-spacing:-.01em}
 .btn.dark{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
 .filters label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--sub);font-weight:600}
+.sc-sug{position:absolute;top:100%;left:0;z-index:40;margin-top:4px;min-width:100%;width:max-content;max-width:min(560px,92vw);max-height:340px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;font-weight:400}
+.sc-sug button{display:block;width:100%;white-space:normal;text-align:left;background:none;border:0;border-radius:7px;padding:7px 9px;cursor:pointer;color:var(--ink);font:inherit;font-size:12.5px}
+.sc-sug button.on,.sc-sug button:hover{background:var(--bg)}
+.sc-sug .v{color:var(--sub);font-size:11.5px;margin-top:2px}
+.sc-sug .both{color:var(--down);font-weight:600}
 .filters select,.filters input{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:170px}
 .banner{background:var(--up-bg);color:var(--up);border-radius:12px;padding:12px 14px;margin-bottom:16px;font-weight:600;display:none}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px;margin-bottom:18px}
@@ -968,7 +973,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
         <label>To<input type="date" id="scTo"></label>
         <label>Supplier A<select id="scA"><option value="">Choose the supplier…</option></select></label>
         <label>Supplier B<select id="scB"><option value="">Choose the supplier…</option></select></label>
-        <label>Search<input id="scQ" placeholder="item name or code"></label>
+        <label style="position:relative">Search<input id="scQ" placeholder="item name or code" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="scSug" aria-expanded="false"><div class="sc-sug" id="scSug" role="listbox" hidden></div></label>
         <label>Sort<select id="scSort"><option value="saving">Saving at the cheaper</option><option value="diff">Largest difference</option><option value="spend">Amount paid</option><option value="item">Item</option></select></label>
       </div>
       <p class="meta" id="scMsg"></p>
@@ -5934,6 +5939,9 @@ $("ipSet").onclick = () => {
 };
 // ---------- Prices & contracts → Supplier comparison: two suppliers' prices for the same items (supcmp.py) ----------
 let scData = null, scTimer = null, scSort = "saving";
+// the search's options: every item bought in the period from any supplier (supcmp.item_list); choosing one compares
+// that item, and puts its suppliers in A and B when the two chosen did not both sell it
+let scItems = [], scItemsKey = "", scItem = "", scSugAt = -1, scSugList = [];
 function scIso(d){ return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 function scQuick(kind){
   const t = new Date(); let a, b = new Date(t.getFullYear(), t.getMonth(), 0);
@@ -5945,14 +5953,16 @@ function scQuick(kind){
   scLoad(false);
 }
 document.querySelectorAll("[data-scq]").forEach(b => b.onclick = () => scQuick(b.dataset.scq));
-function scParams(){ return new URLSearchParams({company: $("company").value || "", from: $("scFrom").value, to: $("scTo").value, a: $("scA").value, b: $("scB").value, q: $("scQ").value.trim()}); }
+function scParams(){ return new URLSearchParams({company: $("company").value || "", from: $("scFrom").value, to: $("scTo").value, a: $("scA").value, b: $("scB").value, q: scItem ? "" : $("scQ").value.trim(), item: scItem}); }
 async function scLoad(refresh){
   clearTimeout(scTimer);
   if (!$("scFrom").value) { scQuick("3m"); return; }
   $("scMsg").textContent = "Reading…";
   try {
-    const r = await fetch("/api/supcmp?" + scParams() + (refresh ? "&refresh=1" : "")); const j = await r.json();
+    const key = [$("company").value, $("scFrom").value, $("scTo").value].join("|");
+    const r = await fetch("/api/supcmp?" + scParams() + (refresh ? "&refresh=1" : "") + (key !== scItemsKey ? "&items=1" : "")); const j = await r.json();
     if (!r.ok) throw new Error(j.error || "failed");
+    if (j.items) { scItems = j.items; scItemsKey = key; }
     if (j.pending) { $("scMsg").textContent = `Reading the posted purchase invoices and credit memos of these months from Business Central: ${fmt(j.progress.done)} of ${fmt(j.progress.total)} months. A month is read once.`; scTimer = setTimeout(() => scLoad(false), 4000); return; }
     scData = j; scDraw();
   } catch (e) { $("scMsg").textContent = "Could not read: " + e.message; }
@@ -6025,10 +6035,46 @@ Pulse.on("supcmp", key => {
 });
 $("scRead").onclick = () => scLoad(true);
 ["scFrom", "scTo", "scA", "scB"].forEach(id => $(id).onchange = () => scLoad(false));
-$("scQ").onkeydown = e => { if (e.key === "Enter") scLoad(false); };
+function scSugShow(){
+  const words = $("scQ").value.trim().toUpperCase().split(/\s+/).filter(Boolean), box = $("scSug");
+  scSugList = words.length ? scItems.filter(x => { const t = `${x.item} ${x.desc}`.toUpperCase(); return words.every(w => t.includes(w)); }).slice(0, 12) : [];
+  scSugAt = -1;
+  if (!scSugList.length) { box.hidden = true; $("scQ").setAttribute("aria-expanded", "false"); return; }
+  const A = $("scA").value, B = $("scB").value;
+  box.innerHTML = scSugList.map((x, i) => { const codes = x.vendors.map(v => v[0]), both = A && B && codes.includes(A) && codes.includes(B);
+    return `<button type="button" role="option" data-i="${i}"><b>${esc(x.desc)}</b> <span class="meta">${esc(x.item)}</span>${both ? ` <span class="both">· both A and B</span>` : ""}
+      <div class="v">${x.vendors.slice(0, 3).map(v => `${esc(v[1])} (${fmt(v[2])} ${v[2] === 1 ? "line" : "lines"})`).join(" · ")}${x.vendors.length > 3 ? ` · ${fmt(x.vendors.length - 3)} more` : ""}</div></button>`; }).join("");
+  box.hidden = false; $("scQ").setAttribute("aria-expanded", "true");
+  box.style.left = "0"; box.style.right = "auto";                     // kept inside the window
+  if (box.getBoundingClientRect().right > window.innerWidth - 8) { box.style.left = "auto"; box.style.right = "0"; }
+  box.querySelectorAll("button").forEach(b => b.onmousedown = ev => { ev.preventDefault(); scPick(scSugList[+b.dataset.i]); });
+}
+function scSugMark(){ $("scSug").querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === scSugAt)); }
+function scPick(x){
+  $("scSug").hidden = true; $("scQ").setAttribute("aria-expanded", "false");
+  scItem = x.item; $("scQ").value = x.desc;
+  const codes = x.vendors.map(v => v[0]), A = $("scA").value, B = $("scB").value, has = c => [...$("scA").options].some(o => o.value === c);
+  if (!(codes.includes(A) && codes.includes(B))) {
+    if (codes.length >= 2) {                      // the two suppliers that sold it most
+      const keep = codes.includes(A) ? A : codes.includes(B) ? B : codes[0];
+      const other = codes.find(c => c !== keep);
+      if (has(keep) && has(other)) { $("scA").value = keep; $("scB").value = other; }
+    } else if (codes.length === 1 && has(codes[0]) && codes[0] !== A && codes[0] !== B) $("scA").value = codes[0];
+  }
+  scLoad(false).then(() => { if (codes.length < 2) $("scMsg").textContent = `${x.desc}: only ${x.vendors[0][1]} sold it in this period, so there is no second supplier to compare with.`; });
+}
+$("scQ").oninput = () => { scItem = ""; scSugShow(); };
+$("scQ").onfocus = () => { if (!scItem) scSugShow(); };
+$("scQ").onblur = () => setTimeout(() => { $("scSug").hidden = true; $("scQ").setAttribute("aria-expanded", "false"); }, 150);
+$("scQ").onkeydown = e => {
+  const open = !$("scSug").hidden && scSugList.length;
+  if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); scSugAt = (scSugAt + (e.key === "ArrowDown" ? 1 : -1) + scSugList.length) % scSugList.length; scSugMark(); return; }
+  if (e.key === "Escape") { $("scSug").hidden = true; return; }
+  if (e.key === "Enter") { if (open && scSugAt >= 0) { e.preventDefault(); scPick(scSugList[scSugAt]); return; } $("scSug").hidden = true; scLoad(false); }
+};
 $("scSort").onchange = () => { scSort = $("scSort").value; if (scData && scData.rows) scDraw(); };
 $("scXlsx").onclick = () => { if (!($("scA").value && $("scB").value)) { $("scMsg").textContent = "Choose two suppliers first."; return; } exportGo("/api/supcmp/xlsx?" + scParams()); };
-$("company").addEventListener("change", () => { scData = null; if ($("v-supcmp").classList.contains("on")) scLoad(false); });
+$("company").addEventListener("change", () => { scData = null; scItem = ""; scItemsKey = ""; if ($("v-supcmp").classList.contains("on")) scLoad(false); });
 // ---------- Prices & contracts → Negotiations (negotiations.py) ----------
 let ngData = null, ngTimer = null, ngScen = 0, ngSort = "savings", ngSaveT = {};
 const ngOpen = new Set();

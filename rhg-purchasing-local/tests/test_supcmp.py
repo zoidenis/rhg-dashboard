@@ -59,6 +59,23 @@ class SupplierComparison(unittest.TestCase):
         v = supcmp.vendor_list("SALT", date(2026, 10, 1), date(2026, 11, 30), "ALL")
         self.assertEqual(sorted(x["no"] for x in v), ["F0345", "F1643"])
 
+    def test_the_search_options_and_one_item(self):
+        # every item bought in the period from any supplier, its suppliers the most lines first (typing "dom" offers
+        # Dom Perignon whoever sold it)
+        items = supcmp.item_list("SALT", date(2026, 10, 1), date(2026, 11, 30), {"KR6823E": {"desc": "STRIPLOIN"}})
+        by = {x["item"]: x for x in items}
+        self.assertEqual(by["KR4113E"]["desc"], "RIBEYE Roll")
+        self.assertEqual(by["KR4113E"]["vendors"], [["F0345", "QUABAS", 2], ["F1643", "TradeRoute", 1]])   # credit memo not a line
+        self.assertEqual(by["KR6823E"]["vendors"], [["F1643", "TradeRoute", 1]])
+        self.assertEqual(by["KR6823E"]["desc"], "STRIPLOIN")
+        series = {"EUR": [(date(2026, 1, 1), 97.0)]}
+        one = supcmp.build("SALT", date(2026, 10, 1), date(2026, 11, 30), "F0345", "F1643", "ALL", series, {}, item="KR4113E")
+        self.assertEqual([x["item"] for x in one["rows"]], ["KR4113E"])
+        none = supcmp.build("SALT", date(2026, 10, 1), date(2026, 11, 30), "F0345", "F1643", "ALL", series, {}, item="KR6823E")
+        self.assertEqual(none["rows"], [])
+        # no item chosen: every item both sold, whatever the last line read
+        self.assertEqual(len(supcmp.build("SALT", date(2026, 10, 1), date(2026, 11, 30), "F0345", "F1643", "ALL", series, {})["rows"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

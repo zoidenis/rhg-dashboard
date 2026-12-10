@@ -1793,6 +1793,14 @@ class Handler(BaseHTTPRequestHandler):
         va, vb = (q.get("a") or "").strip()[:30], (q.get("b") or "").strip()[:30]
         out = {"period": period, "currency": local, "vendors": supcmp.vendor_list(company, a, b, local),
                "errors": negotiations.last_errors(company)}
+        catalog = {}
+        if q.get("items") == "1" or (va and vb and va != vb):
+            try:
+                catalog = client.item_catalog(company)
+            except Exception:                                          # noqa: BLE001
+                catalog = {}
+        if q.get("items") == "1" and not url.path.endswith("/xlsx"):
+            out["items"] = supcmp.item_list(company, a, b, catalog)      # the search's options, every supplier
         if not (va and vb and va != vb):
             self._send(200, out)
             return
@@ -1805,11 +1813,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:                                       # noqa: BLE001
             contracts = {}
             errs = list(errs) + [f"Price lists could not be read: {str(exc)[:120]}"]
-        try:
-            catalog = client.item_catalog(company)
-        except Exception:                                              # noqa: BLE001
-            catalog = {}
-        r = supcmp.build(company, a, b, va, vb, local, series, contracts, catalog, q.get("q") or "")
+        r = supcmp.build(company, a, b, va, vb, local, series, contracts, catalog, q.get("q") or "", (q.get("item") or "")[:40])
         if url.path.endswith("/xlsx"):
             body = supcmp.render_xlsx(r, {"a": va, "b": vb, "local": local, "company": company, **period})
             store.audit("export", "supplier comparison", user["username"], {}, {"company": company, "a": va, "b": vb}, "")

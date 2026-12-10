@@ -70,10 +70,32 @@ def vendor_list(company, a, b, local):
     return out
 
 
-def build(company, a, b, va, vb, local, series, contracts, catalog=None, q=""):
-    """The comparison (pure: the tests feed it). series: {currency: [(starting date, rate)]} (fx.parse);
-    contracts: {(item, variant): {vendor: [{price, currency, list, min_qty}]}} per base unit."""
+def item_list(company, a, b, catalog=None):
+    """Every item bought in the period, from any supplier, for the search's options (Geri, 11 Dec 2026: typing "dom"
+    offers Dom Perignon): [{item, desc, vendors: [[no, name, lines]] the most lines first}], by description."""
     catalog = catalog or {}
+    rows, names = lines_of(company, a, b)
+    per = {}
+    for kind, _doc, _day, vendor, _cur, item, _var, _bq, _amt, _ok in rows:
+        if kind != "inv":
+            continue
+        v = per.setdefault(item, {})
+        v[vendor] = v.get(vendor, 0) + 1
+    out = []
+    for item, vs in per.items():
+        desc = names.get("item|" + item) or (catalog.get(item) or {}).get("desc") or item
+        out.append({"item": item, "desc": desc, "vendors": [[no, names.get("vendor|" + no, no), n]
+                                                            for no, n in sorted(vs.items(), key=lambda x: (-x[1], x[0]))]})
+    out.sort(key=lambda x: (x["desc"].lower(), x["item"]))
+    return out
+
+
+def build(company, a, b, va, vb, local, series, contracts, catalog=None, q="", item=""):
+    """The comparison (pure: the tests feed it). series: {currency: [(starting date, rate)]} (fx.parse);
+    contracts: {(item, variant): {vendor: [{price, currency, list, min_qty}]}} per base unit. item: that item only (an
+    option of the search)."""
+    catalog = catalog or {}
+    only_item = (item or "").strip()                   # before the loops below, which use the name item
     rows, names = lines_of(company, a, b, [va, vb])
     fallback = {}
 
@@ -147,7 +169,11 @@ def build(company, a, b, va, vb, local, series, contracts, catalog=None, q=""):
                 "month_qty": {k: round(v[0], 3) for k, v in x["months"].items()}}
     out, only = [], {va: 0, vb: 0}
     text = (q or "").strip().upper()
+    if only_item:
+        text = ""                                       # the option chosen: its code decides, not the words
     for (item, variant), per in data.items():
+        if only_item and item != only_item:
+            continue
         A, B = side(per.get(va), item, variant, va), side(per.get(vb), item, variant, vb)
         desc = names.get("item|" + item) or (catalog.get(item) or {}).get("desc") or item
         if text and not all(w in f"{item} {desc}".upper() for w in text.split()):
