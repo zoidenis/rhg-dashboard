@@ -213,11 +213,15 @@ RKS_MODEL = {
     "share_capital": "101*",
     "equity": "1*, 8*",
 }
-# RHG (BCRHG, a server of its own, 10 Dec 2026): the Albanian chart as SALT, a starting proposal to review once its
-# G/L entries are read
+# RHG (BCRHG, a server of its own, 10 Dec 2026): the Albanian chart as SALT, with the accounts RHG posts to that SALT's
+# model leaves out (read from BCRHG on 10 Dec 2026, Geri approved): 613 Qera and 6131 Qera operative mujore MK in Rent,
+# 6277 Shpenzime Transporti Nderkombetare in Transportation, 670 / 6701 Shpenzime te pa zbritshme in Other Expenses.
+# 512110 Tirana Bank Euro is a bank account set as an income-statement account in BCRHG: left out, for the accountant.
+RHG_MODEL = dict(SALT_MODEL, rent="636, 613, 6131", transport="627, 6271, 6277",
+                 other_exp=SALT_MODEL["other_exp"] + ", 670, 6701")
 PROPOSALS = {"SALT": SALT_MODEL, "TBM": SALT_MODEL, "ZOI GREECE": SALT_MODEL, "RKS REVO HOSPITALITY GROUP": RKS_MODEL,
-             "RHG": SALT_MODEL}
-PROPOSAL_OF = {"RKS REVO HOSPITALITY GROUP": "its own chart (RKS)"}
+             "RHG": RHG_MODEL}
+PROPOSAL_OF = {"RKS REVO HOSPITALITY GROUP": "its own chart (RKS)", "RHG": "the SALT chart model, with RHG's accounts"}
 STATUSES = ("Proposed", "Reviewed", "Approved")
 
 # KPI definitions: one formula per indicator for every screen. kind "period" = measured over a period (P&L),

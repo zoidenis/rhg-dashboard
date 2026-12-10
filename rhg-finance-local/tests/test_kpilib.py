@@ -33,3 +33,11 @@ def test_a_saved_mapping_without_the_pack_takes_its_own_chart_pack():
     saved = {"status": "Reviewed", "rules": {"revenue": "70*", "cash": "51*"}}
     r = kpilib._to_pack(saved, kpilib.RKS_MODEL)
     assert r["rules"]["revenue"] == "" and r["rules"]["other_exp"] == kpilib.RKS_PACK["other_exp"] and r["rules"]["cash"] == "51*"
+
+
+def test_rhg_proposal_maps_the_accounts_rhg_posts_to(monkeypatch, tmp_path):
+    monkeypatch.setattr(kpilib, "FILE", tmp_path / "kpi_mapping.json")
+    m = kpilib.mapping("RHG")
+    assert m["proposal"] and m["proposal_of"] == "the SALT chart model, with RHG's accounts"
+    assert "613" in m["rules"]["rent"] and "6277" in m["rules"]["transport"] and "670" in m["rules"]["other_exp"]
+    assert "512110" not in " ".join(m["rules"].values())
