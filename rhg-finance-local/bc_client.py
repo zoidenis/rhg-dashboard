@@ -93,7 +93,20 @@ class BCClient:
                 return s
         return None
 
+    def _canon(self, company):
+        """The company as Business Central spells it: its OData address is case-sensitive ("ZOI Greece" answers 404,
+        "Zoi Greece" exists) and some callers (Unicorn's facts and tools) pass the name in capitals."""
+        if not company or company in self._where:
+            return company
+        try:
+            names = self.companies()
+        except Exception:                                # noqa: BLE001  (the name as given; BC says if it is wrong)
+            return company
+        up = company.upper()
+        return next((n for n in names if n and n.upper() == up), company)
+
     def _url(self, company, entity):
+        company = self._canon(company)
         srv = self._server(company)
         if srv is None:
             return f"{config.BC_BASE_URL}/Company('{quote(company, safe='')}')/{entity}"

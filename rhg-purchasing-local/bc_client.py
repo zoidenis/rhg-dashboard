@@ -131,8 +131,28 @@ def _session():
 class BCClient:
     def __init__(self):
         self.session = _session()
+        self._names = (0.0, [])          # (read at, the companies as Business Central spells them)
+
+    def _canon(self, company):
+        """The company as Business Central spells it: its OData address is case-sensitive ("ZOI Greece" answers 404,
+        "Zoi Greece" exists) and some callers (Unicorn's tools) pass the name in capitals."""
+        if not company:
+            return company
+        at, names = self._names
+        if company in names:
+            return company
+        if time.time() - at > 3600:
+            try:
+                names = [n for n in self.list_companies() if n]
+                self._names = (time.time(), names)
+            except Exception:                            # noqa: BLE001  (the name as given; BC says if it is wrong)
+                self._names = (time.time() - 3600 + 60, names)     # asked again in a minute, not on every read
+                return company
+        up = company.upper()
+        return next((n for n in names if n.upper() == up), company)
 
     def _url(self, company, entity):
+        company = self._canon(company)
         return f"{config.BC_BASE_URL}/Company('{quote(company, safe='')}')/{entity}"
 
     def _get_all(self, url, params=None):

@@ -52,3 +52,22 @@ def test_server_down_keeps_the_main_companies(monkeypatch):
     c = bc_client.BCClient()
     assert c.companies() == ["SALT", "TBM"]
     assert "RHG" in c.server_errors
+
+
+def test_a_company_in_capitals_is_read_as_bc_spells_it(monkeypatch):
+    # Unicorn asked for "ZOI GREECE" and "RKS REVO HOSPITALITY GROUP": BC's address is case-sensitive (HTTP 404)
+    monkeypatch.setattr(config, "BC_SERVERS", [])
+
+    class Main(FakeSession):
+        def get(self, url, params=None, timeout=None, headers=None):
+            if url.endswith("/Company"):
+                self.log.append((self.name, url))
+                return FakeResp([{"Name": "SALT"}, {"Name": "Zoi Greece"}, {"Name": "RKS Revo Hospitality Group"}])
+            return super().get(url, params, timeout, headers)
+    log = []
+    monkeypatch.setattr(bc_client, "_session", lambda *a, **k: Main("main", log))
+    c = bc_client.BCClient()
+    assert c._url("ZOI GREECE", "G_LEntries").endswith("/Company('Zoi%20Greece')/G_LEntries")
+    assert "Company('RKS%20Revo%20Hospitality%20Group')" in c._url("RKS REVO HOSPITALITY GROUP", "G_LEntries")
+    assert c._url("SALT", "G_LEntries").endswith("/Company('SALT')/G_LEntries")
+    assert c._url("NOPE", "x").endswith("/Company('NOPE')/x")              # unknown: as given, BC answers
