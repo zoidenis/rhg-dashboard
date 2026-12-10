@@ -134,6 +134,12 @@ DEFAULT_SETTINGS = {
     # checks, the cases, today's book and the forecast; companies blank = every company with a SevenRooms venue
     "sevenrooms_report": {"enabled": False, "to": "", "cc": "", "time": "10:00", "days": "daily", "companies": "",
                           "email_lines": "50"},
+    # the daily control emails of ctlmail.py: Cash & bank checks (bankgl.py) and Fiscalization Simphony ↔ Billy
+    # (billyrec.py); companies blank = every company (with a Billy account, for the second)
+    "cash_report": {"enabled": False, "to": "", "cc": "", "time": "07:45", "days": "weekdays", "companies": "",
+                    "email_lines": "50"},
+    "billy_report": {"enabled": False, "to": "", "cc": "", "time": "08:30", "days": "daily", "companies": "",
+                     "email_lines": "50"},
     # the exceptions register (exreg.py): the controls run every day at time (negative stock and received vs
     # discharged, synced into the register); enabled: the daily email to every owner of open items; items overdue
     # more than escalate_days put the escalate_roles of Email recipients in Cc
@@ -221,6 +227,8 @@ def get_settings():
     merged["negative_report"].update(s.get("negative_report", {}))
     merged["stockstop_report"].update(s.get("stockstop_report", {}))
     merged["sevenrooms_report"].update(s.get("sevenrooms_report", {}))
+    merged["cash_report"].update(s.get("cash_report", {}))
+    merged["billy_report"].update(s.get("billy_report", {}))
     merged["exception_register"].update(s.get("exception_register", {}))
     merged["sales_rec"].update(s.get("sales_rec", {}))
     merged["billy_rec"].update(s.get("billy_rec", {}))
@@ -309,6 +317,24 @@ def save_settings(patch, actor="director"):
                 else:
                     v = str(v)[:400]
                 current.setdefault("stockstop_report", {})[k] = v
+        for rep in ("cash_report", "billy_report"):
+            for k, v in (patch.get(rep) or {}).items():
+                if k not in DEFAULT_SETTINGS[rep]:
+                    continue
+                if isinstance(DEFAULT_SETTINGS[rep][k], bool):
+                    v = bool(v)
+                elif k == "time":
+                    v = str(v)[:5] if re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(v)) else DEFAULT_SETTINGS[rep]["time"]
+                elif k == "days":
+                    v = str(v) if str(v) in ("daily", "mon_sat", "weekdays") else DEFAULT_SETTINGS[rep]["days"]
+                elif k == "email_lines":
+                    try:
+                        v = str(max(0, min(1000, int(float(v)))))
+                    except (TypeError, ValueError):
+                        v = "50"
+                else:
+                    v = str(v)[:400]
+                current.setdefault(rep, {})[k] = v
         for k, v in (patch.get("sevenrooms_report") or {}).items():
             if k in DEFAULT_SETTINGS["sevenrooms_report"]:
                 if isinstance(DEFAULT_SETTINGS["sevenrooms_report"][k], bool):

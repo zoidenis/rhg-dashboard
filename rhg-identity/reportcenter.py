@@ -26,6 +26,7 @@ VIEW_PERMS = ("reports.manage", "finance.settings.manage", "purchasing.settings.
 # where each email is set: the tab of Settings (static/settings.html) that holds its card
 SETTINGS_TAB = {("finance", "arap_daily"): "em-arap", ("finance", "negative_daily"): "em-negative",
                 ("finance", "stockstop_daily"): "em-stockstop", ("finance", "sevenrooms_daily"): "em-sevenrooms",
+                ("finance", "cash_daily"): "em-cash", ("finance", "billy_daily"): "em-billy",
                 ("finance", "fiscal_daily"): "conn-tax", ("finance", "register_owners"): "em-owners-fin",
                 ("finance", "cost_weekly"): "em-cost", ("finance", "sales_weekly"): "em-sales",
                 ("finance", "brand_weekly"): "em-brand", ("finance", "brand_monthly"): "em-brand",

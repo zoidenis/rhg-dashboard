@@ -163,6 +163,8 @@ const GROUPS = [
     {id: "em-negative", label: "Negative stock · daily", desc: "Every item below zero by location, to the people who fix it.", src: FIN("ngCard"), ok: finSet},
     {id: "em-stockstop", label: "Sales blocked by stock · daily", desc: "The items whose stock stops the sales from posting, and today's sales at risk.", src: FIN("bxCard"), ok: finSet},
     {id: "em-sevenrooms", label: "SevenRooms ↔ Simphony · daily", desc: "Yesterday's reservations against the checks, and today's book.", src: FIN("srxCard"), ok: finSet},
+    {id: "em-cash", label: "Cash & bank checks · daily", desc: "Cash boxes and banks below zero, transit accounts not cleared, accounts that hold several bank accounts.", src: FIN("cashxCard"), ok: finSet},
+    {id: "em-billy", label: "Fiscalization Simphony ↔ Billy · daily", desc: "Checks not fiscalized, invoices late or without a FIC, checks open over 4 hours, by restaurant.", src: FIN("bmxCard"), ok: finSet},
     {id: "em-cost", label: "Cost control · weekly", desc: "The week's cost control, by company and location.", src: FIN("crCard"), ok: finSet},
     {id: "em-sales", label: "Sales · weekly", desc: "Sales against last year and the budget, by restaurant.", src: FIN("srCard"), ok: finSet},
     {id: "em-brand", label: "Brand performance", desc: "Each brand's week and month, to its people.", src: FIN("brCard"), ok: finSet},

@@ -32,6 +32,7 @@ import pl_memo
 import reportcat
 import bankgl
 import cashloc
+import ctlmail
 import kartloc
 import supstock
 import skuplan
@@ -130,6 +131,8 @@ WRITE_PERMISSIONS = {"/api/settings": "settings", "/api/actions": "actions", "/a
                      "/api/negative-report/settings": "settings", "/api/negative-report/job": "settings",
                      "/api/stockstop-report/settings": "settings", "/api/stockstop-report/job": "settings",
                      "/api/sevenrooms-report/settings": "settings", "/api/sevenrooms-report/job": "settings",
+                     "/api/cash-report/settings": "settings", "/api/cash-report/job": "settings",
+                     "/api/billy-report/settings": "settings", "/api/billy-report/job": "settings",
                      "/api/emcpriv/settings": "settings", "/api/emcpriv/check": "settings",
                      "/api/emcaudit": "settings",
                      "/api/sevenrooms/settings": "settings", "/api/sevenrooms/test": "settings",
@@ -1891,6 +1894,10 @@ def cost_report_status():
 negrep = negstock.Reporter(client, company_currency, config.BC_COMPANY)
 ssrep = salestop_report.Reporter(client, company_currency, config.BC_COMPANY)
 srrep = sevenrooms_report.Reporter(company_currency, _latest)
+# the daily control emails (ctlmail.py): cash & bank checks, and fiscalization Simphony ↔ Billy
+cashrep = ctlmail.CashMail(client, lambda co: _dashboard_build(co, "", "month", "", remember=False), bankgl)
+billyrep = ctlmail.BillyMail(billyrec, _latest)
+CTL_MAILS = {"/api/cash-report": cashrep, "/api/billy-report": billyrep}
 
 
 # ---------------------------------------------------------------- the exceptions register (exreg.py)
@@ -2349,6 +2356,12 @@ def report_catalog():
                        "settings", "brCard", routing="brand_performance", toggle=("brand_report", "monthly"))
     items.append(rc.safe(lambda: brand_item("weekly"), "brand_weekly", "Brand performance · weekly", "Finance", "settings", "brCard"))
     items.append(rc.safe(lambda: brand_item("monthly"), "brand_monthly", "Brand performance · monthly", "Finance", "settings", "brCard"))
+    for rep_, card, name in ((cashrep, "cashxCard", "Cash & bank checks · daily"),
+                             (billyrep, "bmxCard", "Fiscalization Simphony ↔ Billy · daily")):
+        items.append(rc.safe(lambda r=rep_, c=card, n=name: rc.item(
+            r.REPORT, n, "Finance", "daily", _days_of(r), r.settings().get("enabled"), r.next_run(),
+            rc.runs(r.recent_runs(40)), "settings", c, routing=r.REPORT, toggle=(r.KEY, "enabled")),
+            rep_.REPORT, name, "Finance", "settings", card))
     pm = pl_memo.settings()
     items.append(rc.safe(lambda: rc.item(
         "pl_monthly", "P&L memo · monthly", "Finance", "monthly",
@@ -4070,6 +4083,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, salestop_report.status(ssrep))
             elif url.path == "/api/sevenrooms-report":
                 self._send(200, sevenrooms_report.status(srrep))
+            elif url.path in CTL_MAILS:
+                self._send(200, CTL_MAILS[url.path].status())
+            elif url.path.rsplit("/", 1)[0] in CTL_MAILS and url.path.rsplit("/", 1)[1] in ("job", "preview"):
+                job = CTL_MAILS[url.path.rsplit("/", 1)[0]].job(q.get("id") or "", user["username"])
+                if not job:
+                    self._send(404, {"error": "This report is no longer held; build it again."})
+                elif url.path.endswith("/job"):
+                    self._send(200, {k: v for k, v in job.items() if k != "html"})
+                elif job.get("html"):
+                    self._send(200, job["html"].encode("utf-8"), "text/html; charset=utf-8")
+                else:
+                    self._send(200, ("<p style='font-family:sans-serif;padding:20px'>"
+                                     + html.escape(job.get("detail") or "Building the report…") + "</p>").encode("utf-8"),
+                               "text/html; charset=utf-8")
             elif url.path in ("/api/stockstop-report/job", "/api/stockstop-report/preview",
                               "/api/sevenrooms-report/job", "/api/sevenrooms-report/preview"):
                 sr = url.path.startswith("/api/sevenrooms-report")
@@ -5064,6 +5091,32 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 store.audit("export", "table · " + str(body.get("name") or "")[:120], actor, {},
                             {"rows": sum(len(x.get("rows") or []) for x in body.get("sheets") or [] if isinstance(x, dict))}, "")
+            elif url.path.rsplit("/", 1)[0] in CTL_MAILS and url.path.rsplit("/", 1)[1] in ("settings", "job"):
+                if self.headers.get("X-Requested-With") != "RHG-Finance":
+                    self._send(403, {"error": "This request must come from the Finance tower."})
+                    return
+                rep = CTL_MAILS[url.path.rsplit("/", 1)[0]]
+                if url.path.endswith("/settings"):
+                    bad = arap_notify.parse_emails(body.get("to"))[1] + arap_notify.parse_emails(body.get("cc"))[1]
+                    if bad:
+                        self._send(400, {"error": "Not an email address: " + ", ".join(bad)})
+                        return
+                    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(body.get("time") or "")):
+                        self._send(400, {"error": "The time must be HH:MM, for example 09:30."})
+                        return
+                    store.save_settings({rep.KEY: {k: body.get(k) for k in
+                                                   ("to", "cc", "days", "time", "companies", "email_lines", "enabled")}}, actor)
+                    self._send(200, rep.status())
+                    return
+                only, bad = arap_notify.parse_emails(body.get("to"))
+                if bad:
+                    self._send(400, {"error": "Not an email address: " + ", ".join(bad)})
+                    return
+                company = body.get("company") or (rep.companies() or [""])[0]
+                if not company:
+                    self._send(400, {"error": "No company to report on."})
+                    return
+                self._send(202, rep.start_job(company, actor, only or None))
             elif url.path in ("/api/stockstop-report/settings", "/api/stockstop-report/job",
                               "/api/sevenrooms-report/settings", "/api/sevenrooms-report/job"):
                 if self.headers.get("X-Requested-With") != "RHG-Finance":
@@ -5320,6 +5373,8 @@ def main():
     negrep.start()
     ssrep.start()
     srrep.start()
+    cashrep.start()
+    billyrep.start()
     reviews.start()
     marketing.start()
     exreg.configure(mailer=lambda to, cc, subject, body, text: arap_notify.send_mail(

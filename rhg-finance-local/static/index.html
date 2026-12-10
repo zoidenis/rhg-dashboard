@@ -3007,6 +3007,52 @@ table.bn-plan td{padding:3px 4px}
       <p class="hint" id="srxInfo" style="margin:10px 0 0"></p>
       <div class="scroll" style="margin-top:10px"><table id="srxRuns"></table></div>
     </div>
+    <div class="card" style="margin-bottom:15px" id="cashxCard">
+      <div class="card-head"><div><h2>Cash &amp; bank checks daily email</h2>
+        <p class="hint">Every morning at the time set, for each company: the cash and bank accounts, each split by the bank accounts of Business Central behind it, and the checks of Cash &amp; bank: a cash box below zero, a bank account below zero, a transit account (card terminals, delivery platforms, internal transfers) not cleared, one account holding several bank accounts, an account that differs from its bank accounts. What is new since the last email is marked NEW. Everything in an Excel file. To Email recipients by company → Cash &amp; bank checks · daily (the chief accountant and finance, the CFO in Cc, unless changed there). Sent through the Purchasing mail server.</p></div>
+        <span class="rhg-pill" id="cashxPill">Off</span></div>
+      <div class="formgrid">
+        <label class="field">To (when Email recipients has nobody)<input id="cashxTo" placeholder="accounting@rhg.al"></label>
+        <label class="field">Cc (optional)<input id="cashxCc" placeholder="name@rhg.al"></label>
+        <label class="field">Days<select id="cashxDays"><option value="daily">Every day</option><option value="mon_sat">Monday to Saturday</option><option value="weekdays" selected>Monday to Friday</option></select></label>
+        <label class="field">Time<input id="cashxTime" type="time" value="07:45"></label>
+        <label class="field">Companies (blank = every company)<input id="cashxCo" placeholder="SALT, RHG"></label>
+        <label class="field">Lines per section in the email (0 = all)<input id="cashxLines" type="number" min="0" max="1000" value="50"></label>
+        <label class="field">Send a test to<input id="cashxTestTo" placeholder="you@rhg.al"></label>
+      </div>
+      <label class="field" style="flex-direction:row;align-items:center;gap:8px;margin:4px 0 12px"><input type="checkbox" id="cashxOn" style="width:auto"> Send on the days above</label>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <button class="btn dark" id="cashxSave">Save</button>
+        <button class="btn" id="cashxPreview">Preview</button>
+        <button class="btn" id="cashxTest">Send a test</button>
+        <span class="meta" id="cashxMsg"></span>
+      </div>
+      <p class="hint" id="cashxInfo" style="margin:10px 0 0"></p>
+      <div class="scroll" style="margin-top:10px"><table id="cashxRuns"></table></div>
+    </div>
+    <div class="card" style="margin-bottom:15px" id="bmxCard">
+      <div class="card-head"><div><h2>Fiscalization Simphony ↔ Billy daily email</h2>
+        <p class="hint">Every day at the time set, from the control Simphony ↔ Billy read that morning: yesterday by restaurant, the checks not fiscalized, the invoices fiscalized late (after the minutes set in the control), refused or without a FIC, and the checks open longer than 4 hours; the control's workbook attached. One email per company (Email recipients by company → Fiscalization Simphony ↔ Billy · daily: the chief accountant, finance and operations in Cc), and one per restaurant to its own people with that restaurant only. Sent through the Purchasing mail server.</p></div>
+        <span class="rhg-pill" id="bmxPill">Off</span></div>
+      <div class="formgrid">
+        <label class="field">To (when Email recipients has nobody)<input id="bmxTo" placeholder="accounting@rhg.al"></label>
+        <label class="field">Cc (optional)<input id="bmxCc" placeholder="name@rhg.al"></label>
+        <label class="field">Days<select id="bmxDays"><option value="daily" selected>Every day</option><option value="mon_sat">Monday to Saturday</option><option value="weekdays">Monday to Friday</option></select></label>
+        <label class="field">Time<input id="bmxTime" type="time" value="08:30"></label>
+        <label class="field">Companies (blank = every company)<input id="bmxCo" placeholder="SALT"></label>
+        <label class="field">Lines per section in the email (0 = all)<input id="bmxLines" type="number" min="0" max="1000" value="50"></label>
+        <label class="field">Send a test to<input id="bmxTestTo" placeholder="you@rhg.al"></label>
+      </div>
+      <label class="field" style="flex-direction:row;align-items:center;gap:8px;margin:4px 0 12px"><input type="checkbox" id="bmxOn" style="width:auto"> Send on the days above</label>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <button class="btn dark" id="bmxSave">Save</button>
+        <button class="btn" id="bmxPreview">Preview</button>
+        <button class="btn" id="bmxTest">Send a test</button>
+        <span class="meta" id="bmxMsg"></span>
+      </div>
+      <p class="hint" id="bmxInfo" style="margin:10px 0 0"></p>
+      <div class="scroll" style="margin-top:10px"><table id="bmxRuns"></table></div>
+    </div>
     <div class="card" style="margin-bottom:15px" id="brCard">
       <div class="card-head"><div><h2>Brand performance email</h2>
         <p class="hint">One email per brand, to the brand's own addresses with finance and operations in Cc. <b>Weekly</b>, for the week before: sales of every location (Simphony, excluding VAT) against the budget, the week before and the same weekdays last year; guests, checks and the average check; sales by day; the month to date with the costs posted so far. <b>Monthly</b>, for the month before, twice: <i>provisional</i> on the first working day and <i>final</i> on the day set below, once payroll and stock usage are posted: the P&amp;L of the brand (sales, food &amp; beverage, labour, prime cost, other costs, EBITDA) against budget and last year, the month and the year to date, every location. Brands and locations come from the registry in Location intelligence. Sent through the Purchasing mail server.</p></div>
@@ -3402,6 +3448,7 @@ function render(){
   if(!ngLoaded) loadNegReport();
   if(!bxLoaded) loadBxReport();
   if(!srxLoaded) loadSrxReport();
+  try { ["cashx", "bmx"].forEach(px => { if (!CTL[px].loaded) ctlLoad(px); }); } catch (e) { console.error(e); }
   if(!brLoaded) loadBrandReport();
   if(!srLoaded) loadSalesReport();
   if(!pmLoaded) loadPlMemo();
@@ -13149,7 +13196,7 @@ if (SET_EMBED) document.documentElement.classList.add("embed-set");
 const SET_OPEN = {
   thCard: () => load(), kmCard: () => loadKm(), acCard: () => loadAc(), liSetCard: () => liSettings(), spCard: () => loadSimphony(),
   arCard: () => loadArap(), crCard: () => loadCostReport(), ngCard: () => loadNegReport(), bxCard: () => loadBxReport(),
-  srxCard: () => loadSrxReport(), brCard: () => loadBrandReport(), srCard: () => loadSalesReport(), pmCard: () => loadPlMemo(),
+  srxCard: () => loadSrxReport(), cashxCard: () => ctlLoad("cashx"), bmxCard: () => ctlLoad("bmx"), brCard: () => loadBrandReport(), srCard: () => loadSalesReport(), pmCard: () => loadPlMemo(),
   rcCard: () => { if (window.rcLoad && !window.rcDone) { window.rcDone = true; rcLoad(); } }, auditCard: () => loadAudit(),
   fsConn: () => loadFiscalStatus(), rgSetCard: () => loadRegister(), epSet: () => epOpenSettings(),
   // the cards a screen opens with a button: they show themselves
@@ -14020,6 +14067,66 @@ async function pollSrxReport(){
 }
 $("srxPreview").onclick = () => { const w = window.open("", "_blank"); if (w) w.document.write("<p style='font-family:sans-serif;padding:20px'>Building the SevenRooms report…</p>"); startSrxReport("", w); };
 $("srxTest").onclick = () => { const to = $("srxTestTo").value.trim(); if (!to) { $("srxMsg").textContent = "Enter an address for the test."; return; } startSrxReport(to, null); };
+// ---------- the daily control emails (ctlmail.py): cash & bank checks, and fiscalization Simphony ↔ Billy ----------
+const CTL = {cashx: {path: "/api/cash-report", name: "Cash & bank checks · daily", time: "07:45", days: "weekdays", reading: "Reading Business Central…"},
+             bmx: {path: "/api/billy-report", name: "Fiscalization Simphony ↔ Billy · daily", time: "08:30", days: "daily", reading: "Reading the control Simphony ↔ Billy (a fresh read can take a few minutes)…"}};
+Object.values(CTL).forEach(c => Object.assign(c, {loaded: false, job: null, timer: null}));
+async function ctlLoad(px){
+  CTL[px].loaded = true;
+  try{ ctlRender(px, await readJSON(await fetch(CTL[px].path))); }catch(e){ $(px + "Msg").textContent = "Could not read the settings: " + e.message; }
+}
+function ctlRender(px, st){
+  const c = CTL[px], s = st.settings || {}, m = st.mail || {};
+  const dayText = {daily: "Every day", mon_sat: "Monday to Saturday", weekdays: "Monday to Friday"};
+  $(px + "To").value = s.to || ""; $(px + "Cc").value = s.cc || ""; $(px + "Days").value = s.days || c.days; $(px + "Time").value = s.time || c.time;
+  $(px + "Co").value = s.companies || ""; $(px + "Lines").value = s.email_lines ?? "50"; $(px + "On").checked = !!s.enabled;
+  if (!$(px + "TestTo").value) $(px + "TestTo").value = (s.to || "").split(",")[0].trim();
+  $(px + "Pill").className = "rhg-pill " + (s.enabled ? (m.configured ? "ok" : "warning") : "info");
+  $(px + "Pill").textContent = !s.enabled ? "Off" : !m.configured ? "On · mail server not ready" : `On · next ${st.next_run ? st.next_run.replace("T", " ") : "–"}`;
+  const r = st.recipients || {};
+  $(px + "Info").textContent = `${dayText[s.days || c.days]} at ${s.time || c.time}. Companies: ${(st.companies || []).join(", ")}. `
+    + `The people come from Email recipients by company (${c.name}); ` + ((r.to || []).length ? `when nobody is set there: ${r.to.join(", ")}${(r.cc || []).length ? " · Cc: " + r.cc.join(", ") : ""}.` : "no address here for when nobody is set there.")
+    + (m.configured ? "" : ` Mail server: ${m.error || "not set up in Purchasing → Settings"}.`);
+  const runs = st.runs || [];
+  $(px + "Runs").innerHTML = runs.length ? `<tr><th>When</th><th>Company</th><th>Status</th><th>To</th><th>Detail</th></tr>` +
+    runs.slice(0, 10).map(x => `<tr><td class="meta">${esc(x.ts)}</td><td>${esc(x.company)}</td>
+      <td>${esc(x.status)}${x.test ? " · test" : ""}</td><td class="meta">${esc((x.to || []).join(", "))}</td><td class="meta">${esc(x.detail || "")}</td></tr>`).join("") : "";
+  ["Save", "Test", "Preview"].forEach(b => { const el = $(px + b); el.disabled = !can("settings") || (b !== "Save" && !!c.job);
+    el.title = can("settings") ? "" : "Your role cannot change Settings (needs finance.settings.manage)."; });
+}
+async function ctlStart(px, to, win){
+  const c = CTL[px];
+  $(px + "Msg").textContent = c.reading;
+  try{
+    const job = await simphonyPost(c.path + "/job", {company: ($(px + "Co").value.split(",")[0] || "").trim() || $("company").value, to});
+    c.job = job; ["Test", "Preview"].forEach(b => $(px + b).disabled = true);
+    if (win) win.location = c.path + "/preview?id=" + encodeURIComponent(job.id);
+    ctlPoll(px);
+  }catch(e){ $(px + "Msg").textContent = "Could not start: " + e.message; if (win) win.close(); }
+}
+async function ctlPoll(px){
+  const c = CTL[px];
+  clearTimeout(c.timer);
+  if (!c.job) return;
+  try{
+    const j = await readJSON(await fetch(c.path + "/job?id=" + encodeURIComponent(c.job.id)));
+    if (j.status === "running") { c.timer = setTimeout(() => ctlPoll(px), 5000); return; }
+    $(px + "Msg").textContent = j.status === "done" ? (j.detail || "Built. The preview is open in its own tab.") : "Failed: " + (j.detail || j.error || "");
+  }catch(e){ $(px + "Msg").textContent = "Lost track of the report: " + e.message; }
+  c.job = null; ctlLoad(px);
+}
+Object.keys(CTL).forEach(px => {
+  $(px + "Save").onclick = async () => {
+    $(px + "Msg").textContent = "Saving…";
+    try{
+      const st = await simphonyPost(CTL[px].path + "/settings", {to: $(px + "To").value, cc: $(px + "Cc").value, days: $(px + "Days").value,
+        time: $(px + "Time").value, companies: $(px + "Co").value, email_lines: $(px + "Lines").value, enabled: $(px + "On").checked});
+      ctlRender(px, st); $(px + "Msg").textContent = st.settings.enabled ? "Saved. The report goes out on the days set." : "Saved. Tick Send on the days above to switch it on.";
+    }catch(e){ $(px + "Msg").textContent = "Could not save: " + e.message; }
+  };
+  $(px + "Preview").onclick = () => { const w = window.open("", "_blank"); if (w) w.document.write("<p style='font-family:sans-serif;padding:20px'>Building the report…</p>"); ctlStart(px, "", w); };
+  $(px + "Test").onclick = () => { const to = $(px + "TestTo").value.trim(); if (!to) { $(px + "Msg").textContent = "Enter an address for the test."; return; } ctlStart(px, to, null); };
+});
 // ---------- brand performance email (weekly and monthly, one email per brand) ----------
 let brLoaded = false, brJob = null, brTimer = null, brBrands = [];
 async function loadBrandReport(){
