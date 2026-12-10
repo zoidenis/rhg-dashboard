@@ -498,12 +498,18 @@ class BillyMail(DailyMail):
     def all_companies(self):
         return list(self.billyrec.companies())
 
-    def build(self, company):
-        """The control's read of the company, fresh today (the daily read at 07:30 usually is): asked for and waited."""
+    def build(self, company, now=None):
+        """The control's read of the company, made after yesterday's business day closed (05:00 today; the daily read
+        at 07:30 usually is): asked for and waited. Before 05:00 yesterday is still open (a test at 00:28 on 11 Dec read
+        an unfinished 10 Dec: SALT 102 checks against 250 invoices), so nothing is built."""
         br = self.billyrec
+        now = now or datetime.now()
+        closed_at = datetime(now.year, now.month, now.day, br.DAY_START)
+        if now < closed_at:
+            raise RuntimeError(f"The business day of {now.date() - timedelta(days=1):%d %b} is still open until "
+                               f"{br.DAY_START:02d}:00; this email reads it after then.")
         r = br.held(company)
-        today = date.today().isoformat()
-        if not r or str(r.get("checked_at") or "")[:10] != today:
+        if not r or str(r.get("checked_at") or "") < closed_at.isoformat(timespec="seconds"):
             br.request(company, self.latest_fn, refresh=True)
             end = time.time() + self.WAIT
             while time.time() < end:
@@ -546,10 +552,14 @@ class BillyMail(DailyMail):
                            "long": sum(1 for c in long_open if c["ref"] == L["ref"])})
         if not by_loc and not missing and not bad:
             return None
+        still = [f"{L['name']} ({(L['cells'].get(y) or {}).get('pending', 0)} checks)" for L in locs
+                 if (L["cells"].get(y) or {}).get("pending")]
         return {"company": company, "label": f"{company} · {names.get(next(iter(keep)), location)}" if keep else company,
                 "keep": keep, "y": y, "range": r["range"], "checked_at": r.get("checked_at") or "", "by_loc": by_loc,
                 "missing": missing, "bad": bad, "long": long_open, "names": names,
-                "fisc_late": (r.get("settings") or {}).get("fisc_late", 30), "errors": r.get("errors") or []}
+                "fisc_late": (r.get("settings") or {}).get("fisc_late", 30),
+                "errors": (r.get("errors") or []) + ([f"Still open in Simphony when the control read it: {', '.join(still)}. "
+                                                       "Their checks and invoices of that day may be incomplete."] if still else [])}
 
     def subject(self, p, test=False):
         y_missing = sum(x["missing"] for x in p["by_loc"])

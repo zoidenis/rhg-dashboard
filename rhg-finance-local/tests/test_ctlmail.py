@@ -119,3 +119,27 @@ def test_billy_email_company_and_restaurant():
     assert one["label"] == "SALT · LIFT" and [x["ref"] for x in one["by_loc"]] == ["LIFT"] and not one["bad"]
     assert m.view(R, "SALT", location="NOPE") is None
     assert m.attachment(R, one)[0] == "RHG_SALT_LIFT_simphony_billy_2026-12-10.xlsx"
+
+
+def test_billy_email_reads_only_a_closed_day():
+    from datetime import datetime
+    import pytest
+
+    class Br(FakeBilly):
+        DAY_START = 5
+        asked = []
+
+        def held(self, company):
+            return dict(R, checked_at="2026-12-11T00:28:36")         # read before 10 Dec closed
+
+        def request(self, company, latest_fn, refresh=False):
+            self.asked.append(refresh)
+            return {"reading": False}
+    m = ctlmail.BillyMail(Br(), None)
+    m.WAIT = 0
+    with pytest.raises(RuntimeError, match="still open until 05:00"):
+        m.build("SALT", now=datetime(2026, 12, 11, 0, 30))
+    m.build("SALT", now=datetime(2026, 12, 11, 8, 30))                # a read made before 05:00 is read again
+    assert Br.asked == [True]
+    p = m.view(dict(R, locations=[dict(R["locations"][0], cells={"2026-12-10": dict(R["locations"][0]["cells"]["2026-12-10"], pending=6)})]), "SALT")
+    assert any("Still open in Simphony" in x for x in p["errors"])
