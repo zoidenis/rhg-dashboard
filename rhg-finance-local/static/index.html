@@ -9216,13 +9216,19 @@ async function itemPop(no){
         const j = await mvRowsOf({q: no, limit: 500}), rows = j.rows.filter(r => mvRowObj(j, r).item === no).map(r => mvRowObj(j, r));
         const name = j.names[no] || ""; if (name) pop.querySelector("h2").textContent = `${no} · ${name}`;
         pop.querySelector(".sub").textContent = `${(rows[0] || {}).category || ""} · as of ${mvData.as_of} · ${mvData.history_days} days of history`;
-        const s = f => rows.reduce((a, x) => a + (x[f] || 0), 0), last = rows.map(x => x.last_consumption).filter(Boolean).sort().pop();
+        // use at every location, those holding none now included (j.use), else the locations with stock
+        const U = ((j.use || {})[no] || []).map(u => ({location: u[0], c7: u[1], c30: u[2], c90: u[3], c180: u[4], last: u[5]}));
+        const useOf = U.length || j.use ? U : rows.map(x => ({location: x.location, c7: x.c7, c30: x.c30, c90: x.c90, c180: x.c180, last: x.last_consumption}));
+        const s = f => rows.reduce((a, x) => a + (x[f] || 0), 0), su = f => useOf.reduce((a, x) => a + (x[f] || 0), 0);
+        const last = useOf.map(x => x.last).filter(Boolean).sort().pop(), have = new Set(rows.map(x => x.location));
+        const elsewhere = useOf.filter(x => !have.has(x.location));
         html += Pulse.tiles([{l: "On hand", v: fmt(s("qty"), 2), s: `${fmt(rows.length)} locations`}, {l: "Value", v: fmt(s("value")), s: "at item unit cost"},
-          {l: "Used, 30 days", v: fmt(s("c30"), 1), s: `7 d ${fmt(s("c7"), 1)} · 90 d ${fmt(s("c90"), 1)}`}, {l: "Last use", v: esc(last || "none"), cls: last ? "" : "warn"},
+          {l: "Used, 30 days", v: fmt(su("c30"), 1), s: `7 d ${fmt(su("c7"), 1)} · 90 d ${fmt(su("c90"), 1)}`}, {l: "Last use", v: esc(last || "none"), s: last ? useOf.filter(x => x.last === last).map(x => x.location).join(", ") : "", cls: last ? "" : "warn"},
           {l: "Never used", v: fmt(rows.filter(x => x.received_not_used).length), s: "locations that received it, no use", cls: rows.some(x => x.received_not_used) ? "up" : ""}]);
         html += Pulse.panel("By location", Pulse.bars(rows.sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).map(x => ({key: x.location, segs: [[Math.abs(x.value), MV_COL[x.class] || "var(--ch-0)", String(x.class).toLowerCase()]],
-          text: `${fmt(x.qty, 2)} · ${fmt(x.value)} <span class="meta">${x.days_without == null ? "no use" : fmt(x.days_without) + " d"}</span>`, open: `mvloc|${x.location}`})), MV_LG(), {none: "No stock of it."}));
-        html += Pulse.panel("Use by window", Pulse.cols([["7 days", "c7"], ["30 days", "c30"], ["90 days", "c90"], ["180 days", "c180"]].map(([l, f]) => ({label: l, segs: [[s(f), "var(--ch-0)", "used"]]})), null, {h: 130, maxLabel: m => fmt(m, 1)}));
+          text: `${fmt(x.qty, 2)} · ${fmt(x.value)} <span class="meta">${x.days_without == null ? "no use" : fmt(x.days_without) + " d"}</span>`, open: `mvloc|${x.location}`})), MV_LG(), {none: "No stock of it."})
+          + (elsewhere.length ? `<p class="meta" style="margin:8px 0 0">${fcSp("Used where it is no longer held")}: ${elsewhere.map(x => `${esc(x.location)} ${fmt(x.c90, 1)} · 90 d${x.last ? ` · ${esc(x.last)}` : ""}`).join(" · ")}</p>` : ""));
+        html += Pulse.panel("Use by window", Pulse.cols([["7 days", "c7"], ["30 days", "c30"], ["90 days", "c90"], ["180 days", "c180"]].map(([l, f]) => ({label: l, segs: [[su(f), "var(--ch-0)", "used"]]})), null, {h: 130, maxLabel: m => fmt(m, 1)}));
       } else {
         if (!isData) { const q = new URLSearchParams({company: $("company").value || "", date: ""}); const j = await readJSON(await fetch("/api/inventory/items?" + q));
           if (j.pending || j.available === false) { el.innerHTML = `<p class="meta">${fcSp("The item cards are being read; open the item again in a minute.")}</p>`; return; }

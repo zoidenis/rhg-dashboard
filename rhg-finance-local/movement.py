@@ -217,6 +217,7 @@ def cut(r, allowed):
     rows = [x for x in r["_rows"] if ok(x[0])]
     return dict(r, **_summary(rows), _rows=rows, _typo=[x for x in r.get("_typo") or [] if ok(x[0])],
                 _flows={k: v for k, v in (r.get("_flows") or {}).items() if ok(k)},
+                _use={it: [u for u in us if ok(u[0])] for it, us in (r.get("_use") or {}).items()},
                 _names={x[1]: r["_names"].get(x[1], "") for x in rows},
                 adjustments=[a for a in r.get("adjustments") or [] if ok(a.get("location"))],
                 excluded=[e for e in r.get("excluded") or [] if ok(e[0])], cut=True)
@@ -358,6 +359,16 @@ def analyse(company, as_of, history_days, qty_by_loc, master_data, settings, hel
         typo.append([loc, it, round(qty, 3), float(card.get("Unit_Cost") or 0), round(use, 3),
                      round(s["adj_neg"], 3) if s else 0.0, len(s["rdays"]) if s else 0])
 
+    # each item's use at every location, those with no stock now included (the item popup: A1396 Dom Perignon sold 3
+    # bottles at SALT in November, SALT holding none, showed "Last use none"): {item: [[location, 7d, 30d, 90d, 180d,
+    # last use]]}
+    use = {}
+    for (loc, it), s in stats.items():
+        if left_out_loc(loc) or str((items.get(it) or {}).get("Item_Category_Code") or "").upper() in ex_cats:
+            continue
+        if s["last_cons"] or any(abs(v) > 1e-9 for v in s["cons"].values()):
+            use.setdefault(it, []).append([loc, round(s["cons"][7], 3), round(s["cons"][30], 3), round(s["cons"][90], 3),
+                                           round(s["cons"][180], 3), s["last_cons"]])
     sm = _summary(out_rows)
     names = {}
     for r in out_rows:
@@ -372,7 +383,7 @@ def analyse(company, as_of, history_days, qty_by_loc, master_data, settings, hel
                   "limits": base, "perishable_limits": per, "distribution": sorted(distribution),
                   "count_negative_adjustments": count_neg, "seasonal": sorted(seasonal),
                   "perishable": sorted(perishable), "new_days": new_days},
-        "_rows": out_rows, "_names": names, "_typo": typo, "_flows": flows,
+        "_rows": out_rows, "_names": names, "_typo": typo, "_flows": flows, "_use": use,
     }
 
 
@@ -402,8 +413,12 @@ def select_rows(r, location="", cls="", category="", q="", rnc=False, sort="valu
     key = {"value": lambda x: -abs(x[3]), "days": lambda x: -(x[12] if x[12] is not None else 10 ** 6),
            "qty": lambda x: -abs(x[2])}.get(sort, lambda x: -abs(x[3]))
     out.sort(key=key)
+    U = r.get("_use") or {}
+    shown = {x[1] for x in out[:limit]} | ({q.strip()} if q and q.strip() in U else set())
     return {"total": len(out), "value": round(sum(x[3] for x in out), 0), "cols": COLS,
             "rows": out[:limit], "names": {x[1]: r["_names"].get(x[1], "") for x in out[:limit]},
+            # the use of the items listed at every location, those with no stock now included
+            "use": {it: U[it] for it in shown if U.get(it)}, "use_cols": ["location", "c7", "c30", "c90", "c180", "last"],
             "groups4": sorted({g4(x) for x in rows if g4(x)})}
 
 
