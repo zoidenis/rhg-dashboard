@@ -12,8 +12,8 @@ call are in ALLOWED.
 
 The connection (address, and per company the NUIS, the user and the password) is entered in Finance → Settings and
 kept in data/billy.json on the server, readable by the server only; the screen learns only whether a password is set.
-Invoices are kept by day in data/billy.db: a day two days old or more is final and is not read again, a recent one
-after a quarter of an hour.
+Invoices are kept by day in data/billy.db: a day of the last two days is read again after a quarter of an hour, one
+of the REREAD_DAYS days before after six hours (an invoice fiscalized days late gets its FIC), an older one is final.
 """
 import json
 import os
@@ -32,6 +32,12 @@ CONFIG_FILE = store.DATA_DIR / "billy.json"
 DB_PATH = store.DATA_DIR / "billy_v2.db"          # v2: the invoices as Billy gives them
 TIMEOUT = 90
 KEEP = 900
+# A day is read again for REREAD_DAYS days, not two: an invoice fiscalized days after it was issued (the SelfCare
+# anomaly of November 2026: SALT's unit and tills gone from the central system, invoices fiscalized up to four days
+# late) is kept under its issue day, and only a later read of that day brings its FIC. Days three or more days old
+# are read again at most every KEEP_OLD seconds.
+REREAD_DAYS = 10
+KEEP_OLD = 6 * 3600
 ALLOWED = ("auth", "get-sales-invoices", "get-invoices")          # reading only: nothing is ever fiscalized from here
 NUIS = re.compile(r"^[A-Z]\d{8}[A-Z]$")
 _URL = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?/?$")
@@ -332,12 +338,22 @@ def compact(x, source):
             "doc_type": str(pick(x, "invType", "documentType", "docType", "einvType", "typeOfEinv") or ""),
             "err": str(pick(x, "errorMessage", "fiscalizationError", "fiscError", "errorDescription", "faultString",
                             "error") or "")[:300],
+            # sent to the Tax Administration later than issued (no internet, a bound book, a service or technical error)
+            "subseq": _yes(pick(x, "isSubseqDeliv", "subseqDeliv", "isSubsequentDelivery")),
+            "subseq_type": str(pick(x, "subseqDelivType", "subsequentDeliveryType") or ""),
             "corr": bool(x.get("correctiveInv")),
             "corr_ref": corrective_of(x)[0], "corr_type": corrective_of(x)[1],
             "refs": refs, "taxes": taxes, "pays": pays, "order": any("ORDER" in p[0] for p in pays),
             "reverse": bool(x.get("isReverseCharge")),
             "simplified": bool(x.get("isSimplifiedInv")), "in_vat": x.get("isIssuerInVAT"),
             "tax_free": _f(x.get("taxFreeAmt")), "markup": _f(x.get("markUpAmt"))}
+
+
+def _yes(v):
+    """A yes/no of Billy (true, "true", 1, "1"): None when it does not say."""
+    if v in (None, ""):
+        return None
+    return str(v).strip().lower() in ("true", "1", "yes", "po")
 
 
 def _keep(x):
@@ -363,14 +379,18 @@ def _db():
     return _conn
 
 
-def read_day(acct, src, day, today=None):
-    """Reads one Tirana day of one method unless held; returns how many invoices it holds."""
+def read_day(acct, src, day, today=None, force=False):
+    """Reads one Tirana day of one method unless held; returns how many invoices it holds. force: read it again even
+    when it is final (a range read again on the screen)."""
     today = today or date.today()
     with _db_lock:
         hit = _db().execute("SELECT final, at, n FROM days WHERE nuis=? AND src=? AND day=?",
                             (acct["nuis"], src, day.isoformat())).fetchone()
-    if hit and (hit[0] or time.time() - hit[1] < KEEP):
-        return hit[2]
+    if hit and not force:
+        final = hit[0] and day <= today - timedelta(days=REREAD_DAYS)      # final two days on, before REREAD_DAYS
+        keep = KEEP if day > today - timedelta(days=2) else KEEP_OLD
+        if final or time.time() - hit[1] < keep:
+            return hit[2]
     if src == "bridge":
         rows = _post(acct, "get-sales-invoices", {"FIC": None, "TimeFrom": _stamp(day), "TimeTo": _stamp(day, True)})
     else:
@@ -385,10 +405,11 @@ def read_day(acct, src, day, today=None):
         k = c["iic"] or c["fic"] or c["num"]
         if k:
             keep.append((acct["nuis"], src, (c["issue"] or day.isoformat())[:10], k, json.dumps(_keep(x), separators=(",", ":"))))
-    final = day <= today - timedelta(days=2)
+    final = day <= today - timedelta(days=REREAD_DAYS)
     with _db_lock:
         db = _db()
-        db.execute("DELETE FROM inv WHERE nuis=? AND src=? AND day=?", (acct["nuis"], src, day.isoformat()))
+        # kept by its issue day, replaced by its key (IIC): not deleted by day, since an invoice fiscalized days late
+        # may come with the read of the day it was fiscalized and must not be dropped by a read of its issue day
         db.executemany("INSERT OR REPLACE INTO inv VALUES (?,?,?,?,?)", keep)
         db.execute("INSERT OR REPLACE INTO days VALUES (?,?,?,?,?,?)",
                    (acct["nuis"], src, day.isoformat(), int(final), time.time(), len(keep)))

@@ -2554,12 +2554,14 @@ table.bn-plan td{padding:3px 4px}
         <label class="field">Time window (minutes)<input id="biSWin" type="number" min="1" max="240"></label>
         <label class="field">Amount tolerance<input id="biSTol" type="number" min="0" step="0.01"></label>
         <label class="field">Late after (minutes)<input id="biSLate" type="number" min="1" max="2880"></label>
+        <label class="field">Fiscalized late after issue (minutes)<input id="biSFLate" type="number" min="1" max="2880"></label>
         <label class="field">VAT rates of the law (%)<input id="biSRates"></label>
         <label class="field">Shifts<input id="biSShifts" placeholder="06:00-16:00 Morning; 16:00-06:00 Evening"></label>
         <label class="field">Daily read at<input id="biSTime" type="time"><span class="meta">every company, before the 08:00 reports; empty: no daily read</span></label>
       </div>
       <label class="field">Business units and tills → restaurant <span class="meta">one per line: code = Simphony reference | label (a till's line wins over its unit's)</span><textarea id="biSMap" spellcheck="false"></textarea></label>
       <label class="field" style="margin-top:8px">Restaurants left out <span class="meta">Simphony references of the company's restaurants not fiscalized with its NUIS (a franchise), separated by commas</span><input id="biSExcl" placeholder="e.g. OPA_SK" autocomplete="off"></label>
+      <label class="field" style="margin-top:8px">Open all night <span class="meta">Simphony references, tills or units whose business day is the calendar day (no 05:00 rule), separated by commas</span><input id="biSAllDay" placeholder="e.g. the reference of OPA TIA" autocomplete="off"></label>
       <label class="field" style="margin-top:8px">Operators → employees <span class="meta">optional, one per line: operator code = Simphony employee number</span><textarea id="biSOps" spellcheck="false" style="min-height:60px"></textarea></label>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px"><button class="btn dark" id="biSave">Save</button><span class="meta" id="biMsg"></span></div>
     </div>
@@ -10125,13 +10127,13 @@ $("biSetBtn").onclick = async () => {
   const S = biCfg.settings;
   $("biBase").value = biCfg.connection.base_url || ""; biDrawAccts(biCfg.connection.accounts || []);
   $("biSDays").value = S.days; $("biSWin").value = S.window; $("biSTol").value = S.tol; $("biSLate").value = S.late; $("biSRates").value = S.rates; $("biSShifts").value = S.shifts;
-  $("biSMap").value = S.map; $("biSOps").value = S.operators; $("biSExcl").value = S.exclude || ""; $("biSTime").value = S.read_time || ""; $("biMsg").textContent = ""; card.style.display = "";
+  $("biSMap").value = S.map; $("biSOps").value = S.operators; $("biSExcl").value = S.exclude || ""; $("biSTime").value = S.read_time || ""; $("biSFLate").value = S.fisc_late || 30; $("biSAllDay").value = S.allday || ""; $("biMsg").textContent = ""; card.style.display = "";
 };
 $("biAddAcct").onclick = () => { const div = document.createElement("div"); div.innerHTML = biAcctRow({}); $("biAccts").querySelector("p.meta")?.remove(); const row = div.firstElementChild; $("biAccts").appendChild(row); biBindAcct(row); };
 $("biSave").onclick = async () => {
   const accounts = [...$("biAccts").querySelectorAll("[data-acc]")].map(r => { const g = f => r.querySelector(`[data-f="${f}"]`).value.trim(); return {company: g("company"), nuis: g("nuis").toUpperCase(), username: g("username"), password: r.querySelector('[data-f="password"]').value}; });
   const body = {connection: {base_url: $("biBase").value.trim(), accounts}, settings: {days: $("biSDays").value, window: $("biSWin").value, tol: $("biSTol").value, late: $("biSLate").value,
-    rates: $("biSRates").value, shifts: $("biSShifts").value, map: $("biSMap").value, operators: $("biSOps").value, exclude: $("biSExcl").value, read_time: $("biSTime").value}};
+    rates: $("biSRates").value, shifts: $("biSShifts").value, map: $("biSMap").value, operators: $("biSOps").value, exclude: $("biSExcl").value, read_time: $("biSTime").value, fisc_late: $("biSFLate").value, allday: $("biSAllDay").value}};
   $("biMsg").textContent = "Saving…";
   try { const j = await simphonyPost("/api/billy/settings", body);
     $("biAccts").querySelectorAll('[data-f="password"]').forEach(x => x.value = "");

@@ -267,8 +267,16 @@ class Parts(unittest.TestCase):
         for x in book[2:-1]:
             self.assertAlmostEqual(x[t] or 0, sum(x[i] or 0 for i in parts), delta=1.01)
         nf = list(wb["Checks not fiscalized"].iter_rows(values_only=True))
-        self.assertEqual(nf[0][-1], "Error / why")
-        self.assertTrue(all(x[-1] for x in nf[1:] if x[9] == "Not fiscalized"))
+        self.assertEqual(nf[0][10], "Error / why")
+        self.assertTrue(all(x[10] for x in nf[1:] if x[9] == "Not fiscalized"))
+        # the fiscalization of each invoice, the invoices failed or late on a sheet of their own, and what cannot be filled
+        for h in ("Data e fiskalizimit", "Statusi i fiskalizimit", "Data e biznesit", "Check Simphony"):
+            self.assertIn(h, head)
+        st = head.index("Statusi i fiskalizimit")
+        bad = [x for x in book[2:-1] if x[st] not in ("FISKALIZUAR", None)]
+        failed = list(wb["Fatura failed - vonuar"].iter_rows(values_only=True))
+        self.assertEqual(len(failed) - 3, len(bad))                     # two lines on top, the header
+        self.assertIn("Shënime", wb.sheetnames)
         ret = load_workbook(io.BytesIO(billyrec.render_returns_xlsx(r, None, st="unfiscalized")), read_only=True)
         self.assertEqual(sum(1 for _ in ret["Returns tracking"].iter_rows()) - 1, r["returns"]["kpis"]["unfiscalized"])
 

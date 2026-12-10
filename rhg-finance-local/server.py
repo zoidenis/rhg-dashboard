@@ -1924,7 +1924,8 @@ def _billy_pub():
     S = billyrec.settings_of(store.get_settings())
     return {"days": S["days"], "window": S["window"], "tol": S["tol"], "late": S["late"],
             "rates": ", ".join(f"{x:g}" for x in sorted(S["rates"], reverse=True)), "shifts": S["shifts_text"],
-            "map": S["map"], "operators": S["operators"], "exclude": ", ".join(S["exclude"]), "read_time": S["read_time"]}
+            "map": S["map"], "operators": S["operators"], "exclude": ", ".join(S["exclude"]), "read_time": S["read_time"],
+            "fisc_late": S["fisc_late"], "allday": ", ".join(S["allday"])}
 
 
 def register_after_billy(company, r):

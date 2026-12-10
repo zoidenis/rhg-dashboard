@@ -56,7 +56,10 @@ import store
 DB_PATH = store.DATA_DIR / "guest_checks.db"
 CHECK_VERSION = 2               # 2: the cancel, return, void, error correct, reopen, transfer and split marks of a check
 DEFAULTS = {"days": "7", "window": "20", "tol": "1", "late": "60", "rates": "20, 10, 6, 0",
-            "shifts": "06:00-16:00 Morning; 16:00-06:00 Evening", "map": "", "operators": "", "exclude": "", "read_time": "07:30"}
+            "shifts": "06:00-16:00 Morning; 16:00-06:00 Evening", "map": "", "operators": "", "exclude": "", "read_time": "07:30",
+            # fiscalized late: more than these minutes from issue to fiscalization (sendDateTime); open all night: the
+            # restaurants (or tills, units) whose business day is the calendar day, without the 05:00 rule
+            "fisc_late": "30", "allday": ""}
 STATUS = {"ok": "Fiscalized", "late": "Fiscalized late", "late48": "Fiscalized after 48 h", "missing": "Not fiscalized",
           "pending": "Pending", "zero": "No amount"}
 INV_STATUS = {"matched": "With a Simphony check", "no_check": "No Simphony check", "no_fic": "Not fiscalized (no FIC)",
@@ -70,8 +73,14 @@ ERRORS = {"total": "Total ≠ value without VAT + VAT", "base_sum": "VAT groups 
           "buyer_id": "Buyer NUIS not valid", "b2b_cash": "Business buyer without an e-invoice",
           "not_in_vat": "Issuer not in VAT on the invoice", "corrective": "Negative invoice not corrective",
           "no_fic": "No FIC", "no_detail": "VAT groups not given by Billy (split from the totals)",
-          "mixed": "More than one VAT rate: groups needed"}
-INFO = ("no_fic", "no_detail")                      # not a mapping error of the book
+          "mixed": "More than one VAT rate: groups needed",
+          "fisc_late": "Fiscalized late (after the minutes of Settings from its issue)"}
+INFO = ("no_fic", "no_detail", "fisc_late")         # not a mapping error of the book
+# the fiscal status of an invoice (sales book, sheet "Fatura failed - vonuar")
+FSTATUS = {"ok": "FISKALIZUAR", "late": "FISKALIZUAR ME VONESË", "refused": "REFUZUAR", "waiting": "NË PRITJE",
+           "no_fic": "PA FIC"}
+DAY_START = 5                   # a business day runs from 05:00 to 04:59 of the next calendar day
+LONG_OPEN = 4                   # hours: a check open longer than this is flagged
 KEEP = 3 * 3600                 # the days end yesterday: a read holds for three hours (Read again reads at once)
 DETAIL_CAP = 4000               # invoices read in full per read (the rest the next read)
 LATE_LIMIT = 72 * 3600
@@ -99,6 +108,8 @@ def settings_of(settings):
             "operators": str(s.get("operators") or ""),
             # restaurants of the company not fiscalized with its NUIS (a franchise): left out of the match
             "exclude": sorted({x.upper() for x in re.split(r"[\s,;]+", str(s.get("exclude") or "")) if x}),
+            "fisc_late": num("fisc_late", 1, 2880),
+            "allday": sorted({x.upper() for x in re.split(r"[\s,;]+", str(s.get("allday") or "")) if x}),
             # the daily read of every company, before the 08:00 reports (empty: no daily read)
             "read_time": str(s.get("read_time") or "").strip()[:5] if re.fullmatch(r"\d{1,2}:\d{2}", str(s.get("read_time") or "").strip()) else ""}
 
@@ -267,6 +278,47 @@ def _ts(s):
         return None
 
 
+def business_day(stamp, allday=False):
+    """The business day of a local time: 00:00–04:59 belongs to the day before, unless the place is open all night."""
+    try:
+        t = datetime.fromisoformat(str(stamp)[:19])
+    except (TypeError, ValueError):
+        return ""
+    if not allday and t.hour < DAY_START:
+        t -= timedelta(days=1)
+    return t.date().isoformat()
+
+
+def is_allday(i, S):
+    return bool(S.get("allday")) and any((x or "").upper() in S["allday"] for x in (i.get("loc"), i.get("tcr"), i.get("bu")))
+
+
+def fiscal_of(i, S, now=None):
+    """(time fiscalized, minutes from issue, status key of FSTATUS): the fiscalization time is Billy's sendDateTime, the
+    time the invoice went to the Tax Administration; an invoice without a FIC is refused (Billy gives an error),
+    waiting (issued within 48 hours of the read) or without a FIC."""
+    if not i.get("fic"):
+        t = _ts(i.get("issue") or "")
+        if i.get("err"):
+            return "", None, "refused"
+        if t is not None and (now or time.time()) - t < 48 * 3600:
+            return "", None, "waiting"
+        return "", None, "no_fic"
+    sent = (i.get("sent") or "")[:19]
+    a, b = _ts(i.get("issue") or ""), _ts(sent)
+    delay = round((b - a) / 60, 1) if a is not None and b is not None else None
+    return sent, delay, "late" if delay is not None and delay > S.get("fisc_late", 30) else "ok"
+
+
+def check_info(c, allday=False):
+    """What the sales book shows of the Simphony check behind an invoice."""
+    o, z = _ts(c.get("opn") or ""), _ts(c.get("clsd") or "")
+    hours = round((z - o) / 3600, 2) if o is not None and z is not None else None
+    return {"chk_num": c.get("num"), "chk_opn": c.get("opn") or "", "chk_clsd": c.get("clsd") or "",
+            "chk_day": c.get("day") or "", "chk_emp": c.get("emp"), "chk_open_h": hours,
+            "chk_long": hours is not None and hours > LONG_OPEN}
+
+
 def _match(checks, invs, S, used, late_step=True, early=True, hold=frozenset()):
     """Pairs checks with invoices (in place: c['inv'] = invoice key); returns the pairs. early: steps 1 and 2;
     late_step: step 3, which leaves alone the invoices in hold (those the next part's checks take at once)."""
@@ -389,6 +441,17 @@ def _place(invs, checks_by_ref, M, S, own=None):
 
 
 # ---------------------------------------------------------------- the sales book
+def doc_type_of(i):
+    """The kind of document when Billy does not name it: corrective, summary, an e-invoice to a business, or normal."""
+    if i.get("corr") or (i.get("total") or 0) < -0.005:
+        return "Korrigjuese"
+    if i.get("refs"):
+        return "Përmbledhëse"
+    if i.get("einv") or ((i.get("buyer_type") or "").upper() == "NUIS" and i.get("buyer_id")):
+        return "B2B"
+    return "Normale"
+
+
 def book_row(i, S):
     """An invoice → its sales book columns and the errors of its mapping to them."""
     errs, cols = [], {"exempt": 0.0, "no_vat": 0.0, "export": 0.0, "zero": 0.0}
@@ -457,6 +520,8 @@ def book_row(i, S):
         errs.append("corrective")
     if not i.get("fic"):
         errs.append("no_fic")
+    elif fiscal_of(i, S)[2] == "late":
+        errs.append("fisc_late")
     return {k: round(v, 2) for k, v in cols.items()}, sorted(set(errs))
 
 
@@ -587,9 +652,10 @@ def key_of(company, frm=None, to=None):
     return f"{company}|{frm}|{to}" if frm and to else company
 
 
-def build(company, latest_fn, progress=None, today=None, frm=None, to=None):
+def build(company, latest_fn, progress=None, today=None, frm=None, to=None, force=False):
     """A read of the company: the last days of Settings, or the range frm–to (a range of its own: the invoices
-    of the three days after it are read too, for the checks fiscalized late)."""
+    of the three days after it are read too, for the checks fiscalized late). force: Billy's days read again even
+    when final (a range read again on the screen: the invoices fiscalized late get their FIC)."""
     today = today or date.today()
     settings = store.get_settings()
     S = settings_of(settings)
@@ -634,7 +700,7 @@ def build(company, latest_fn, progress=None, today=None, frm=None, to=None):
         kind, x, d = job
         if kind == "billy":
             with _billy_gate:                 # a Billy day is ~5,000 invoices in memory: three at a time at most
-                return billy.read_day(acct, x, d, today)
+                return billy.read_day(acct, x, d, today, force=force)
         return read_checks(x, d, latest.get(x))
     # Billy and Simphony each in their own pool, side by side: in one shared pool the Billy days waiting for the
     # gate held workers the Simphony days could have used. The newest days first: they are the ones read again.
@@ -662,7 +728,7 @@ def build(company, latest_fn, progress=None, today=None, frm=None, to=None):
     P = [lead] + P
     try:
         corr_idx = corrective_index(nuis, lead[0], yday)      # to yesterday: a corrective days after a range
-        pre_used, ret_used, budget, left = set(), set(), DETAIL_CAP, 0
+        pre_used, ret_used, budget, left, pre_checks = set(), set(), DETAIL_CAP, 0, {}
         for n, part in enumerate(P):
             a, z = part[0], part[-1]
             hi = min(z + timedelta(days=OVERLAP_DAYS), end)
@@ -679,7 +745,7 @@ def build(company, latest_fn, progress=None, today=None, frm=None, to=None):
             say(f"{tag}matching {sum(map(len, checks.values())):,} checks with {len(inv):,} invoices of {len(part)} days")
             # Pending: the last business day (when Simphony does not say which), yesterday for a range too
             args = dict(last_day=yday.isoformat(), pre_used=pre_used, nxt=nxt, ret_used=ret_used, corr_index=corr_idx,
-                        number_of=lambda k: billy.number_of(nuis, k, lead[0], end))
+                        number_of=lambda k: billy.number_of(nuis, k, lead[0], end), pre_checks=pre_checks)
             res = analyse(company, nuis, regs, part, inv, checks, latest, S, today, **args)
             # Orders. Billy's lists leave out the payment method and the references (payMethods, sumInvIICRefs
             # null). In full, the invoice that closes a check (cash, card, account) lists the IICs of the orders it
@@ -716,7 +782,7 @@ def build(company, latest_fn, progress=None, today=None, frm=None, to=None):
                 left += len([k for k in cand if k not in full])
                 W.put(res)
                 acc.add(res)
-            pre_used, ret_used = res["forward"], ret_used | res["ret_used"]
+            pre_used, ret_used, pre_checks = res["forward"], ret_used | res["ret_used"], res["forward_checks"]
             del inv, checks, nxt, res, cand
             _trim()
         acc.finish(W)
@@ -840,10 +906,11 @@ def why_missing(oc, c, near, inv_by, S):
 
 
 def analyse(company, nuis, regs, days, inv, checks, latest, S, today, last_day=None, pre_used=frozenset(), nxt=None,
-            ret_used=frozenset(), corr_index=None, number_of=None):
+            ret_used=frozenset(), corr_index=None, number_of=None, pre_checks=None):
     """One part of the period. days: its own days; inv: {key: invoice} (load_invoices), with those of the days
     after it; checks: {ref: the checks of its days}. pre_used: the invoices the part before took (matched, not
-    taken again); nxt: {ref: the next days' checks}; last_day: the last day of the whole period (Pending).
+    taken again); nxt: {ref: the next days' checks}; last_day: the last day of the whole period (Pending);
+    pre_checks: {invoice key: check_info} of the invoices the part before took (the sales book shows their check).
     Returns its rows (only the invoices of its own days) and what is added up across the parts."""
     M = mapping(S["map"])
     names = {r["ref"]: r.get("name") or r["ref"] for r in regs}
@@ -895,6 +962,15 @@ def analyse(company, nuis, regs, days, inv, checks, latest, S, today, last_day=N
                 used.discard(c["inv"])
                 spare.add(c["inv"])
     inv_by = {i["_k"]: i for i in invs}
+    now = time.time()
+    for i in invs:                                       # fiscalization time, delay, status and business day
+        i["fisc"], i["fisc_delay"], i["fstatus"] = fiscal_of(i, S, now)
+        i["bday"] = business_day(i["issue"], is_allday(i, S))
+    chk_by_inv = dict(pre_checks or {})                 # the check behind each invoice (the sales book)
+    for ref, lst in checks.items():
+        for c in lst:
+            if c.get("inv"):
+                chk_by_inv[c["inv"]] = check_info(c)
     out_checks = []
     for ref, lst in checks.items():
         for c in lst:
@@ -915,7 +991,9 @@ def analyse(company, nuis, regs, days, inv, checks, latest, S, today, last_day=N
                                "shift": shift_of(c["clsd"], S), "status": st, "how": c.get("how") or "",
                                "iic": i["iic"] if i else "", "fic": i["fic"] if i else "", "inv_num": i["num"] if i else "",
                                "issued": i["issue"] if i else "", "delay_min": delay, "tcr": i["tcr"] if i else "",
-                               "op": i["op"] if i else ""})
+                               "op": i["op"] if i else "", "opn": c.get("opn") or "",
+                               "open_h": check_info(c)["chk_open_h"], "inv_bday": i["bday"] if i else "",
+                               "fisc": i["fisc"] if i else "", "fisc_delay": i["fisc_delay"] if i else None})
     matched_inv = {c["inv"] for lst in checks.values() for c in lst if c.get("inv")} | set(pre_used)
     refs_with_checks = {ref for ref, lst in sold.items() if lst}
     tills_with_match = {inv_by[k]["tcr"] for k in matched_inv if k in inv_by}
@@ -942,8 +1020,13 @@ def analyse(company, nuis, regs, days, inv, checks, latest, S, today, last_day=N
         t = tills.setdefault(i["tcr"] or "?", {"tcr": i["tcr"] or "?", "bu": i["bu"], "ref": i["loc"], "placed": i["placed"],
                                               "label": (M.get(i["tcr"]) or M.get(i["bu"]) or ("", ""))[1],
                                               "invoices": 0, "value": 0.0, "matched": 0, "no_fic": 0, "first": i["issue"],
-                                              "last": i["issue"], "ops": set()})
+                                              "last": i["issue"], "ops": set(), "late": 0, "late_value": 0.0,
+                                              "late_max_h": 0.0})
         t["invoices"] += 1
+        if i["fstatus"] == "late":
+            t["late"] += 1
+            t["late_value"] += i["total"] or 0
+            t["late_max_h"] = max(t["late_max_h"], round((i["fisc_delay"] or 0) / 60, 1))
         t["value"] += i["total"] or 0
         t["matched"] += 1 if i["status"] == "matched" else 0
         t["no_fic"] += 1 if i["status"] == "no_fic" else 0
@@ -993,8 +1076,12 @@ def analyse(company, nuis, regs, days, inv, checks, latest, S, today, last_day=N
         book.append({"issue": i["issue"], "ord": i["ord"], "num": i["num"], "iic": i["iic"], "fic": i["fic"],
                      "buyer": i["buyer"], "buyer_id": i["buyer_id"], "type": i["type"], "total": i["total"],
                      "bu": i["bu"], "tcr": i["tcr"], "op": i["op"], "ref": i["loc"], "einv": i["einv"], "eic": i["eic"],
-                     "process": i.get("process") or "", "doc_type": i.get("doc_type") or "",
-                     "source": SOURCES.get(i.get("source") or source_of(i), ""), **cols, "errors": errs})
+                     "process": i.get("process") or "", "doc_type": i.get("doc_type") or doc_type_of(i),
+                     "source": SOURCES.get(i.get("source") or source_of(i), ""), **cols, "errors": errs,
+                     "fisc": i["fisc"], "fisc_delay": i["fisc_delay"], "bday": i["bday"], "fstatus": i["fstatus"],
+                     "subseq": i.get("subseq"), "subseq_type": i.get("subseq_type") or "", "err": i.get("err") or "",
+                     "pays": ", ".join(p[0] for p in i.get("pays") or []), "status": i["status"],
+                     **chk_by_inv.get(i["_k"], {})})
     # orders: placed like invoices, and whether an invoice of the same total follows on the same till
     orders = [o for o in orders if own(o)]
     oloc, _p = _place(orders, {}, M, S) if orders else ({}, {})
@@ -1075,7 +1162,8 @@ def analyse(company, nuis, regs, days, inv, checks, latest, S, today, last_day=N
             "nochk": Counter(i["loc"] for i in mine if i["status"] == "no_check"),
             "order_refs": {o["ref"] for o in out_orders if o["ref"]},
             # the invoices of the next days taken here (by a check, or as a check's own corrective): passed on
-            "forward": {k for k in used if k not in own_keys}, "ret_used": returns["used"]}
+            "forward": {k for k in used if k not in own_keys}, "ret_used": returns["used"],
+            "forward_checks": {k: v for k, v in chk_by_inv.items() if k not in own_keys}}
 
 # ---------------------------------------------------------------- returns tracking
 RET_STATUS = {"closed_ref": "Closed: corrective invoice refers to the original", "closed_self": "Closed: the return check's own corrective invoice",
@@ -1306,7 +1394,7 @@ DEFINITIONS = {
 # summary invoices and the gen; the screen asks for the rows a page at a time, the Excel streams them. A read is
 # registered (gens) only when it is complete; then the reads before it are deleted.
 COLS = {"checks": ["ref", "day", "num", "id", "clsd", "total", "emp", "rvc", "ws", "shift", "status", "how", "iic", "fic",
-                   "inv_num", "issued", "delay_min", "tcr", "op", "why"],
+                   "inv_num", "issued", "delay_min", "tcr", "op", "why", "opn", "open_h", "inv_bday", "fisc", "fisc_delay"],
         "invoices": ["iic", "fic", "num", "issue", "total", "tcr", "bu", "op", "ref", "status", "shift", "source", "pair",
                      "err", "einv", "eic"],
         "orders": ["issue", "num", "iic", "fic", "total", "tcr", "bu", "op", "ref", "pays", "closed_by", "invoiced", "after_min"],
@@ -1319,8 +1407,14 @@ RET_CHIPS = {"need": "st<>'no_effect'", "unfiscalized": "st='unfiscalized'", "pe
 _rlocal = threading.local()
 
 
+# fiscalization and the Simphony check behind the invoice (after the columns of the law; each read keeps its own keys)
+BOOK_MORE = ["fisc", "fisc_delay", "bday", "fstatus", "subseq", "subseq_type", "err", "pays", "status", "chk_num", "chk_opn",
+             "chk_clsd", "chk_day", "chk_emp", "chk_open_h", "chk_long"]
+
+
 def book_keys(rates):
-    return BOOK_HEAD + ["exempt", "no_vat", "export", "zero"] + [k for r in rates if r > 0 for k in (f"b{r:g}", f"v{r:g}")] + ["errors"]
+    return BOOK_HEAD + ["exempt", "no_vat", "export", "zero"] + [k for r in rates if r > 0 for k in (f"b{r:g}", f"v{r:g}")] + \
+        ["errors"] + BOOK_MORE
 
 
 def _rows_path():
@@ -1535,8 +1629,9 @@ class _Acc:
             if m is None:
                 self.tills[t["tcr"]] = t
                 continue
-            for k in ("invoices", "value", "matched", "no_fic"):
-                m[k] += t[k]
+            for k in ("invoices", "value", "matched", "no_fic", "late", "late_value"):
+                m[k] += t.get(k) or 0
+            m["late_max_h"] = max(float(m.get("late_max_h") or 0), float(t.get("late_max_h") or 0))
             m["first"], m["last"] = min(m["first"], t["first"]), max(m["last"], t["last"])
             m["ops"] |= t["ops"]
         for key, g in res["by_emp"].items():
@@ -1572,6 +1667,7 @@ class _Acc:
             L["missing_value"] = round(L["missing_value"], 2)
         for t in self.tills.values():
             t["value"] = round(t["value"], 2)
+            t["late_value"] = round(t.get("late_value") or 0, 2)
             t["ops"] = len(t["ops"])
             t["kind"] = "kiosk / other till" if t["ref"] and t["matched"] == 0 and t["ref"] in self.rwc else (
                 "till of Simphony" if t["matched"] else "not mapped" if not t["ref"] else "no checks to compare")
@@ -1871,7 +1967,7 @@ def request(company, latest_fn, refresh=False, frm=None, to=None):
         a, b = check_range(frm, to)
         frm, to = a.isoformat(), b.isoformat()
     key = key_of(company, frm, to)
-    closed = custom and b + timedelta(days=OVERLAP_DAYS) <= date.today() - timedelta(days=2)
+    closed = custom and b + timedelta(days=OVERLAP_DAYS) <= date.today() - timedelta(days=billy.REREAD_DAYS)
     last = held(company, key)
     with _lock:
         hit = _results.get(key)
@@ -1889,7 +1985,8 @@ def request(company, latest_fn, refresh=False, frm=None, to=None):
 
             def go():
                 try:
-                    r = build(company, latest_fn, progress=lambda st: job.update(stage=st), frm=frm, to=to)
+                    r = build(company, latest_fn, progress=lambda st: job.update(stage=st), frm=frm, to=to,
+                              force=bool(refresh and custom))
                     if on_built and not custom:              # the register follows the company's read only
                         job.update(stage="updating the exceptions register")
                         try:
@@ -1956,6 +2053,44 @@ BOOK_COLS = [("issue", "Data dhe ora"), ("ord", "Nr. rendor"), ("num", "Nr. i fa
              ("type", "Pagesa"), ("total", "Totali i shitjeve (e)"), ("exempt", "Shitjet e përjashtuara (ë)"),
              ("no_vat", "Shitjet pa TVSH (f)"), ("export", "Eksporte mallrash (g)"), ("zero", "Furnizime me 0% (gj)")]
 RATE_LETTERS = ["h", "i", "j", "k", "l", "ll", "m", "n", "nj", "o", "p", "q"]
+# after the columns of the law: the fiscalization and the Simphony check of each invoice (QA Dec 2026, the SelfCare anomaly)
+FISC_COLS = [("fisc", "Data e fiskalizimit"), ("fisc_delay", "Vonesa e fiskalizimit (min)"), ("bday", "Data e biznesit"),
+             ("fstatus", "Statusi i fiskalizimit"), ("subseq", "Dërgim i mëvonshëm (IsSubseqDeliv)"),
+             ("subseq_type", "SubseqDelivType"), ("err", "Gabimi i Billy"), ("chk_num", "Check Simphony"),
+             ("chk_opn", "Check: hapur"), ("chk_clsd", "Check: mbyllur"), ("chk_day", "Check: data e biznesit në Simphony"),
+             ("chk_emp", "Check: punonjësi"), ("chk_open_h", "Check: i hapur (orë)"), ("chk_long", f"Check i hapur > {LONG_OPEN} orë")]
+FAILED_HEAD = ["Restoranti", "BU", "TCR", "Operatori", "Nr. i faturës", "IIC", "FIC", "Totali me TVSH", "Pagesa",
+               "Data e lëshimit", "Data e fiskalizimit", "Vonesa (orë)", "Statusi", "Gabimi (Billy)", "IsSubseqDeliv",
+               "SubseqDelivType", "Check Simphony", "Data e biznesit", "Data e biznesit në Simphony",
+               f"Check i hapur > {LONG_OPEN} orë", "Veprimi i nevojshëm"]
+ACTION = {"no_fic": "RIDËRGO", "refused": "RIDËRGO", "waiting": "KONTROLLO (ende pa FIC)", "late": "ASNJË"}
+# what the export cannot fill from Billy's API and Simphony, and why (the request to Billy says what it needs to give)
+NOTES = [
+    ["Data e fiskalizimit, Vonesa", "Plotësohet",
+     "Nga sendDateTime i Billy (koha kur fatura u dërgua te Tatimet). Nëse Billy jep sendDateTime = koha e lëshimit edhe "
+     "për faturat e vonuara, vonesa del 0: duhet që Billy të japë kohën e përgjigjes së suksesshme nga CIS."],
+    ["Data e biznesit", "Plotësohet", "00:00–04:59 i përket ditës së mëparshme; restorantet, arkat ose njësitë e Settings "
+     "\"Open all night\" (p.sh. OPA TIA) pa këtë rregull."],
+    ["Check Simphony (nr., hapur, mbyllur, data e biznesit, punonjësi, > 4 orë)", "Plotësohet",
+     "Për faturat e lidhura me një check: me referencën e shkruar në check, ose me vlerën dhe kohën. Billy nuk jep numrin "
+     "e check-ut në faturë, ndaj lidhja sipas numrit të check-ut nuk bëhet dot."],
+    ["Statusi i fiskalizimit", "Plotësohet pjesërisht",
+     "FISKALIZUAR / ME VONESË nga FIC dhe vonesa; REFUZUAR vetëm kur Billy jep një gabim; NË PRITJE: pa FIC brenda 48 orëve; "
+     "PA FIC: pa FIC më vonë."],
+    ["Nr. i tentativave, tentativa e parë / e fundit, kodi dhe mesazhi i gabimit CIS (A6–A8), fleta \"Log i tentativave\"",
+     "Nuk plotësohet", "Billy nuk e jep log-un e dërgimeve në API. Duhet një endpoint i Billy me çdo dërgim te CIS: koha, "
+     "rezultati, kodi dhe mesazhi i gabimit, FIC i kthyer."],
+    ["Të gjitha FIC-et e një IIC (A10), fleta \"Fiskalizim i dyfishtë\"", "Nuk plotësohet",
+     "Billy kthen një FIC për IIC. Duhet që Billy të ruajë dhe të japë çdo FIC që CIS ktheu për të njëjtin IIC."],
+    ["IsSubseqDeliv / SubseqDelivType (A9)", "Plotësohet nëse Billy i jep", "Lexohen nga fatura e Billy; bosh kur Billy nuk i jep."],
+    ["Fleta \"Dritaret e anomalisë\" (D), dritarja e faturës (A14)", "Nuk plotësohet",
+     "Kërkon log-un e tentativave (refuzime sipas BU/TCR dhe orës)."],
+    ["Tills: statusi në SelfCare, valid from/to (F)", "Nuk plotësohet",
+     "Kontrolli nuk lexon SelfCare. Arkat pa hartë (\"?\") hartëzohen te Settings → Business units and tills."],
+    ["Krahasimi me SelfCare (T6, T7, T10)", "Nuk plotësohet", "Kontrolli nuk lexon SelfCare; krahasimi mbetet manual."],
+    ["Rileximi i faturave të vonuara (H)", "Plotësohet",
+     "Çdo ditë e Billy rilexohet për 10 ditë. Për një periudhë më të vjetër: zgjidhni periudhën dhe \"Read again\"."],
+]
 
 
 def eic_by_number(company):
@@ -2003,8 +2138,10 @@ def render_xlsx(r, keep=None):
     cols = BOOK_COLS + [c for x in rates for c in ((f"b{x:g}", f"Shitje me shkallë {x:g}%: Vlera e tatueshme ({next(lt, '')})"),
                                                    (f"v{x:g}", f"Shitje me shkallë {x:g}%: TVSH ({next(lt, '')})"))] + \
         [("bu", "Njësia (BU)"), ("tcr", "Arka (TCR)"), ("op", "Operatori"), ("ref", "Restoranti"),
-         ("process", "Procesi (P1–P12)"), ("doc_type", "Lloji i dokumentit"), ("source", "Lëshuar nga"), ("errors", "Gabime")]
+         ("process", "Procesi (P1–P12)"), ("doc_type", "Lloji i dokumentit"), ("source", "Lëshuar nga"), ("errors", "Gabime")] + FISC_COLS
     eics = eic_by_number(r["company"])
+    stamp = f"Lexuar: {r['days'][0]} – {r['days'][-1]} (ditë biznesi 05:00–04:59) · eksportuar {datetime.now():%Y-%m-%d %H:%M} · " \
+            f"Simphony dhe Billy, vetëm lexim · leximi {r.get('checked_at', '')[:16].replace('T', ' ')}"
 
     def new(title, header, pre=()):
         ws = wb.create_sheet(title)
@@ -2015,24 +2152,63 @@ def render_xlsx(r, keep=None):
         head(ws, header)
         return ws
     ws = new("Libri i Shitjes", [c[1] for c in cols], [f"Libri i Shitjes · {r['company']} · NIPT {r['nuis']} · {r['days'][0]} – {r['days'][-1]}"])
-    labels = r["error_labels"]
+    labels = dict(ERRORS, **(r.get("error_labels") or {}))
     amount_keys = [k for k, _ in cols if k == "total" or k in ("exempt", "no_vat", "export", "zero") or re.fullmatch(r"[bv]\d+(\.\d+)?", k)]
+    emp_name = {}
+
+    def emp(ref, num):
+        if num in (None, ""):
+            return ""
+        if (ref, num) not in emp_name:
+            name, _pay = employee_of(ref, num)
+            emp_name[(ref, num)] = f"{num} {name}".strip()
+        return emp_name[(ref, num)]
+
+    def fisc_cell(b, k):
+        v = b.get(k)
+        if k == "fstatus":
+            return FSTATUS.get(v, v or "")
+        if k in ("fisc", "chk_opn", "chk_clsd"):
+            return (v or "").replace("T", " ")
+        if k == "subseq":
+            return "" if v is None else "po" if v else "jo"
+        if k == "chk_long":
+            return ("po" if v else "jo") if b.get("chk_num") not in (None, "") else ""
+        if k == "chk_emp":
+            return emp(b.get("ref"), v)
+        return v
+    fisc_keys = {k for k, _ in FISC_COLS}
+    failed = []                                          # the sheet "Fatura failed - vonuar", from the same rows
     for b in iter_rows(r, "book", keep):
         if not b.get("eic") and b.get("num") in eics:
             b["eic"] = eics[b["num"]]
         ws.append([", ".join(labels.get(e, e) for e in b["errors"]) if k == "errors" else
                    (b.get(k) or "").replace("T", " ") if k == "issue" else
+                   fisc_cell(b, k) if k in fisc_keys else
                    (b.get(k) or 0) if k in amount_keys and k != "total" else b.get(k) for k, _ in cols])
+        if b.get("fstatus") in ("late", "refused", "waiting", "no_fic"):
+            failed.append([b.get("ref"), b.get("bu"), b.get("tcr"), b.get("op"), b.get("num"), b.get("iic"), b.get("fic"),
+                           b.get("total"), b.get("pays") or b.get("type"), (b.get("issue") or "").replace("T", " "),
+                           fisc_cell(b, "fisc"), round(b["fisc_delay"] / 60, 2) if b.get("fisc_delay") is not None else None,
+                           fisc_cell(b, "fstatus"), b.get("err") or "", fisc_cell(b, "subseq"), b.get("subseq_type") or "",
+                           b.get("chk_num"), b.get("bday") or "", b.get("chk_day") or "", fisc_cell(b, "chk_long"),
+                           ACTION.get(b.get("fstatus"), "")])
     bt = _sum_agg(r, keep).get("bt") or {}
     ws.append([round(bt.get(k) or 0, 2) if k in amount_keys else "Totali" if n == 0 else "" for n, (k, _) in enumerate(cols)])
     status = dict(r["status"])
     w2 = new("Checks not fiscalized", ["Restaurant", "Business day", "Check", "Closed", "Total", "Employee no.", "Employee",
-                                       "Payroll ID", "Shift", "Status", "Error / why"])
+                                       "Payroll ID", "Shift", "Status", "Error / why", "Opened", "Open (hours)",
+                                       f"Open > {LONG_OPEN} h", "Invoice business day", "Fiscalized", "Fiscalized after issue (min)",
+                                       "Fiscalization attempt"])
     for st in ("missing", "late48"):
         for c in iter_rows(r, "checks", keep, st=st):
             name, pay = employee_of(c["ref"], c["emp"])
+            oh = c.get("open_h")
             w2.append([c["ref"], c["day"], c["num"], c["clsd"], c["total"], c["emp"], name, pay, c["shift"],
-                       status.get(c["status"], c["status"]), c.get("why") or ("" if c["status"] == "missing" else c.get("how") or "")])
+                       status.get(c["status"], c["status"]), c.get("why") or ("" if c["status"] == "missing" else c.get("how") or ""),
+                       (c.get("opn") or "").replace("T", " "), oh, ("yes" if oh > LONG_OPEN else "no") if oh is not None else "",
+                       c.get("inv_bday") or "", (c.get("fisc") or "").replace("T", " "), c.get("fisc_delay"),
+                       "not given by Billy (no log of attempts)"])
     inv_st = dict(INV_STATUS, **(r.get("inv_status") or {}))
     w3 = new("Invoices without check", ["Issued", "Number", "IIC", "FIC", "EIC", "Total", "Business unit", "Till", "Operator",
                                         "Restaurant", "Status", "Void / storno", "Issued from", "Billy error"])
@@ -2069,10 +2245,21 @@ def render_xlsx(r, keep=None):
     for x in iter_rows(r, "loose", keep):
         w8.append([x["issue"], x["num"], x["iic"], x["fic"], x["total"], x["ref"], x["tcr"], x["op"], "yes" if x["marked"] else "no",
                    x["corr_ref"], x["refers_to"]])
-    w5 = new("Tills", ["Till (TCR)", "Business unit", "Restaurant", "Placed", "Label", "Kind", "Invoices", "Value", "With a check", "No FIC"])
+    w5 = new("Tills", ["Till (TCR)", "Business unit", "Restaurant", "Placed", "Label", "Kind", "Invoices", "Value", "With a check", "No FIC",
+                       "Fiscalized late", "Value fiscalized late", "Longest delay (hours)"])
     for t in r["tills"]:
         if keep is None or t["ref"] in keep:
-            w5.append([t["tcr"], t["bu"], t["ref"], t["placed"], t["label"], t["kind"], t["invoices"], t["value"], t["matched"], t["no_fic"]])
+            w5.append([t["tcr"], t["bu"], t["ref"], t["placed"], t["label"], t["kind"], t["invoices"], t["value"], t["matched"], t["no_fic"],
+                       t.get("late"), t.get("late_value"), t.get("late_max_h")])
+    wf = new("Fatura failed - vonuar", FAILED_HEAD,
+             [f"Faturat pa FIC, të refuzuara, në pritje ose të fiskalizuara më shumë se {r['settings'].get('fisc_late', 30):g} min pas "
+              f"lëshimit · {r['company']} · NIPT {r['nuis']}", stamp])
+    failed.sort(key=lambda x: x[9] or "")
+    for row in failed:
+        wf.append(row)
+    wn = new("Shënime", ["Kolona / kërkesa", "Gjendja", "Pse dhe çfarë duhet"], [f"Simphony ↔ Billy · {r['company']} · NIPT {r['nuis']}", stamp])
+    for row in NOTES:
+        wn.append(row)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
