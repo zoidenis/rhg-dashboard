@@ -545,6 +545,20 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 #v-importpo .ip-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--warn);margin-right:8px;animation:ipPulse 1.2s ease-in-out infinite}
 #ipPTable input{width:100%;min-width:80px;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 7px;color:var(--ink);font:inherit;font-size:12.5px;text-align:right}
 @media (max-width:640px){#v-importpo .ip-pg{grid-template-columns:repeat(2,minmax(0,1fr))} #v-importpo .ip-pg .ip-pv{grid-column:1/-1}}
+#v-supcmp table.ip-t{width:100%;border-collapse:collapse;font-size:12.5px}
+#v-supcmp table.ip-t th{font-size:11.5px;text-align:left;color:var(--sub);font-weight:600;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+#v-supcmp table.ip-t td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+#v-supcmp table.ip-t td.num,#v-supcmp table.ip-t th.num{text-align:right;white-space:nowrap}
+#v-supcmp table.ip-t tr.tot td{font-weight:700;border-bottom:0}
+#v-supcmp table.ip-t tr[data-pulse]{cursor:pointer} #v-supcmp table.ip-t tr[data-pulse]:hover td{background:var(--bg)}
+#v-supcmp table.ip-t input,#v-supcmp table.ip-t select{width:100%;min-width:70px;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 7px;color:var(--ink);font:inherit;font-size:12.5px}
+#v-supcmp table.ip-t input.num{text-align:right}
+#v-supcmp table.ip-t td:first-child{min-width:210px}
+#v-supcmp table.ip-t select{min-width:140px}
+#v-supcmp table.ip-t td .s{display:block;color:var(--sub);font-size:11px;margin-top:2px;white-space:normal}
+#v-supcmp table.ip-t td .s.nw{white-space:nowrap}
+#v-supcmp table.ip-t th.sc-a,#v-supcmp table.ip-t th.sc-b{text-align:center;border-bottom:2px solid var(--ink)} #v-supcmp table.ip-t th.sc-b{border-bottom-color:var(--ip-cur)}
+#v-supcmp table.ip-t td.down b{color:var(--down)}
 .ip-new h3{margin:6px 0 6px;font-size:14px} .ip-new .ip-opts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .ip-new .ip-res{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:8px}
 .ip-new .ip-res div{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:12.5px;cursor:pointer}
@@ -596,6 +610,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
     <button data-view="locations" data-parent="compare" data-tab="Location prices" style="display:none">Location prices</button>
     <button data-view="items" data-parent="compare" data-tab="Item history" style="display:none">Item history</button>
     <button data-view="negotiations" data-parent="compare" data-tab="Negotiations" style="display:none">Negotiations</button>
+    <button data-view="supcmp" data-parent="compare" data-tab="Supplier comparison" style="display:none">Supplier comparison</button>
     <!-- Stock & working capital is a tab of Finance → Inventory now (this view, embedded); #stock still opens it here -->
     <button data-view="stock" style="display:none">Stock &amp; working capital</button>
 
@@ -714,7 +729,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
   </section>
 
   <section class="view" id="v-compare">
-    <div class="ov-tabs" id="pcTabs" role="tablist"><button data-t="compare" class="on" role="tab" aria-selected="true">Comparisons</button><button data-t="contracts" role="tab" aria-selected="false">Contract prices</button><button data-t="savings" role="tab" aria-selected="false">Price savings</button><button data-t="prices" role="tab" aria-selected="false">Price changes</button><button data-t="locations" role="tab" aria-selected="false">Location prices</button><button data-t="items" role="tab" aria-selected="false">Item history</button><button data-t="negotiations" role="tab" aria-selected="false">Negotiations</button></div>
+    <div class="ov-tabs" id="pcTabs" role="tablist"><button data-t="compare" class="on" role="tab" aria-selected="true">Comparisons</button><button data-t="contracts" role="tab" aria-selected="false">Contract prices</button><button data-t="savings" role="tab" aria-selected="false">Price savings</button><button data-t="prices" role="tab" aria-selected="false">Price changes</button><button data-t="locations" role="tab" aria-selected="false">Location prices</button><button data-t="items" role="tab" aria-selected="false">Item history</button><button data-t="negotiations" role="tab" aria-selected="false">Negotiations</button><button data-t="supcmp" role="tab" aria-selected="false">Supplier comparison</button></div>
     <div class="card" style="margin-bottom:16px">
       <div class="card-head"><div><h2>Equivalent period comparisons</h2>
         <p class="hint" id="cmpHint">Every comparison uses the same weekdays, so trading days match. Loaded on demand and cached for 15 minutes.</p></div>
@@ -938,6 +953,27 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
       <p class="meta" id="ngMsg" style="margin:8px 0 0"></p>
     </div>
     <div id="ngBody"></div>
+  </section>
+
+  <section class="view" id="v-supcmp">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><div><h2>Supplier comparison</h2>
+        <p class="hint">Two suppliers' prices for the same items: the average paid in the period, the last price and the contract, in one currency at Business Central's rate, and what the quantities would have cost at the cheaper one.</p></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="mini" data-scq="lastmonth" type="button">Last month</button><button class="mini" data-scq="3m" type="button">Last 3 months</button>
+          <button class="mini" data-scq="6m" type="button">Last 6 months</button><button class="mini" data-scq="ytd" type="button">Year to date</button>
+          <button class="mini" id="scRead" type="button">Read again</button><button class="mini exp" id="scXlsx" type="button">Export ▾</button></div></div>
+      <div class="filters" style="margin:6px 0 10px">
+        <label>From<input type="date" id="scFrom"></label>
+        <label>To<input type="date" id="scTo"></label>
+        <label>Supplier A<select id="scA"><option value="">Choose the supplier…</option></select></label>
+        <label>Supplier B<select id="scB"><option value="">Choose the supplier…</option></select></label>
+        <label>Search<input id="scQ" placeholder="item name or code"></label>
+        <label>Sort<select id="scSort"><option value="saving">Saving at the cheaper</option><option value="diff">Largest difference</option><option value="spend">Amount paid</option><option value="item">Item</option></select></label>
+      </div>
+      <p class="meta" id="scMsg"></p>
+      <div id="scBody"></div>
+    </div>
   </section>
 
   <section class="view" id="v-prices">
@@ -4854,7 +4890,7 @@ function pcPareto(){
 window.addEventListener("resize", () => { if ($("v-buycharts") && $("v-buycharts").classList.contains("on") && data) { pcVariance(); pcPareto(); } });
 // Buying and Prices & contracts: views under one menu item each, with one tab bar on top of the open one
 var TAB_BARS = {byTabs: ["reqs", "po", "importpo", "invoices", "streams", "services", "buyloc", "buycharts"],
-                pcTabs: ["compare", "contracts", "savings", "prices", "locations", "items", "negotiations"],
+                pcTabs: ["compare", "contracts", "savings", "prices", "locations", "items", "negotiations", "supcmp"],
                 spTabs: ["suppliers", "suploc", "supco"]};
 function pcTabsSync(view){
   for (const [id, views] of Object.entries(TAB_BARS)) {
@@ -4918,6 +4954,7 @@ document.querySelectorAll("#nav button:not(#purchNav)").forEach(b => b.onclick =
   if (b.dataset.view === "savings" && !svData) svQuick("lastmonth");
   if (b.dataset.view === "prices" && !pqData) pqWeek("1");
   if (b.dataset.view === "negotiations" && !ngData) ngQuick("lastmonth");
+  if (b.dataset.view === "supcmp" && !scData) scQuick("3m");
   if (b.dataset.view === "importpo") { if (ipCur) ipOpen(ipCur.id, true); else ipLoad(); }
   // the screen is part of the address, so a link from the control center can open it
   if (history.replaceState) history.replaceState(null, "", (b.dataset.view === "overview" ? location.pathname : "#" + b.dataset.view).replace(/^#/, location.search + "#"));
@@ -5895,6 +5932,103 @@ $("ipSet").onclick = () => {
     };
   }});
 };
+// ---------- Prices & contracts → Supplier comparison: two suppliers' prices for the same items (supcmp.py) ----------
+let scData = null, scTimer = null, scSort = "saving";
+function scIso(d){ return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function scQuick(kind){
+  const t = new Date(); let a, b = new Date(t.getFullYear(), t.getMonth(), 0);
+  if (kind === "3m") a = new Date(t.getFullYear(), t.getMonth() - 3, 1);
+  else if (kind === "6m") a = new Date(t.getFullYear(), t.getMonth() - 6, 1);
+  else if (kind === "ytd") { a = new Date(t.getFullYear(), 0, 1); b = t; }
+  else a = new Date(t.getFullYear(), t.getMonth() - 1, 1);
+  $("scFrom").value = scIso(a); $("scTo").value = scIso(b);
+  scLoad(false);
+}
+document.querySelectorAll("[data-scq]").forEach(b => b.onclick = () => scQuick(b.dataset.scq));
+function scParams(){ return new URLSearchParams({company: $("company").value || "", from: $("scFrom").value, to: $("scTo").value, a: $("scA").value, b: $("scB").value, q: $("scQ").value.trim()}); }
+async function scLoad(refresh){
+  clearTimeout(scTimer);
+  if (!$("scFrom").value) { scQuick("3m"); return; }
+  $("scMsg").textContent = "Reading…";
+  try {
+    const r = await fetch("/api/supcmp?" + scParams() + (refresh ? "&refresh=1" : "")); const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "failed");
+    if (j.pending) { $("scMsg").textContent = `Reading the posted purchase invoices and credit memos of these months from Business Central: ${fmt(j.progress.done)} of ${fmt(j.progress.total)} months. A month is read once.`; scTimer = setTimeout(() => scLoad(false), 4000); return; }
+    scData = j; scDraw();
+  } catch (e) { $("scMsg").textContent = "Could not read: " + e.message; }
+}
+function scVendors(){
+  const d = scData, V = d.vendors || [];
+  for (const id of ["scA", "scB"]) {
+    const keep = $(id).value || (id === "scA" ? d.a : d.b) || "";
+    $(id).innerHTML = `<option value="">Choose the supplier…</option>` + V.map(v => `<option value="${esc(v.no)}"${v.no === keep ? " selected" : ""}>${esc(v.name)} · ${esc(v.no)} (${fmt(v.items)} items)</option>`).join("");
+  }
+}
+function scDraw(){
+  const d = scData; scVendors();
+  const loc = d.currency || CUR;
+  if (!d.rows) { $("scBody").innerHTML = ""; $("scMsg").textContent = (d.vendors || []).length ? "Choose two suppliers: the items both supplied in the period are compared." : "No purchase invoice in this period."; return; }
+  const K = d.kpis, short = n => String(n || "").split(" ").slice(0, 2).join(" "), na = short(d.names[d.a]), nb = short(d.names[d.b]);
+  const notes = [];
+  if (d.rates && Object.keys(d.rates).length) notes.push("Rates (period average, BC): " + Object.entries(d.rates).map(([c, v]) => `1 ${c} = ${fmt(v, 4)} ${loc}`).join(", "));
+  if (d.rate_fallback && Object.keys(d.rate_fallback).length) notes.push(`BC has no rate for part of the period: ${Object.entries(d.rate_fallback).map(([c, dd]) => `${c} at the rate of ${dd}`).join(", ")}`);
+  if ((d.no_rate || []).length) notes.push(`<span class="up">No BC rate for ${esc(d.no_rate.join(", "))}: those lines are left out.</span>`);
+  if (d.skipped) notes.push(`${fmt(d.skipped)} line(s) without a unit conversion left out.`);
+  if ((d.fx_errors || []).length || (d.errors || []).length) notes.push(`<span class="up">${esc([...(d.fx_errors || []), ...(d.errors || [])].join("; "))}</span>`);
+  $("scMsg").innerHTML = `${esc(d.period.from)} → ${esc(d.period.to)} · read ${esc(d.read_at)}` + (notes.length ? "<br>" + notes.join(" · ") : "");
+  const tile = (l, v, s, cls) => `<div class="card kpi"><div class="l">${esc(l)}</div><div class="v ${cls || ""}">${v}</div><div class="s">${s}</div></div>`;
+  const rows = [...d.rows].sort((x, y) => scSort === "diff" ? Math.abs(y.diff) - Math.abs(x.diff) : scSort === "spend" ? y.paid - x.paid : scSort === "item" ? x.description.localeCompare(y.description) : y.saving - x.saving);
+  const side = (s, cheaper) => `<td class="num ${cheaper ? "down" : ""}"><b>${fmt(s.avg, 2)}</b><span class="s">${s.avg_cur != null && s.currency !== loc ? `${fmt(s.avg_cur, 2)} ${esc(s.currency)} · ` : ""}${fmt(s.qty, 1)} bought</span></td>
+    <td class="num">${s.last ? `${fmt(s.last.local, 2)}<span class="s nw">${esc(s.last.day)}</span>` : "–"}</td>
+    <td class="num">${s.contract.length ? s.contract.map(c => `${fmt(c.local, 2)}${c.min_qty ? `<span class="s">min ${fmt(c.min_qty)}</span>` : ""}`).join("<br>") : "–"}</td>`;
+  $("scBody").innerHTML = `<div class="kpis five" style="margin-top:4px">`
+    + tile("Items both supplied", fmt(K.items), `${fmt(K.only_a)} only from ${esc(na)}, ${fmt(K.only_b)} only from ${esc(nb)}`)
+    + tile(`Cheaper at ${na}`, fmt(K.a_cheaper), `of ${fmt(K.items)} items, on the average paid`, "")
+    + tile(`Cheaper at ${nb}`, fmt(K.b_cheaper), `of ${fmt(K.items)} items, on the average paid`, "")
+    + tile("Same basket", `${fmt(K.basket_a)} <small>vs</small> ${fmt(K.basket_b)}`, `${esc(loc)}: the quantity of both at ${esc(na)}'s, then at ${esc(nb)}'s averages`)
+    + tile("Saving at the cheaper", `${fmt(K.saving)} <small>${esc(loc)}</small>`, `${K.saving_pct == null ? "–" : fmt(K.saving_pct, 1) + "%"} of ${fmt(K.paid)} paid for these items`, K.saving > 0 ? "down" : "")
+    + `</div><div class="scroll"><table class="ip-t" id="scTable" data-nosort><tr><th rowspan="2">Item</th><th colspan="3" class="sc-a">A · ${esc(d.names[d.a])}</th><th colspan="3" class="sc-b">B · ${esc(d.names[d.b])}</th><th rowspan="2" class="num">B vs A</th><th rowspan="2">Cheaper</th><th rowspan="2" class="num">Saving at the cheaper (${esc(loc)})</th></tr>
+      <tr><th class="num">Average (${esc(loc)})</th><th class="num">Last</th><th class="num">Contract</th><th class="num">Average (${esc(loc)})</th><th class="num">Last</th><th class="num">Contract</th></tr>`
+    + (rows.map(x => `<tr data-pulse="supcmp|${esc(x.item)}|${esc(x.variant)}" tabindex="0"><td><b>${esc(x.item)}</b>${x.variant ? " · " + esc(x.variant) : ""}<span class="s">${esc(x.description)}${x.uom ? " · per " + esc(x.uom) : ""}</span></td>
+        ${side(x.a, x.cheaper === d.a)}${side(x.b, x.cheaper === d.b)}
+        <td class="num ${x.diff > 0 ? "up" : x.diff < 0 ? "down" : ""}">${x.diff > 0 ? "+" : ""}${fmt(x.diff, 1)}%</td>
+        <td>${x.cheaper ? ipPill(x.cheaper === d.a ? "A · " + na : "B · " + nb, "good") : "same"}</td><td class="num">${fmt(x.saving)}</td></tr>`).join("")
+      || `<tr><td colspan="10" class="meta">No item bought from both in this period${$("scQ").value ? " matching the search" : ""}.</td></tr>`) + `</table></div>
+    <p class="meta">Average = invoices minus credit memos, excluding VAT after discounts, per the item's base unit, in ${esc(loc)} at BC's rate. Last = the last invoice line of the period. Contract = price list lines valid today. Saving = what the quantity of both would have cost at the cheaper average, against what was paid. Freight, item charges and rebates are not in the prices. Click a line for its prices month by month.</p>`;
+}
+Pulse.on("supcmp", key => {
+  const [item, variant] = key.split("|");
+  const x = ((scData || {}).rows || []).find(r => r.item === item && r.variant === (variant || "")); if (!x) return;
+  const d = scData, loc = d.currency || CUR, short = n => String(n || "").split(" ").slice(0, 2).join(" "), na = short(d.names[d.a]), nb = short(d.names[d.b]), M = d.months;
+  const pts = M.map(m => [m, x.a.months[m], x.b.months[m]]);
+  const vals = pts.flatMap(p => [p[1], p[2]]).filter(v => v != null);
+  let chart = `<p class="meta">Not enough months to draw.</p>`;
+  if (vals.length) {
+    const lo = Math.min(...vals) * 0.97, hi = Math.max(...vals) * 1.03, W = 760, H = 220, l = 64, r = 14, t = 14, bt = 28;
+    const X = i => l + (W - l - r) * (M.length === 1 ? 0.5 : i / (M.length - 1)), Y = v => t + (H - t - bt) * (hi - v) / (hi - lo || 1);
+    const line = (k, col, dash) => { let p = "", open = false; pts.forEach((q, i) => { if (q[k] == null) { open = false; return; } p += `${open ? "L" : "M"}${X(i).toFixed(1)},${Y(q[k]).toFixed(1)}`; open = true; });
+      return `<path d="${p}" fill="none" stroke="${col}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>` + pts.map((q, i) => q[k] == null ? "" : `<circle cx="${X(i)}" cy="${Y(q[k])}" r="4.5" fill="${col}" stroke="var(--card)" stroke-width="2"><title>${esc(q[0])}: ${fmt(q[k], 2)} ${esc(loc)}</title></circle>`).join(""); };
+    chart = Pulse.legend([["var(--ink)", `A · ${na}`], ["var(--ip-cur)", `B · ${nb}`]]) + `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Price month by month">`
+      + [lo, (lo + hi) / 2, hi].map(v => `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--sub)">${fmt(v)}</text>`).join("")
+      + M.map((m, i) => `<text x="${X(i)}" y="${H - 8}" text-anchor="${M.length > 1 && i === M.length - 1 ? "end" : M.length > 1 && i === 0 ? "start" : "middle"}" font-size="11" fill="var(--sub)">${esc(m)}</text>`).join("")
+      + line(1, "var(--ink)") + line(2, "var(--ip-cur)", "6 4") + `</svg>`;
+  }
+  const con = s => s.contract.length ? s.contract.map(c => `${fmt(c.price, 2)} ${esc(c.currency)} = ${fmt(c.local, 2)} ${esc(loc)}${c.list ? " (" + esc(c.list) + ")" : ""}`).join("<br>") : "–";
+  Pulse.pop({title: esc(`${x.item} · ${x.description}`), label: x.description, sub: esc(`per ${x.uom || "base unit"} · ${d.period.from} → ${d.period.to}`), body:
+    Pulse.tiles([{l: `A · ${na}`, v: fmt(x.a.avg, 2), s: `${esc(loc)} average · ${fmt(x.a.qty, 1)} bought`}, {l: `B · ${nb}`, v: fmt(x.b.avg, 2), s: `${esc(loc)} average · ${fmt(x.b.qty, 1)} bought`},
+      {l: "B vs A", v: `${x.diff > 0 ? "+" : ""}${fmt(x.diff, 1)}%`, s: x.cheaper ? `cheaper: ${esc(d.names[x.cheaper])}` : "the same", cls: x.diff > 0 ? "up" : x.diff < 0 ? "down" : ""},
+      {l: "Saving at the cheaper", v: fmt(x.saving), s: `${esc(loc)} on ${fmt(x.paid)} paid`}])
+    + Pulse.panel(`Average paid month by month (${loc})`, chart)
+    + Pulse.panel("Month by month", Pulse.list([["Month"], [`A · ${na}`, 1], ["Qty A", 1], [`B · ${nb}`, 1], ["Qty B", 1]], M.map(m => ({cells: [esc(m), x.a.months[m] == null ? "–" : fmt(x.a.months[m], 2), x.a.month_qty[m] == null ? "–" : fmt(x.a.month_qty[m], 1), x.b.months[m] == null ? "–" : fmt(x.b.months[m], 2), x.b.month_qty[m] == null ? "–" : fmt(x.b.month_qty[m], 1)]}))))
+    + Pulse.panel("Last price and contract", Pulse.list([["Supplier"], ["Last invoice"], [`Last (${loc})`, 1], ["Contract valid today"]],
+      [[`A · ${na}`, x.a], [`B · ${nb}`, x.b]].map(([n, s]) => ({cells: [esc(n), s.last ? `${esc(s.last.day)} · ${esc(s.last.doc)} · ${fmt(s.last.price, 2)} ${esc(s.last.currency)}` : "–", s.last ? fmt(s.last.local, 2) : "–", con(s)]}))))});
+});
+$("scRead").onclick = () => scLoad(true);
+["scFrom", "scTo", "scA", "scB"].forEach(id => $(id).onchange = () => scLoad(false));
+$("scQ").onkeydown = e => { if (e.key === "Enter") scLoad(false); };
+$("scSort").onchange = () => { scSort = $("scSort").value; if (scData && scData.rows) scDraw(); };
+$("scXlsx").onclick = () => { if (!($("scA").value && $("scB").value)) { $("scMsg").textContent = "Choose two suppliers first."; return; } exportGo("/api/supcmp/xlsx?" + scParams()); };
+$("company").addEventListener("change", () => { scData = null; if ($("v-supcmp").classList.contains("on")) scLoad(false); });
 // ---------- Prices & contracts → Negotiations (negotiations.py) ----------
 let ngData = null, ngTimer = null, ngScen = 0, ngSort = "savings", ngSaveT = {};
 const ngOpen = new Set();

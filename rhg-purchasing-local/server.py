@@ -42,6 +42,8 @@ import negotiations
 import importpo
 import importpo_doc
 import planner
+import supcmp
+import fx
 import suppliers as supplier_view
 import itemhist
 import pricechg
@@ -1479,7 +1481,7 @@ WRITE_PERMISSIONS = {"/api/settings": "settings", "/api/actions": "actions", "/a
 # ---------------------------------------------------------------- access scope (access.py)
 # downloads: the export action of the role (Admin → Roles & permissions → Actions)
 EXPORT_PATHS = {"/api/savings/pdf", "/api/savings/xlsx", "/api/purchasers/xlsx", "/api/price-changes/xlsx",
-                "/api/negotiations/xlsx", "/api/importpo/xlsx"}
+                "/api/negotiations/xlsx", "/api/importpo/xlsx", "/api/supcmp/xlsx"}
 IMPORTPO_SCREEN = "purchasing.s.reqs.importpo"
 IMPORTPO_ACTIONS = {"prepare": "purchasing.importpo.prepare", "verify": "purchasing.importpo.verify",
                     "approve": "purchasing.importpo.approve", "cfo": "purchasing.importpo.cfo"}
@@ -1767,6 +1769,60 @@ class Handler(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(length).decode("utf-8"))
         except ValueError:
             return {}
+
+    # ---- Prices & contracts → Supplier comparison: two suppliers' prices for the same items (supcmp.py)
+    def _supcmp_get(self, url, q, user):
+        if not auth.can(user, "purchasing.s.compare.supcmp"):
+            self._send(403, {"error": "Your role does not hold Supplier comparison."})
+            return
+        company = q.get("company") or config.BC_COMPANY
+        try:
+            a, b = savings_report.parse_range(q.get("from"), q.get("to"))
+        except ValueError as exc:
+            self._send(400, {"error": str(exc)})
+            return
+        local = company_currency(company)
+        period = {"from": a.isoformat(), "to": b.isoformat()}
+        progress = negotiations.ensure(client, company, a, b, q.get("refresh") == "1" and url.path == "/api/supcmp")
+        if progress:
+            if url.path.endswith("/xlsx"):
+                self._send(409, {"error": "The months are still being read; try again in a moment."})
+            else:
+                self._send(200, {"pending": True, "progress": progress, "period": period})
+            return
+        va, vb = (q.get("a") or "").strip()[:30], (q.get("b") or "").strip()[:30]
+        out = {"period": period, "currency": local, "vendors": supcmp.vendor_list(company, a, b, local),
+               "errors": negotiations.last_errors(company)}
+        if not (va and vb and va != vb):
+            self._send(200, out)
+            return
+        try:
+            series, _sk, errs = fx.parse(client.exchange_rates(company))
+        except Exception as exc:                                       # noqa: BLE001
+            series, errs = {}, [f"Currency Exchange Rates could not be read: {str(exc)[:120]}"]
+        try:
+            contracts = supcmp.contracts_of(client, company, local)
+        except Exception as exc:                                       # noqa: BLE001
+            contracts = {}
+            errs = list(errs) + [f"Price lists could not be read: {str(exc)[:120]}"]
+        try:
+            catalog = client.item_catalog(company)
+        except Exception:                                              # noqa: BLE001
+            catalog = {}
+        r = supcmp.build(company, a, b, va, vb, local, series, contracts, catalog, q.get("q") or "")
+        if url.path.endswith("/xlsx"):
+            body = supcmp.render_xlsx(r, {"a": va, "b": vb, "local": local, "company": company, **period})
+            store.audit("export", "supplier comparison", user["username"], {}, {"company": company, "a": va, "b": vb}, "")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Disposition", f'attachment; filename="Supplier_comparison_{va}_{vb}_{a.isoformat()}_{b.isoformat()}.xlsx"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        out.update(r, a=va, b=vb, fx_errors=list(errs), read_at=time.strftime("%Y-%m-%d %H:%M"))
+        self._send(200, out)
 
     # ---- Buying → Import orders: the import purchase approval form (importpo.py)
     def _importpo_can(self, user):
@@ -2456,6 +2512,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(body)
             elif url.path.startswith("/api/negotiations"):
                 self._negotiations_get(url, q, user)
+            elif url.path in ("/api/supcmp", "/api/supcmp/xlsx"):
+                self._supcmp_get(url, q, user)
             elif url.path == "/api/importpo" or url.path.startswith("/api/importpo/"):
                 self._importpo_get(url, q, user)
             elif url.path in ("/api/price-changes", "/api/price-changes/xlsx"):

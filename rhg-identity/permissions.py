@@ -434,7 +434,9 @@ ADDED_SCREENS = {"platform.s.executive.audit": "platform.s.executive.budget",
                  "purchasing.importpo.prepare": "purchasing.actions.manage",
                  "purchasing.importpo.verify": "finance.s.inventory.recipes",
                  "purchasing.importpo.approve": "purchasing.settings.manage",
-                 "purchasing.importpo.cfo": "finance.settings.manage"}
+                 "purchasing.importpo.cfo": "finance.settings.manage",
+                 # Prices & contracts → Supplier comparison (10 Dec 2026): whoever reads Negotiations or Price savings
+                 "purchasing.s.compare.supcmp": ("purchasing.s.compare.negotiations", "purchasing.s.compare.savings")}
 # Screens taken out of the catalogue: removed from every role once ADDED_SCREENS has passed them on.
 REMOVED_SCREENS = ("purchasing.s.live", "finance.s.sales.today", "finance.s.cash.today", "finance.s.kartela.today", "finance.s.inventory.today",
                    "finance.s.budget.today", "finance.s.assets.today", "purchasing.s.exceptions.today",

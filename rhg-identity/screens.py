@@ -139,7 +139,9 @@ PURCHASING = [
         ("prices", "Price changes", "location", ["purchasing.prices.view"]),
         ("locations", "Location prices", "location", ["purchasing.prices.view"]),
         ("items", "Item history", "location", ["purchasing.prices.view"]),
-        ("negotiations", "Negotiations", "company", ["purchasing.prices.view"])]),
+        ("negotiations", "Negotiations", "company", ["purchasing.prices.view"]),
+        # two suppliers' prices for the same items (Geri, 10 Dec 2026; supcmp.py)
+        ("supcmp", "Supplier comparison", "company", ["purchasing.prices.view"])]),
     ("register", "Exceptions register", "Control", None, [], "location", []),
     # documents left half-way: invoices posted without a purchase order and transfers shipped and not received.
     # Moved here from Finance (Geri, 22 Nov 2026); Invoices without PO, a screen of its own before, is its first tab
