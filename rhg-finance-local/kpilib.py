@@ -213,7 +213,10 @@ RKS_MODEL = {
     "share_capital": "101*",
     "equity": "1*, 8*",
 }
-PROPOSALS = {"SALT": SALT_MODEL, "TBM": SALT_MODEL, "ZOI GREECE": SALT_MODEL, "RKS REVO HOSPITALITY GROUP": RKS_MODEL}
+# RHG (BCRHG, a server of its own, 10 Dec 2026): the Albanian chart as SALT, a starting proposal to review once its
+# G/L entries are read
+PROPOSALS = {"SALT": SALT_MODEL, "TBM": SALT_MODEL, "ZOI GREECE": SALT_MODEL, "RKS REVO HOSPITALITY GROUP": RKS_MODEL,
+             "RHG": SALT_MODEL}
 PROPOSAL_OF = {"RKS REVO HOSPITALITY GROUP": "its own chart (RKS)"}
 STATUSES = ("Proposed", "Reviewed", "Approved")
 

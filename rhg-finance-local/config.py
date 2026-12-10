@@ -32,6 +32,33 @@ BC_COMPANY = get("BC_COMPANY", "SALT")
 BC_TIMEOUT = int(get("BC_TIMEOUT", "180"))
 BC_VERIFY_SSL = get("BC_VERIFY_SSL", "true").lower() != "false"
 
+# Other Business Central servers (Geri, 10 Dec 2026: company RHG lives on BCRHG, a server of its own). BC_SERVERS
+# names them (e.g. "RHG"); each reads BC_<NAME>_URL (its OData V4 address), BC_<NAME>_USERNAME / _PASSWORD (a
+# read-only user with a web service access key), BC_<NAME>_AUTH_MODE (basic by default), BC_<NAME>_COMPANIES (the
+# companies taken from it, comma separated; empty = every company it lists) and BC_<NAME>_ENTITIES (its web
+# services published under another name: "pbfinance=powerbifinance"). A company listed by two servers is read from
+# the first (the main server above). Credentials only in .env.
+def _servers():
+    out = []
+    for name in [x.strip() for x in get("BC_SERVERS", "").split(",") if x.strip()]:
+        key = "BC_" + "".join(ch if ch.isalnum() else "_" for ch in name.upper())
+        url = get(key + "_URL", "").rstrip("/")
+        if not url:
+            continue
+        ent = {}
+        for part in get(key + "_ENTITIES", "").split(","):
+            a, _, b = part.partition("=")
+            if a.strip() and b.strip():
+                ent[a.strip()] = b.strip()
+        out.append({"name": name, "url": url, "username": get(key + "_USERNAME", ""), "password": get(key + "_PASSWORD", ""),
+                    "auth": get(key + "_AUTH_MODE", "basic").lower(), "entities": ent,
+                    "companies": [c.strip() for c in get(key + "_COMPANIES", "").split(",") if c.strip()],
+                    "verify": get(key + "_VERIFY_SSL", get("BC_VERIFY_SSL", "true")).lower() != "false"})
+    return out
+
+
+BC_SERVERS = _servers()
+
 # entity names as published in BC
 E_ACCOUNTS = get("E_ACCOUNTS", "Chart_of_Accounts")
 E_GL = get("E_GL", "G_LEntries")

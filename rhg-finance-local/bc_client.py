@@ -46,18 +46,22 @@ class BCError(Exception):
     pass
 
 
-def _session():
+def _session(username=None, password=None, auth=None, verify=None):
+    """A session for one Business Central server: the main one (config.BC_*) unless another's login is given."""
+    username = config.BC_USERNAME if username is None else username
+    password = config.BC_PASSWORD if password is None else password
+    auth = config.BC_AUTH_MODE if auth is None else auth
     s = requests.Session()
-    if config.BC_AUTH_MODE == "ntlm":
+    if auth == "ntlm":
         try:
             from requests_ntlm import HttpNtlmAuth
         except ImportError as exc:
             raise BCError("BC_AUTH_MODE=ntlm needs the requests_ntlm package.") from exc
-        s.auth = HttpNtlmAuth(config.BC_USERNAME, config.BC_PASSWORD)
-    elif config.BC_USERNAME:
-        s.auth = (config.BC_USERNAME, config.BC_PASSWORD)
+        s.auth = HttpNtlmAuth(username, password)
+    elif username:
+        s.auth = (username, password)
     s.headers["Accept"] = "application/json"
-    s.verify = config.BC_VERIFY_SSL
+    s.verify = config.BC_VERIFY_SSL if verify is None else verify
     return s
 
 
@@ -66,10 +70,40 @@ class BCClient:
         self.session = _session()
         self._cache = {}
         self._lock = threading.Lock()
+        # the other Business Central servers (config.BC_SERVERS): their session, companies and renamed services
+        self.servers = [dict(s, session=_session(s["username"], s["password"], s["auth"], s["verify"]))
+                        for s in getattr(config, "BC_SERVERS", [])]
+        self._where = {}                 # company -> server (None = the main one), learnt from companies()
+        self.server_errors = {}
 
     # ---- plumbing ----
+    def _server(self, company):
+        """The server a company is read from: None for the main one."""
+        if company in self._where:
+            return self._where[company]
+        if self.servers and not self._where:
+            try:
+                self.companies()                 # learns which server holds which company
+            except BCError:
+                pass
+            if company in self._where:
+                return self._where[company]
+        for s in self.servers:
+            if company in s["companies"]:
+                return s
+        return None
+
     def _url(self, company, entity):
-        return f"{config.BC_BASE_URL}/Company('{quote(company, safe='')}')/{entity}"
+        srv = self._server(company)
+        if srv is None:
+            return f"{config.BC_BASE_URL}/Company('{quote(company, safe='')}')/{entity}"
+        return f"{srv['url']}/Company('{quote(company, safe='')}')/{srv['entities'].get(entity, entity)}"
+
+    def _session_for(self, url):
+        for s in self.servers:
+            if str(url).startswith(s["url"] + "/"):
+                return s["session"], s["url"]
+        return self.session, config.BC_BASE_URL
 
     MISSING_FIELD = re.compile(r"Could not find a property named '([^']+)'")
 
@@ -84,21 +118,22 @@ class BCClient:
         again twice (a read changes nothing). progress(rows so far) is called after each page."""
         rows, next_url, next_params, got = [], url, params, 0
         headers = {"Prefer": f"odata.maxpagesize={int(page_size)}"} if page_size else None
+        session, base = self._session_for(url)
         while next_url:
             for attempt in range(3):
                 try:
-                    resp = self.session.get(next_url, params=next_params, timeout=config.BC_TIMEOUT, headers=headers)
+                    resp = session.get(next_url, params=next_params, timeout=config.BC_TIMEOUT, headers=headers)
                     break
                 except (requests.Timeout, requests.ConnectionError) as exc:
                     if attempt == 2:
-                        raise BCError(f"Could not reach Business Central at {config.BC_BASE_URL} (tried 3 times): "
+                        raise BCError(f"Could not reach Business Central at {base} (tried 3 times): "
                                       f"{exc}") from exc
                     print(f"Business Central did not answer ({str(exc)[:120]}); asking again.")
                     time.sleep(10 * (attempt + 1))
                 except requests.RequestException as exc:
-                    raise BCError(f"Could not reach Business Central at {config.BC_BASE_URL}: {exc}") from exc
+                    raise BCError(f"Could not reach Business Central at {base}: {exc}") from exc
             if resp.status_code == 401:
-                raise BCError("Business Central rejected the login (HTTP 401). Check the credentials in .env.")
+                raise BCError(f"Business Central rejected the login (HTTP 401) at {base}. Check the credentials in .env.")
             if resp.status_code == 400 and params and params.get("$select"):
                 missing = self.MISSING_FIELD.search(resp.text or "")
                 if missing:
@@ -173,8 +208,26 @@ class BCClient:
 
     # ---- master data ----
     def companies(self):
-        return self._cached(("companies",), 3600, lambda: [
-            r.get("Name") for r in self._get_all(f"{config.BC_BASE_URL}/Company")])
+        """The companies of the main server, then those of the other servers (config.BC_SERVERS). A server that
+        cannot be read leaves its companies out and says why (server_errors); the main one still raises."""
+        def go():
+            names = [r.get("Name") for r in self._get_all(f"{config.BC_BASE_URL}/Company")]
+            where = {n: None for n in names}
+            for s in self.servers:
+                try:
+                    theirs = [r.get("Name") for r in self._get_all(f"{s['url']}/Company")]
+                    self.server_errors.pop(s["name"], None)
+                except BCError as exc:
+                    theirs = []
+                    self.server_errors[s["name"]] = str(exc)[:300]
+                    print(f"Business Central server {s['name']}: {str(exc)[:200]}")
+                for n in theirs:
+                    if n and n not in where and (not s["companies"] or n in s["companies"]):
+                        where[n] = s
+                        names.append(n)
+            self._where.update(where)
+            return names
+        return self._cached(("companies",), 3600, go)
 
     def exchange_rates(self, company, max_age=3600):
         """Currency Exchange Rates of a company (page 483), every row as published; fx.py reads the columns."""
