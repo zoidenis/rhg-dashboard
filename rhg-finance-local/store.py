@@ -90,6 +90,7 @@ DEFAULT_SETTINGS = {
                   # "off", and the fewest days of use worth planning
                   "sku_window_days": "60", "sku_service_level": "95", "sku_lead_days": "2, MAGAZINE=45",
                   "sku_review_days": "3", "sku_fresh_max_days": "4", "sku_tolerance_pct": "50",
+                  "sku_local_lead_days": "1", "sku_local_cycle_days": "3",
                   "sku_min_use_days": "5",
                   # minimum stock by decision, LOCATION:ITEM=quantity (e.g. a trailer of imported fries at MAGAZINE)
                   "sku_min_qty": "",

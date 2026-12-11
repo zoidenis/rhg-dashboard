@@ -231,6 +231,7 @@ def purchase_orders(po_rows, settings, today=None):
             "no": r.get("No"), "supplier": r.get("Buy_from_Vendor_Name") or r.get("Buy_from_Vendor_No"),
             "vendor_no": r.get("Buy_from_Vendor_No"), "location": r.get("Location_Code") or "",
             "status": r.get("Status"), "document_date": r.get("Document_Date"),
+            "order_date": str(r.get("Order_Date") or r.get("Document_Date") or "")[:10],
             "posting_date": r.get("Posting_Date"), "amount": _f(r.get("Amount")),
             "received_not_invoiced": pending, "age_days": age,
             "currency": r.get("Currency_Code") or "ALL",

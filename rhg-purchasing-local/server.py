@@ -43,6 +43,7 @@ import importpo
 import importpo_doc
 import planner
 import supcmp
+import supplylead
 import fx
 import suppliers as supplier_view
 import itemhist
@@ -2282,6 +2283,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(403, {"error": "Forbidden."})
             else:
                 self._send(200, recipients.public())
+            return
+        if url.path == "/internal/supply":
+            # Finance's SKU planning: each item import or local, its main vendor, the import lead times (supplylead.py)
+            if not self._service_call():
+                self._send(403, {"error": "Forbidden."})
+                return
+            try:
+                self._send(200, supplylead.supply(client, q.get("company") or config.BC_COMPANY))
+            except Exception as exc:                                       # noqa: BLE001
+                traceback.print_exc()
+                self._send(200, {"error": str(exc)[:300]})
             return
         if url.path == "/internal/register":
             # the Executive Action Center (identity): this tower's exceptions register, active and recently closed

@@ -4675,6 +4675,8 @@ function renderSettings(){
     <label class="field">SKU planning: minimum stock by decision (LOCATION:ITEM=quantity, the reorder point never below it)<input id="inv-skminq" value="${esc((s.inventory||{}).sku_min_qty||"")}" placeholder="MAGAZINE:A6041=19760"></label>
     <label class="field">SKU planning: delivery cycle when none is seen (days)<input id="inv-skrv" value="${esc((s.inventory||{}).sku_review_days||"")}" placeholder="3"></label>
     <label class="field">SKU planning: most days of use for fresh families<input id="inv-skfr" value="${esc((s.inventory||{}).sku_fresh_max_days||"")}" placeholder="4"></label>
+    <label class="field">SKU planning: local vendors at the warehouse, lead time (days)<input id="inv-sklcl" value="${esc((s.inventory||{}).sku_local_lead_days||"")}" placeholder="1"></label>
+    <label class="field">SKU planning: local vendors at the warehouse, days between deliveries (2–3 a week)<input id="inv-sklcc" value="${esc((s.inventory||{}).sku_local_cycle_days||"")}" placeholder="3"></label>
     <label class="field">SKU planning: tolerance before a card is off (%)<input id="inv-sktol" value="${esc((s.inventory||{}).sku_tolerance_pct||"")}" placeholder="50"></label>
     <label class="field">SKU planning: fewest days of use worth planning<input id="inv-skmin" value="${esc((s.inventory||{}).sku_min_use_days||"")}" placeholder="5"></label>
     <label class="field">Received vs discharged: low ratio (discharged / in)<input id="inv-dclow" value="${esc((s.inventory||{}).discharge_low_ratio||"")}" placeholder="0.5"></label>
@@ -4714,7 +4716,8 @@ $("saveSettings").onclick = async ()=>{
                    turnover_safety_days:$("inv-tysafe").value, turnover_supplies_adjustments:$("inv-tyadj").value,
                    turnover_fresh_families:$("inv-tyfresh").value, turnover_fresh_check_days:$("inv-tyfd").value,
                    sku_window_days:$("inv-skw").value, sku_service_level:$("inv-sksl").value, sku_lead_days:$("inv-sklt").value,
-                   sku_review_days:$("inv-skrv").value, sku_fresh_max_days:$("inv-skfr").value, sku_min_qty:$("inv-skminq").value,
+                   sku_review_days:$("inv-skrv").value, sku_fresh_max_days:$("inv-skfr").value,
+                   sku_local_lead_days:$("inv-sklcl").value, sku_local_cycle_days:$("inv-sklcc").value, sku_min_qty:$("inv-skminq").value,
                    sku_tolerance_pct:$("inv-sktol").value, sku_min_use_days:$("inv-skmin").value,
                    discharge_low_ratio:$("inv-dclow").value, discharge_high_ratio:$("inv-dchigh").value,
                    discharge_cover_days:$("inv-dccov").value, discharge_min_value:$("inv-dcmin").value,
@@ -13607,7 +13610,7 @@ function skDraw(code){
           return `<tr><td><b>${esc(x[1] || x[0])}</b><div class="meta">${esc(x[0])} · ${esc(x[2] || "")} · ${esc(x[3])}${x[16] ? " · fresh" : ""}</div></td>
             <td class="num">${fmt(x[4], x[4] < 10 ? 2 : 0)}<div class="meta">${fmt(x[6])} days used · ${fmt(x[7])} deliveries</div></td>
             <td>${skCard(c, x[3])}</td>
-            <td>${x[12] === "low_use" ? `<span class="hint">too little use to plan</span>` : x[12] === "unused" ? `<span class="hint">no use in ${skData.window.days} days: review, clear the policy</span>` : `${esc(r.policy)}<div class="meta">${recQ} · SS ${skNum(r.ss)} · ${esc(r.repl)}${r.from ? " from " + esc(r.from) : ""} · ${esc(r.lead)}</div>`}</td>
+            <td>${x[12] === "low_use" ? `<span class="hint">too little use to plan</span>` : x[12] === "unused" ? `<span class="hint">no use in ${skData.window.days} days: review, clear the policy</span>` : `${esc(r.policy)}<div class="meta">${recQ} · SS ${skNum(r.ss)} · ${esc(r.repl)}${r.from ? " from " + esc(r.from) : ""} · ${esc(r.lead)}${r.kind ? `<br>${r.kind === "import" ? fcSp("import") : fcSp("local")}${r.vendor ? " · " + esc(r.vendor) : ""}${r.kind === "import" ? " · " + (r.lead_measured ? fcSp("lead time measured") : fcSp("lead time 45 d, not measured yet")) : ""}` : ""}</div>`}</td>
             <td class="num">${x[13] == null ? "–" : fmt(x[13], x[13] && Math.abs(x[13]) < 10 && x[13] % 1 ? 1 : 0)}<div class="meta">${x[14] == null ? "" : fmt(x[14], 0) + " days"}</div></td>
             <td><span class="sk-st ${x[12]}">${esc(st[x[12]])}</span></td></tr>`; }).join("")}
         </table></div>

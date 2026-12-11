@@ -15,7 +15,9 @@ and item, over the window (Settings, default 60 days, ending yesterday):
 Recommendation (statistical):
   * average daily demand d and its day-to-day spread s (zero days included);
   * lead time L in days (Settings: a default, and per location, e.g. MAGAZINE=45 for imports; fresh families
-    always take the default, being bought locally);
+    always take the default, being bought locally); at the distribution locations the vendor decides (Purchasing's
+    supplylead.py, Geri 11 Dec 2026): import items take their main import vendor's measured lead time (30–45 days),
+    local items the local lead time and delivery cycle of Settings;
   * delivery cycle R = the days between deliveries seen in the window (Settings default when none were seen);
   * safety stock = z × s × √L for the service level (Settings, default 95% → z 1.645);
   * reorder point = d × L + safety stock;
@@ -104,12 +106,42 @@ def params(settings=None):
     return {"window": int(num("sku_window_days", 60)), "service": service, "z": z, "lead_default": lead_default,
             "lead_by": lead_by, "mins": mins, "review_default": num("sku_review_days", 3), "fresh_max_days": num("sku_fresh_max_days", 4),
             "tolerance": num("sku_tolerance_pct", 50), "min_days": int(num("sku_min_use_days", 5)),
+            # at the distribution locations, items bought from local vendors: lead time and days between deliveries
+            # (2–3 deliveries a week); import items take the lead time measured in Purchasing (supplylead.py)
+            "local_lead": num("sku_local_lead_days", 1), "local_cycle": num("sku_local_cycle_days", 3),
             "lead_text": lead_text,
             "distribution": lst("distribution_locations", "MAGAZINE, CENTRAL"),
             "ex_locs": lst("movement_exclude_locations", "*_IM, *_IN, TRANSIT"),
             "ex_cats": lst("movement_exclude_categories", "INVENTAR I IMET"),
             "fresh": lst("turnover_fresh_families", "PERIME&FRUTE, MISH&SHPENDE, PESHK&PROD.DETI, BULMET&DJATHE, "
                                                      "PROD BUKE&FURRE")}
+
+
+# ---------------------------------------------------------------- import or local (Purchasing)
+_supply = {}
+
+
+def supply(company):
+    """{item: {kind import|local, vendor, lead, cycle, ...}} from Purchasing (supplylead.py), cached; ({}, note) when it
+    cannot say yet (the months of invoices being read) or cannot be reached."""
+    import requests
+    import auth
+    hit = _supply.get(company)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1], ""
+    try:
+        r = requests.get(f"{config.PURCHASING_URL}/internal/supply", params={"company": company}, timeout=60,
+                         headers={"X-Service-Token": auth.SERVICE_TOKEN})
+        j = r.json()
+    except Exception as exc:                                        # noqa: BLE001
+        return (hit[1] if hit else {}), f"Purchasing could not say which items are imported: {str(exc)[:120]}"
+    if j.get("pending"):
+        return (hit[1] if hit else {}), ("Purchasing is reading 6 months of purchase invoices to tell imported from local "
+                                         "items; the next read of this screen uses them.")
+    if j.get("error"):
+        return (hit[1] if hit else {}), f"Purchasing: {j['error'][:160]}"
+    _supply[company] = (time.time(), j)
+    return j, ""
 
 
 # ---------------------------------------------------------------- the SKU cards
@@ -199,6 +231,11 @@ def build(client, company, progress, force=False):
             movement.load_month(client, company, mo, force=force)
         except Exception as exc:                                    # noqa: BLE001
             errors.append(f"ledger {mo}: {str(exc)[:200]}")
+    progress("Purchasing: which items are imported and which local")
+    sup, note = supply(company)
+    sup_items = sup.get("items") or {}
+    if note:
+        errors.append(note)
     progress("Working out the recommendations")
     with movement._lock:
         rows = movement._db().execute(
@@ -307,6 +344,23 @@ def build(client, company, progress, force=False):
         lead = own if own is not None else P["lead_default"] if fresh else P["lead_by"].get(loc.upper(), P["lead_default"])
         cycle = round(W / deliveries, 1) if deliveries else P["review_default"]
         cycle = max(1.0, min(cycle, 30.0))
+        # at a distribution location the vendor decides (Geri, 11 Dec 2026): an item bought mostly from import vendors
+        # in 6 months takes its main vendor's measured lead time (30–45 days, PO to receipt) and its usual days between
+        # deliveries, and is not held to the fresh limit (KR4113E, family MISH&SHPENDE, imported: it was planned on 2
+        # days); one bought locally is delivered 2–3 times a week. Unless supplied by another distribution location.
+        sup_i = sup_items.get(it) if loc.upper() in dist and not (repl == "Transfer" and src.upper() in dist) and repl != "Assembly" else None
+        kind = (sup_i or {}).get("kind") or ""
+        if sup_i:
+            repl, src = "Purchase", ""
+            if kind == "import":
+                fresh = False
+                if own is None:
+                    lead = float(sup_i.get("lead") or sup.get("lead_max") or 45)
+                cycle = max(7.0, min(float(sup_i.get("cycle") or cycle), 60.0))
+            else:
+                if own is None:
+                    lead = P["local_lead"]
+                cycle = P["local_cycle"]
         ss = P["z"] * sd * math.sqrt(lead)
         rop = d * lead + ss
         # a minimum stock decided for the item (Settings): the reorder point never below it
@@ -323,7 +377,8 @@ def build(client, company, progress, force=False):
             mx = max(mx, rop + median(rec.values()))
         R = {"policy": policy, "rop": _round(rop, uom), "ss": _round(ss, uom), "max": _round(mx, uom),
              "rq": _round(rq, uom), "repl": repl, "from": src if repl == "Transfer" else "",
-             "lead": f"{int(lead) if lead == int(lead) else lead}D"}
+             "lead": f"{int(lead) if lead == int(lead) else lead}D", "kind": kind, "vendor": (sup_i or {}).get("vendor") or "",
+             "lead_measured": bool((sup_i or {}).get("lead_measured"))}
         if R["max"] and R["max"] <= R["rop"]:
             R["max"] = R["rop"] + (0.1 if uom in FRACTIONAL and R["rop"] < 100 else 1)   # a maximum above the point
         # status
@@ -464,7 +519,8 @@ def render_xlsx(r, code=None, statuses=None):
                   "Current policy", "Current reorder point", "Current reorder qty", "Current maximum",
                   "Current safety stock", "Current replenishment", "Current transfer-from", "Card last modified",
                   "Recommended policy", "Recommended reorder point", "Recommended reorder qty", "Recommended maximum",
-                  "Recommended safety stock", "Recommended replenishment", "Recommended transfer-from"])
+                  "Recommended safety stock", "Recommended replenishment", "Recommended transfer-from",
+                  "Bought from (import / local)", "Main vendor", "Import lead time measured"])
     bold = Font(bold=True)
     head_fill = PatternFill("solid", fgColor="EFEDE6")
     for sh in (ws, basis):
@@ -479,7 +535,9 @@ def render_xlsx(r, code=None, statuses=None):
             basis.append([loc, it, desc, fam, uom, STATUS_LABEL[status], d, sd, active, deliv, cycle, lead,
                           "yes" if fresh else "", inv, cover, val, cur.get("policy"), cur.get("rop"), cur.get("rq"),
                           cur.get("max"), cur.get("ss"), cur.get("repl"), cur.get("from"), cur.get("modified"),
-                          R["policy"], R["rop"], R["rq"], R["max"], R["ss"], R["repl"], R["from"]])
+                          R["policy"], R["rop"], R["rq"], R["max"], R["ss"], R["repl"], R["from"],
+                          R.get("kind") or "", R.get("vendor") or "",
+                          ("yes" if R.get("lead_measured") else "no, 45 days") if R.get("kind") == "import" else ""])
             if status not in want:
                 continue
             if status == "unused":
@@ -520,7 +578,12 @@ DEFINITIONS = {
               "safety stock = z × s × √(lead time) for the service level in Settings; reorder point = d × lead time + "
               "safety stock; maximum = reorder point + d × delivery cycle (the days between deliveries seen in the "
               "window); for fresh families the maximum holds at most the fresh limit in days of use above the reorder "
-              "point, and their lead time is the default (bought locally).",
+              "point, and their lead time is the default (bought locally). At the distribution locations the vendor "
+              "decides: an item bought mostly from import vendors in the last 6 months (Vendor Posting Group HUAJ) "
+              "takes its main vendor's lead time, measured from the purchase order's Order Date to its receipt and "
+              "kept between 30 and 45 days (45 until measured), its usual days between deliveries, and no fresh "
+              "limit; an item bought from local vendors takes their lead time and days between deliveries in "
+              "Settings (1 and 3: 2–3 deliveries a week).",
     "policy": "Policy: every location gets 'Maximum Qty.' (top up to the maximum when stock falls to the reorder point). "
               "Restaurants supplied by transfer take the location that shipped them as Transfer-from; distribution "
               "locations that buy get Replenishment 'Purchase', and their maximum leaves room for at least the usual "

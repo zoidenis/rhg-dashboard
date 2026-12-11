@@ -85,6 +85,10 @@ def track_orders(company, pos):
                 rec["released_at"] = rec.get("status_since")
             if p["received_not_invoiced"] > 0 and not rec.get("receipt_seen"):
                 rec["receipt_seen"] = _iso(now)
+            # for the lead time of a vendor (supplylead.py): who, ordered when, at which location
+            for k in ("vendor_no", "order_date", "location"):
+                if p.get(k) and not rec.get(k):
+                    rec[k] = p[k]
             rec["last_seen"] = _iso(now)
             out[p["no"]] = {
                 "first_seen": rec["first_seen"],
@@ -158,3 +162,18 @@ def stats():
         "avg_requisition_hours": round(sum(r["hours_open"] for r in closed) / len(closed), 1) if closed else None,
         "since": min((r.get("first_seen") for r in data["orders"].values()), default=None),
     }
+
+
+def receipts(company):
+    """The purchase orders seen received: [{no, vendor_no, order_date, received, location}] (receipt_seen: the first
+    refresh that saw a value received but not invoiced, within minutes of the receipt being posted)."""
+    with _lock:
+        data = _load()
+    out = []
+    for key, rec in data["orders"].items():
+        c, _, no = key.partition("|")
+        if c != company or not rec.get("receipt_seen") or not rec.get("order_date") or not rec.get("vendor_no"):
+            continue
+        out.append({"no": no, "vendor_no": rec["vendor_no"], "order_date": rec["order_date"][:10],
+                    "received": rec["receipt_seen"][:10], "location": rec.get("location") or ""})
+    return out
