@@ -28,19 +28,22 @@ header{display:flex;justify-content:space-between}
 .cf select,.cf input{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:7px 9px;font-size:13px;color:var(--ink);min-width:0}
 .cf .clr{all:unset;cursor:pointer;font-size:12.5px;color:var(--rhg-primary);font-weight:600;padding:8px 4px}
 .cf .msg{margin-left:auto;align-self:center}
-/* the tabs, by group */
-.ct{position:relative;display:flex;gap:4px 14px;flex-wrap:wrap;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:0 0 14px}
-.cg{display:flex;flex-direction:column;gap:3px;min-width:0}
-.cg-l{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--sub);padding:0 4px}
-.cg-t{display:flex;gap:3px;flex-wrap:wrap}
-.ct button{all:unset;cursor:pointer;padding:7px 11px;border-radius:9px;font-size:13px;color:var(--ink);display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
-.ct button:hover,.ct button:focus-visible{background:var(--bg)}
+/* the tabs in two rows: the groups (Overview first), then the controls of the group open */
+.ct{margin:0 0 14px}
+.ctg{position:relative;display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;width:max-content;max-width:100%;overflow-x:auto;scrollbar-width:thin}
+.ctg button{all:unset;cursor:pointer;padding:8px 14px;border-radius:9px;font-size:13.5px;color:var(--ink);display:inline-flex;gap:7px;align-items:center;white-space:nowrap;flex-shrink:0}
+.ctg button:hover{background:var(--bg)}
+.ctg button.on{background:var(--rhg-primary);color:#fff;font-weight:600}
+.ctg .d{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.ctg .d.problem{background:var(--rhg-red)}.ctg .d.watch{background:var(--rhg-amber)}.ctg .d.ok{background:var(--rhg-green)}
+.ctg button.on .d{box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+.ctc{position:relative;display:flex;gap:2px;border-bottom:1px solid var(--line);margin:10px 0 0;overflow-x:auto;scrollbar-width:thin}
+.ctc button{all:unset;cursor:pointer;padding:9px 12px 8px;font-size:13px;color:var(--sub);display:inline-flex;gap:6px;align-items:baseline;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px;flex-shrink:0}
+.ctc button:hover{color:var(--ink)}
+.ctc button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--rhg-primary)}
+.ctc .c{font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--sub);font-weight:600}
+.ctc .c.problem{color:var(--rhg-red)}.ctc .c.watch{color:var(--rhg-amber)}
 .ct button:focus-visible{outline:2px solid var(--rhg-primary);outline-offset:1px}
-.ct button.on{background:var(--rhg-primary);color:#fff;font-weight:600}
-.ct .n{font-size:10.5px;font-weight:700;border-radius:999px;padding:1px 7px;background:var(--rhg-bg);color:var(--sub)}
-.ct .n.problem{background:var(--rhg-redbg);color:var(--rhg-red)}.ct .n.watch{background:var(--rhg-amberbg);color:var(--rhg-amber)}
-.ct .n.ok{background:var(--rhg-greenbg);color:var(--rhg-green)}
-.ct button.on .n{background:rgba(255,255,255,.22);color:#fff}
 /* a state: ok, watch, problem */
 .sc{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;border-radius:6px;padding:2px 8px;background:var(--rhg-bg);color:var(--sub);white-space:nowrap}
 .sc::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
@@ -72,7 +75,6 @@ tr.go{cursor:pointer}tr.go:hover td,tr.go:focus-visible td{background:var(--bg)}
   .mnav-btn svg{width:18px;height:18px}
   main{padding:16px}
   .cf label{flex:1 1 140px}.cf .msg{margin-left:0;flex-basis:100%}
-  .ct{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}.cg{flex:0 0 auto}.cg-t{flex-wrap:nowrap}
   .cs .go{margin-left:0}
 }
 @media (prefers-reduced-motion: reduce){aside{transition:none}}
@@ -179,19 +181,27 @@ $("fLoc").onchange = filtersChanged;
 $("fFrom").onchange = $("fTo").onchange = filtersChanged;
 $("fClr").onclick = () => { $("fFrom").value = $("fTo").value = ""; filtersChanged(); };
 
-// ---- the tabs
+// ---- the tabs: the groups, then the controls of the group open (the worst state of a group as its dot)
+const RANK = {problem: 3, watch: 2, ok: 1, none: 0};
 function paintTabs(){
   const by = {}; (OV.overview || []).forEach(o => by[o.key] = o);
-  const btn = (k, label) => { const o = by[k];
-    const n = o && o.state !== "none" ? `<span class="n ${esc(o.state)}">${fmtN(o.lines)}</span>` : "";
-    return `<button type="button" role="tab" data-k="${esc(k)}" aria-selected="${tab === k}" class="${tab === k ? "on" : ""}">${esc(label)}${n}</button>`; };
-  const pr = (OV.overview || []).filter(o => o.state === "problem").length;
-  $("ctTabs").innerHTML = `<div class="cg"><span class="cg-l">All</span><div class="cg-t" role="tablist">${btn("", "Overview").replace("</button>", pr ? `<span class="n problem">${pr}</span></button>` : "</button>")}</div></div>`
-    + T.groups.filter(g => T.tabs.some(t => t.group === g)).map(g => `<div class="cg"><span class="cg-l">${esc(g)}</span><div class="cg-t" role="tablist">${T.tabs.filter(t => t.group === g).map(t => btn(t.key, t.label)).join("")}</div></div>`).join("");
+  const cur = T.tabs.find(t => t.key === tab), grp = cur ? cur.group : "";
+  const groups = T.groups.filter(g => T.tabs.some(t => t.group === g));
+  const worst = g => T.tabs.filter(t => t.group === g).map(t => (by[t.key] || {}).state || "none").sort((a, b) => RANK[b] - RANK[a])[0] || "none";
+  const label = {problem: "a problem", watch: "open items", ok: "nothing open", none: ""};
+  $("ctTabs").innerHTML = `<div class="ctg" role="tablist" aria-label="Groups of controls">
+      <button type="button" role="tab" data-k="" aria-selected="${!tab}" class="${tab ? "" : "on"}">Overview</button>
+      ${groups.map(g => { const w = worst(g), first = T.tabs.find(t => t.group === g);
+        return `<button type="button" role="tab" data-k="${esc(first.key)}" data-g="${esc(g)}" aria-selected="${grp === g}" class="${grp === g ? "on" : ""}"${label[w] ? ` title="${esc(label[w])}"` : ""}>${w !== "none" ? `<span class="d ${esc(w)}" aria-hidden="true"></span>` : ""}${esc(g)}</button>`; }).join("")}</div>`
+    + (grp ? `<div class="ctc" role="tablist" aria-label="${esc(grp)}">${T.tabs.filter(t => t.group === grp).map(t => { const o = by[t.key];
+        return `<button type="button" role="tab" data-k="${esc(t.key)}" aria-selected="${tab === t.key}" class="${tab === t.key ? "on" : ""}">${esc(t.label)}${o && o.state !== "none" ? `<span class="c ${esc(o.state)}">${fmtN(o.lines)}</span>` : ""}</button>`; }).join("")}</div>` : "");
 }
-function tabIntoView(){ const bar = $("ctTabs"), on = bar.querySelector("button.on");
-  if (on && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - 24; }
-$("ctTabs").addEventListener("click", e => { const b = e.target.closest("button[data-k]"); if (b) show(b.dataset.k); });
+function tabIntoView(){ ["ctg", "ctc"].forEach(c => { const bar = $("ctTabs").querySelector("." + c), on = bar && bar.querySelector("button.on");
+  if (on && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - 24; }); }
+$("ctTabs").addEventListener("click", e => { const b = e.target.closest("button[data-k]"); if (!b) return;
+  const cur = T.tabs.find(t => t.key === tab);
+  if (b.dataset.g && cur && cur.group === b.dataset.g) return;          // the group open: its control stays
+  show(b.dataset.k); });
 function show(k){
   if (k && !T.tabs.some(t => t.key === k)) k = "";
   tab = k;
@@ -214,7 +224,7 @@ async function loadOverview(){
   $("pill").className = (OV.errors || []).length ? "pill err" : "pill";
   $("pillText").textContent = (OV.errors || []).length ? "Not read: " + OV.errors.join("; ").slice(0, 140) : `${T.tabs.length} controls · read ${new Date().toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})}`;
   const keep = $("fLoc").value; placesSync(); if (keep) $("fLoc").value = keep;
-  paintTabs();
+  paintTabs(); tabIntoView();
   if (tab) paintStrip(); else paintOverview();
 }
 function kpi(l, v, s, cls){ return `<div class="card kpi"><div class="l">${esc(l)}</div><div class="v ${cls || ""}">${v}</div><div class="s">${s || ""}</div></div>`; }
