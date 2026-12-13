@@ -190,7 +190,9 @@ def policy():
     A = admin_roles()
     return {"sla": s["sla"], "combined_digest": s["digest"]["enabled"], "owner_rules": s["owner_rules"],
             "admin_people": {r["name"]: [{"email": p["email"], "scope": p["scope"]} for p in r["people"]] for r in A},
-            "admin_departments": {r["name"]: r["ac_department"] for r in A}}
+            "admin_departments": {r["name"]: r["ac_department"] for r in A},
+            # the name of every pulse account with an email (the email lists of the towers show names)
+            "account_names": {e: u["name"] for e, u in users().items()}}
 
 
 def save_owner_rule(tower, source, kind, target, actor):

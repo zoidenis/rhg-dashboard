@@ -105,6 +105,12 @@ def admin_locations(d, report, company):
     return out
 
 
+def _by(route, company, location=""):
+    """The people set on a report for one company (or one location of it): {to, cc, exclude}."""
+    key = str(company or "").strip().upper() + ("|" + str(location).strip().upper() if location else "")
+    return next((v for k, v in (route.get("by") or {}).items() if str(k).strip().upper() == key and isinstance(v, dict)), {})
+
+
 def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=True):
     """{"to", "cc", "source"} of one report for the companies it covers (one, or the companies of a brand).
     The same function sits in both towers' recipients.py; keep the two alike."""
@@ -122,8 +128,18 @@ def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=Tr
     to = emails(route.get("to") or []) + [e for c in companies for e in _admin(d, adm.get("to") or [], c)]
     cc = emails(route.get("cc") or []) + [e for c in companies for e in _admin(d, adm.get("cc") or [], c)]
     ex = route.get("extra") or {}                       # the people set by name on the report, every company email
+    xcc = {e.lower() for e in ex.get("cc") or [] if isinstance(e, str)}
     to = list(dict.fromkeys(to + [e for e in ex.get("to") or [] if isinstance(e, str)]))
+    to = [e for e in to if e.lower() not in xcc]          # set in Cc by name: Cc, even when a role puts them in To
     cc = list(dict.fromkeys(cc + [e for e in ex.get("cc") or [] if isinstance(e, str)]))
+    drop = {e.lower() for e in route.get("exclude") or [] if isinstance(e, str)}   # taken off this report
+    for c in companies:                                 # set for that company: added, or taken off its email only
+        b = _by(route, c)
+        bcc = {e.lower() for e in b.get("cc") or []}
+        to = [e for e in list(dict.fromkeys(to + list(b.get("to") or []))) if e.lower() not in bcc]
+        cc = list(dict.fromkeys(cc + list(b.get("cc") or [])))
+        drop |= {e.lower() for e in b.get("exclude") or []}
+    to, cc = [e for e in to if e.lower() not in drop], [e for e in cc if e.lower() not in drop]
     general_to, general_cc = list(general_to or []), list(general_cc or [])
     if not to and not cc:
         return {"to": general_to, "cc": [x for x in general_cc if x not in general_to], "source": "general"}
@@ -151,11 +167,21 @@ def location_targets_in(d, report, company):
     names = {str(l).strip().upper(): l for l in locs}
     for l in admin_locations(d, report, company):
         names.setdefault(str(l).strip().upper(), l)
+    pre = str(company or "").strip().upper() + "|"           # the locations with people set for them by name
+    for k in (route.get("by") or {}):
+        if str(k).strip().upper().startswith(pre):
+            names.setdefault(str(k).strip().upper()[len(pre):], str(k).split("|", 1)[1])
     out = []
     for key, loc in sorted(names.items()):
         row = next((v for k, v in locs.items() if str(k).strip().upper() == key), {})
         to = list(dict.fromkeys([e for r in route.get("to") or [] for e in parse(row.get(r, ""))[0]] + _admin(d, adm.get("to") or [], company, loc)))
         cc = list(dict.fromkeys([e for r in route.get("cc") or [] for e in parse(row.get(r, ""))[0]] + _admin(d, adm.get("cc") or [], company, loc)))
+        b = _by(route, company, loc)                     # set for that location: added, or taken off its email
+        bcc = {e.lower() for e in b.get("cc") or []}
+        to = [e for e in list(dict.fromkeys(to + list(b.get("to") or []))) if e.lower() not in bcc]
+        cc = list(dict.fromkeys(cc + list(b.get("cc") or [])))
+        drop = {e.lower() for e in (route.get("exclude") or []) + (b.get("exclude") or []) if isinstance(e, str)}
+        to, cc = [e for e in to if e.lower() not in drop], [e for e in cc if e.lower() not in drop]
         if not to:
             to, cc = cc[:1], cc[1:]
         if to:

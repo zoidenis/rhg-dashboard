@@ -56,3 +56,20 @@ def test_roles_of_administration_go_to_their_accounts_by_access(monkeypatch):
     assert tbm["to"] == ["lplaku@rhg.al"] and tbm["cc"] == ["tbm@rhg.al"]
     assert recipients.location_targets("billy_daily", "SALT") == [("OPA1", ["opa@rhg.al"], []), ("OPA3", ["opa@rhg.al"], [])]
     assert {r["name"] for r in recipients.public()["admin_roles"]} == set(ADMIN)
+
+
+def test_people_set_for_one_company_or_one_restaurant(monkeypatch):
+    monkeypatch.setattr(recipients, "administration", lambda: {"roles": [], "people": {}, "names": {}})
+    recipients.save({"people": {"SALT": {"purchasing_coordinator": "pc@rhg.al"}, "TBM": {"purchasing_coordinator": "tc@rhg.al"}},
+                     "routing": {"purchasing_daily": {"to": ["purchasing_coordinator"], "cc": [], "exclude": ["X@rhg.al"],
+                                                      "by": {"SALT|LIFT": {"to": ["lift@rhg.al"], "cc": ["boss@rhg.al"]},
+                                                             "SALT|OPA BLLOK": {"to": ["opa@rhg.al"]},
+                                                             "TBM": {"cc": ["t2@rhg.al"], "exclude": ["tc@rhg.al"]}}}}}, "geri")
+    r = recipients.load()["routing"]["purchasing_daily"]
+    assert r["exclude"] == ["x@rhg.al"] and r["by"]["TBM"] == {"to": [], "cc": ["t2@rhg.al"], "exclude": ["tc@rhg.al"]}
+    assert recipients.resolve("purchasing_daily", ["SALT"])["to"] == ["pc@rhg.al"]       # the restaurants' people stay theirs
+    tbm = recipients.resolve("purchasing_daily", ["TBM"], ["card@rhg.al"])
+    assert tbm["to"] == ["card@rhg.al"] and tbm["cc"] == ["t2@rhg.al"]                    # tc@ taken off TBM's email only
+    assert recipients.location_targets("purchasing_daily", "SALT") == [("LIFT", ["lift@rhg.al"], ["boss@rhg.al"]),
+                                                                      ("OPA BLLOK", ["opa@rhg.al"], [])]
+    assert recipients.location_targets("purchasing_daily", "TBM") == []
