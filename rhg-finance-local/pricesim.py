@@ -43,6 +43,7 @@ import chanprof
 import elastic
 import locintel
 import menueng
+import pricing_decisions
 import simphony
 import store
 
@@ -57,7 +58,11 @@ DEFAULTS = {"el_star": -0.6, "el_plowhorse": -0.8, "el_puzzle": -1.2, "el_dog": 
             "el_delivery": 1.2,                      # delivery customers compare more: the elasticity × this
             "star_step_pct": 4.0, "max_step_pct": 8.0, "comp_band_pct": 5.0, "comp_low_pct": 10.0,
             "round_all": 10.0, "round_eur": 0.1, "parity": True, "el_measured": True,
-            "lost_checks_pct": 50.0}                 # of the items no longer sold after a rise, the share that are lost checks
+            "lost_checks_pct": 50.0,                 # of the items no longer sold after a rise, the share that are lost checks
+            # v2.1 (Geri, 13 Dec 2026): VAT 20% → 21% from 1 Jan 2027 (the Fiscal Package 2027, approved by the Assembly in
+            # Nov 2026) for the items at 20%, not in the companies outside Albania; the volume scenarios
+            "vat_on": True, "vat_from": 20.0, "vat_to": 21.0, "vat_off_companies": "RKS, KOSOV, ZOI, GREECE",
+            "el_base_eat": -0.8, "el_base_del": -1.2, "el_stress": -2.0}
 CLASSES = ("star", "plowhorse", "puzzle", "dog", "nocost")
 DELIVERY_HINT = re.compile(r"WOLT|GLOVO|BOLT|DELIVER|DORËZIM|DOREZIM|\bDE\b|DE-|UBER|FOODPANDA|BAJA|TAKEAWAY ONLINE", re.I)
 EAT_IN_HINT = re.compile(r"EAT|DINE|SALL|IN ?HOUSE|LOKAL|TABLE|TAVOL", re.I)
@@ -77,7 +82,8 @@ def load_params():
         raw = json.loads(PARAMS_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raw = {}
-    return {k: (bool(raw[k]) if isinstance(v, bool) else _num(raw[k], v)) if k in raw else v for k, v in DEFAULTS.items()}
+    return {k: (bool(raw[k]) if isinstance(v, bool) else str(raw[k])[:200] if isinstance(v, str) else _num(raw[k], v)) if k in raw else v
+            for k, v in DEFAULTS.items()}
 
 
 def save_params(patch, actor):
@@ -87,6 +93,10 @@ def save_params(patch, actor):
             continue
         if isinstance(v, bool):
             p[k] = bool(patch[k])
+        elif isinstance(v, str):
+            p[k] = str(patch[k])[:200]
+        elif k.startswith("vat_"):
+            p[k] = _num(patch[k], v, 0.0, 50.0)
         elif k.startswith("el_delivery"):
             p[k] = _num(patch[k], v, 1.0, 3.0)
         elif k.startswith("el_"):
@@ -350,7 +360,7 @@ def channel_words(ch):
     return {w for w in re.split(r"[^A-Z0-9]+", str(ch).upper()) if len(w) >= 3 and w not in GENERIC}
 
 
-def loc_channel_prices(locs, channels, items, rates=None, errors=None):
+def loc_channel_prices(locs, channels, items, rates=None, errors=None, mixed=None):
     """{(location, menu item, channel): (price with VAT, "EMC level <name>")}: the price of the EMC price levels or
     revenue centres of each location whose name carries a word of the channel's (WOLT of DE - WOLT), the most common."""
     want = {ch: channel_words(ch) for ch in channels}
@@ -382,6 +392,8 @@ def loc_channel_prices(locs, channels, items, rates=None, errors=None):
     for k, lst in found.items():
         price = statistics.mode([p for p, _n in lst])
         out[k] = (price, f"EMC level {next(n for p, n in lst if p == price)}")
+        if mixed is not None:
+            mixed[k] = sorted({p for p, _n in lst})
     return out
 
 
@@ -431,6 +443,11 @@ def build(ds, level="all", key="", section="family", settings=None, infl=None):
     if fr:
         frefs = {L["ref"] for L in fr}
         ds = dict(ds, locations=[L for L in ds["locations"] if L["ref"] not in frefs])
+    if level == "list":                                              # v2.1: the locations to choose one from
+        return {"list": True, "period": ds.get("period"), "errors": list(ds.get("errors") or [])[:12],
+                "locations": sorted(({"ref": L["ref"], "name": L.get("name") or L["ref"], "brand": L.get("brand") or "",
+                                      "company": L.get("company") or "", "currency": L.get("currency") or ""}
+                                     for L in ds["locations"]), key=lambda x: x["name"])}
     group = {L["ref"]: (reg.get(L["ref"]) or {}).get("price_group") or locintel.price_group(dict(L, **(reg.get(L["ref"]) or {})))
              for L in ds["locations"]}
     groups = sorted({g for g in group.values() if g})
@@ -451,11 +468,13 @@ def build(ds, level="all", key="", section="family", settings=None, infl=None):
     step = P["round_eur"] if cur == "EUR" else P["round_all"]
     items = {it["mi"]: it for it in an["items"] if it["cls"] != "noprice"}
     # the VAT % of each item (its BC item), from the rows of the read
-    vat = {}
+    vat, vat_seen = {}, {}
     for L in locs:
         for r in ds["rows"].get(L["ref"], []):
             if r.get("vat") is not None and r["mi"] not in vat:
                 vat[r["mi"]] = r["vat"]
+            if r.get("vat") is not None:
+                vat_seen.setdefault(r["mi"], set()).add(round(float(r["vat"]), 2))
     share = {mi: it["qty"] / (it["qty"] + it["combo_qty"]) if it["qty"] + it["combo_qty"] > 0 else 1.0
              for mi, it in items.items()}
     per, errors = {}, list(ds.get("errors") or [])
@@ -491,7 +510,8 @@ def build(ds, level="all", key="", section="family", settings=None, infl=None):
     # and Arena; Wolt sold it at 590 and showed 541, the price of the six together): the units at a price are counted
     # location by location, at the location's EMC price for the channel, and the channel's price is what they sold at
     ch_names = {ch for (_mi, ch, _r) in per}
-    lchref = loc_channel_prices(locs, ch_names, set(items), rates if convert else None, errors)
+    lmixed = {}
+    lchref = loc_channel_prices(locs, ch_names, set(items), rates if convert else None, errors, lmixed)
     lemc, lname = {}, {L["ref"]: L.get("name") or L["ref"] for L in locs}
     for L in locs:
         f = rates.get(L["currency"]) if convert else 1.0
@@ -516,7 +536,7 @@ def build(ds, level="all", key="", section="family", settings=None, infl=None):
     for (mi, ch, ref), (q, n) in per.items():
         qp = priced(mi, ch, q, n, ref)
         rp, src = ref_price(mi, ch, ref)
-        per_loc.setdefault((mi, ch), []).append({"ref": ref, "name": lname.get(ref, ref), "qty": round(qp, 2), "rung": round(q, 2),
+        per_loc.setdefault((mi, ch), []).append({"ref": ref, "name": lname.get(ref, ref), "qty": round(qp, 2), "rung": round(q, 2), "net": round(n, 2),
                                                  "price": round(n * (1 + vat_of(mi) / 100) / qp, 2) if qp > 0 else None,
                                                  "menu_price": round(rp, 2) if rp else None, "menu_source": src})
         x = agg.setdefault((mi, ch), [0.0, 0.0, 0.0, 0.0, set()])
@@ -607,7 +627,15 @@ def build(ds, level="all", key="", section="family", settings=None, infl=None):
                     "competitors": [{k: r.get(k) for k in ("competitor", "item", "price", "channel", "date", "source", "matched")}
                                     for r in comps][:30]})
     out.sort(key=lambda x: -x["net"])
-    return {"title": an["title"], "level": an["level"], "key": an["key"], "currency": cur, "converted": convert,
+    # v2.1: the decisions, for one location only (an item's price is set location by location in EMC)
+    if len(locs) == 1:
+        try:
+            dec = decisions(locs[0], out, chans, eat, cmap, vat_seen, lmixed, lchref, step, cur, S.get("target"))
+        except Exception as exc:                                     # noqa: BLE001
+            dec = {"error": f"The decisions could not be worked out: {str(exc)[:200]}"}
+    else:
+        dec = {"need_location": True}
+    return {"decisions": dec, "title": an["title"], "level": an["level"], "key": an["key"], "currency": cur, "converted": convert,
             "period": an["period"], "read_at": an["read_at"], "errors": errors[:12], "settings": S, "params": P,
             "round_step": step, "eat_in": eat["channel"] if eat else None,
             "channels": sorted(chans.values(), key=lambda c: -c["net"]), "items": out,
@@ -618,6 +646,88 @@ def build(ds, level="all", key="", section="family", settings=None, infl=None):
                                         for s in load_competitors()["sources"]],
                             "matched": sum(len(v) for v in cmap.values()), "unmatched": unmatched[:200],
                             "unmatched_n": len(unmatched)}}
+
+
+# ---------------------------------------------------------------- v2.1: the decisions of one location
+def vat_params(company):
+    """The VAT scenario's parameters for a company: off for the companies outside Albania (Parameters)."""
+    P = load_params()
+    off = [w.strip().upper() for w in str(P.get("vat_off_companies") or "").split(",") if w.strip()]
+    on = bool(P.get("vat_on")) and not any(w in str(company or "").upper() for w in off)
+    return {"vat_on": on, "vat_from": P["vat_from"], "vat_to": P["vat_to"], "vat_date": P.get("vat_date") or "2027-01-01",
+            "el_base_eat": P["el_base_eat"], "el_base_del": P["el_base_del"], "el_stress": P["el_stress"],
+            "max_step_pct": P["max_step_pct"], "comp_band_pct": P["comp_band_pct"]}
+
+
+def decisions(L, items, chans, eat, cmap, vat_seen, lmixed, lchref, step, cur, target=None):
+    """{"location", "lines": [the inputs of every item × channel sold at the location], "decisions", "totals", "params"}."""
+    ref = L["ref"]
+    # the EMC price of the item when no level is named like the channel: the lowest price level, and every price of
+    # that level across the revenue centres (more than one: mixed)
+    lowest = {}
+    try:
+        for r in simphony.menu_item_prices(ref):
+            p = r.get("price")
+            if p is not None and float(p) > 1:
+                lowest.setdefault(r["num"], []).append((r.get("level"), round(float(p), 2)))
+    except Exception:                                                # noqa: BLE001 - no prices: blocked line by line
+        pass
+    emc_set = {}
+    for num, rs in lowest.items():
+        lv = min((lvl for lvl, _p in rs if lvl is not None), default=None)
+        emc_set[num] = sorted({p for lvl, p in rs if lvl == lv} or {p for _l, p in rs})
+    company = L.get("company") or ""
+    P = dict(vat_params(company))
+    if target:
+        P["target_pct"] = target
+    lines = []
+    for it in items:
+        by_ch = it["channels"]
+        for ch, x in by_ch.items():
+            row = next((y for y in x.get("locs") or [] if y["ref"] == ref), None)
+            if not row or row["qty"] <= 0.5:
+                continue
+            c = chans.get(ch) or {}
+            k = (ref, it["mi"], ch)
+            prices = lmixed.get(k) if k in lchref else emc_set.get(it["mi"])
+            seen = vat_seen.get(it["mi"]) or set()
+            comps = [r for r in cmap.get(it["mi"], []) if not r.get("channel") or r["channel"] == ch]
+            em = (it.get("el_m") or {}) if (it.get("el_m") or {}).get("source") == "item" else None
+            twin = it.get("twin") if it.get("delivery") else None
+            lines.append({"key": f"{it['mi']}|{ch}", "mi": it["mi"], "name": it["name"], "bc_item": it.get("bc_item") or "",
+                          "section": it["section"], "family": it["family"], "cls": it["cls"], "channel": ch,
+                          "delivery": bool(c.get("delivery")), "units": row["qty"], "rung": row["rung"], "net": row.get("net"),
+                          "vat": (list(seen)[0] if len(seen) == 1 else None) if seen else None, "vat_mixed": len(seen) > 1,
+                          "emc": row.get("menu_price"), "emc_source": row.get("menu_source"), "emc_prices": prices or [],
+                          "cost": it["cost"], "commission_pct": c.get("commission_pct") or None,
+                          "commission_base": c.get("commission_base") or "vat", "extra_cost": 0.0,
+                          "comps_verified": [], "comps_unverified": len(comps), "el_measured": em, "eat_mi": twin})
+    lines.sort(key=lambda x: -(x["net"] or 0))
+    dec = pricing_decisions.decide_all(lines, P, step, eat["channel"] if eat else None)
+    return {"location": {"ref": ref, "name": L.get("name") or ref, "currency": cur}, "company": company, "lines": lines,
+            "decisions": dec, "totals": pricing_decisions.totals(dec), "params": P, "step": step,
+            "eat_in": eat["channel"] if eat else None}
+
+
+def preview(lines, overrides, P, step, eat_channel):
+    """The decisions again with the prices, commissions and VAT typed on the page (one set of formulas, here)."""
+    ov = overrides if isinstance(overrides, dict) else {}
+    out = []
+    for ln in (lines or [])[:3000]:
+        if not isinstance(ln, dict):
+            continue
+        o = ov.get(str(ln.get("key"))) or {}
+        x = dict(ln)
+        if _num(o.get("new_price"), 0, 0, 1e9) > 0:
+            x["new_price"] = _num(o.get("new_price"), 0, 0, 1e9)
+        if o.get("commission_pct") not in (None, ""):
+            x["commission_pct"] = _num(o.get("commission_pct"), 0, 0, 90) or None
+        if o.get("commission_base") in ("vat", "net"):
+            x["commission_base"] = o["commission_base"]
+        out.append(x)
+    Pp = dict(pricing_decisions.DEFAULTS, **{k: v for k, v in (P or {}).items() if k in pricing_decisions.DEFAULTS})
+    dec = pricing_decisions.decide_all(out, Pp, step, eat_channel)
+    return {"decisions": dec, "totals": pricing_decisions.totals(dec)}
 
 
 # ---------------------------------------------------------------- scenarios
@@ -635,7 +745,8 @@ def save_scenario(body, actor):
     changes = {str(k)[:140]: round(_num(v, 0, 0, 1e9), 2) for k, v in (body.get("changes") or {}).items()
                if _num(v, 0, 0, 1e9) > 0}
     st = _state(body.get("state"))
-    if not changes and not st.get("plan"):
+    v2 = _v2(body.get("v2")) if isinstance(body.get("v2"), dict) else None
+    if not changes and not st.get("plan") and not (v2 and v2["lines"]):
         raise ValueError("No price was changed.")
     with _lock:
         items = load_scenarios()
@@ -646,12 +757,39 @@ def save_scenario(body, actor):
         s = {"id": sid, "name": name, "note": str(body.get("note") or "")[:500], "by": actor,
              "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "level": str(body.get("level") or "all")[:20],
              "key": str(body.get("key") or "")[:60], "company": str(body.get("company") or "")[:60],
-             "changes": changes, "state": st, "summary": {k: body.get("summary", {}).get(k) for k in ("net", "cm", "items", "checks", "avg_check")}
+             "changes": changes, "state": st, "v2": v2,
+             "version": ((old or {}).get("version") or 0) + 1, "summary": {k: body.get("summary", {}).get(k) for k in ("net", "cm", "items", "checks", "avg_check")}
              if isinstance(body.get("summary"), dict) else {}}
         items = [x for x in items if x["id"] != sid] + [s]
         _atomic(SCEN_FILE, {"items": items[-300:]})
     store.audit("save", "price scenario", actor, {}, {"changes": len(changes)}, name)
     return s
+
+
+def _v2(v):
+    """A v2.1 scenario: one location, the VAT of the scenario and its date, and per line (item|channel) the price typed,
+    the commission typed and its base, and how far it went: proposed, approved, applied in EMC (marked by hand)."""
+    lines = {}
+    for k, x in list((v.get("lines") or {}).items())[:3000]:
+        if not isinstance(x, dict):
+            continue
+        y = {}
+        if _num(x.get("new_price"), 0, 0, 1e9) > 0:
+            y["new_price"] = round(_num(x.get("new_price"), 0, 0, 1e9), 2)
+        if x.get("commission_pct") not in (None, "") and _num(x.get("commission_pct"), -1, 0, 90) >= 0:
+            y["commission_pct"] = round(_num(x.get("commission_pct"), 0, 0, 90), 2)
+        if x.get("commission_base") in ("vat", "net"):
+            y["commission_base"] = x["commission_base"]
+        if x.get("approval") in ("approved", "applied"):
+            y["approval"] = x["approval"]
+        if y:
+            lines[str(k)[:140]] = y
+    d = str(v.get("vat_date") or "")[:10]
+    return {"location": str(v.get("location") or "")[:30], "location_name": str(v.get("location_name") or "")[:80],
+            "channel": str(v.get("channel") or "")[:60], "vat_on": bool(v.get("vat_on")),
+            "vat_from": round(_num(v.get("vat_from"), 20, 0, 50), 2), "vat_to": round(_num(v.get("vat_to"), 21, 0, 50), 2),
+            "vat_date": d if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) else "", "period": str(v.get("period") or "")[:40],
+            "lines": lines}
 
 
 def _state(st):

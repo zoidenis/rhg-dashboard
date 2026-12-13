@@ -367,6 +367,38 @@ td.num,th.num{text-align:right}
 .me-st i{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
 .me-par{border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:14px 16px;margin:10px 0 6px}
 .ps-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* Price simulator v2.1: the decisions of one location */
+.pd-bar{display:flex;gap:10px 14px;flex-wrap:wrap;align-items:flex-end}
+.pd-bar label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--sub)}
+.pd-bar select,.pd-bar input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);font:inherit;font-size:13px;color:var(--ink)}
+.pd-vat{display:inline-flex;gap:6px;align-items:center;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.pd-vat input[type=number]{width:58px;padding:4px 6px}
+.pd-sw{flex-direction:row!important;align-items:center;gap:6px!important;font-size:13px!important;color:var(--ink)!important;font-weight:600}
+.pd-comm{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13px}
+.pd-comm:empty{display:none}
+.pd-comm .c{display:inline-flex;gap:6px;align-items:center;padding:5px 10px;border-radius:10px;background:var(--warn-bg)}
+.pd-comm .c.ok{background:var(--bg)}
+.pd-comm input{width:58px;padding:4px 6px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:12.5px}
+.pd-comm select{padding:4px 6px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:12.5px;background:var(--card)}
+.pd-scn{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pd-scn select,.pd-scn input{padding:5px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:12.5px;background:var(--card)}
+.pd-t td{vertical-align:top}
+.pd-t td.num{white-space:nowrap}
+.pd-t .nm b{font-size:13px}.pd-t .nm .meta{font-size:11px}
+.pd-t input.np{width:86px;padding:4px 6px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:13px;text-align:right}
+.pd-t input.np.set{border-color:var(--rhg-primary,#0c475e);background:var(--down-bg)}
+.pd-t select.ap{padding:3px 5px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:12px;background:var(--card)}
+.pd-st{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.pd-st.review{background:var(--down-bg);color:var(--down)}.pd-st.hold{background:var(--bg);color:var(--sub)}
+.pd-st.needs_input{background:var(--warn-bg);color:var(--warn)}.pd-st.blocked{background:var(--up-bg);color:var(--up)}
+.pd-why{font-size:11.5px;color:var(--sub);margin-top:3px;max-width:380px;line-height:1.35}
+.pd-why summary{cursor:pointer}
+.pd-t .nm{min-width:230px;max-width:340px;white-space:normal}
+.pd-t .nm .pd-st{margin-left:4px;vertical-align:1px}
+.pd-why b{color:var(--ink);font-weight:500}
+.pd-sc{font-size:11px;color:var(--sub);white-space:nowrap}
+.pd-t tr.pd-off td{opacity:.75}
+@media(max-width:760px){.pd-bar label{flex:1 1 140px}.pd-vat{flex-wrap:wrap}}
 /* Price simulator: a playground (its own look, not a report) */
 .pg{--pg-up:#11a36a;--pg-dn:#e0533d;--pg-ink:#062634}
 .pg-hero{position:relative;overflow:hidden;display:grid;grid-template-columns:1.25fr 1fr;gap:22px;align-items:center;padding:26px 28px;border-radius:22px;margin-bottom:14px;color:#eaf6fa;
@@ -1920,7 +1952,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
   </section>
 
   <section class="view" id="v-sales">
-    <div class="ov-tabs" id="slTabs" role="tablist"><button data-t="main" class="on" role="tab" aria-selected="true">Sales</button><button data-t="loc" role="tab" aria-selected="false">Location intelligence</button><button data-t="prices" role="tab" aria-selected="false">Menu prices</button><button data-t="menu" role="tab" aria-selected="false">Menu engineering</button><button data-t="menucost" role="tab" aria-selected="false">Menu &amp; food cost</button><button data-t="chanprofit" role="tab" aria-selected="false">Channel profitability</button><button data-t="pricing" role="tab" aria-selected="false">Price simulator</button><button data-t="stockstop" role="tab" aria-selected="false">Blocked by stock</button><button data-t="sevenrooms" role="tab" aria-selected="false">SevenRooms ↔ Simphony</button><button data-t="bonus" role="tab" aria-selected="false">Bonus management</button></div>
+    <div class="ov-tabs" id="slTabs" role="tablist"><button data-t="main" class="on" role="tab" aria-selected="true">Sales</button><button data-t="loc" role="tab" aria-selected="false">Location intelligence</button><button data-t="prices" role="tab" aria-selected="false">Menu prices</button><button data-t="menu" role="tab" aria-selected="false">Menu engineering</button><button data-t="menucost" role="tab" aria-selected="false">Menu &amp; food cost</button><button data-t="chanprofit" role="tab" aria-selected="false">Channel profitability</button><button data-t="pricing" role="tab" aria-selected="false">Price simulator</button><button data-t="priceplan" role="tab" aria-selected="false">Price plan</button><button data-t="stockstop" role="tab" aria-selected="false">Blocked by stock</button><button data-t="sevenrooms" role="tab" aria-selected="false">SevenRooms ↔ Simphony</button><button data-t="bonus" role="tab" aria-selected="false">Bonus management</button></div>
     <div id="slPrView" style="display:none">
       <!-- one card: filters, the three views as tabs, a row per item; the prices of an item in a pop-up (Geri, 22 Nov 2026) -->
       <div class="card">
@@ -1993,11 +2025,39 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
       <div class="card"><details><summary style="cursor:pointer;font-size:16px;font-weight:600">How these figures are built</summary>
         <div class="hint" id="meDefs" style="margin-top:12px;line-height:1.55"></div></details></div>
     </div>
+    <div id="slPdView" style="display:none">
+      <!-- Price simulator v2.1 (Geri, 13 Dec 2026, from the audit): one location, every item × channel as a decision;
+           every sum by pricing_decisions.py (/api/sales/pricesim/preview); nothing is written to Simphony or BC -->
+      <div class="card pd-head">
+        <div class="pd-bar">
+          <label>Location <select id="pdLoc"><option value="">Choose a location…</option></select></label>
+          <label>Channel <select id="pdCh"><option value="">Every channel</option></select></label>
+          <label>Show <select id="pdSt"><option value="">Every line</option><option value="review">To review</option><option value="needs_input">Needs input</option><option value="blocked">Blocked</option><option value="hold">Hold</option><option value="changed">Price changed</option></select></label>
+          <label>Find <input id="pdQ" type="search" placeholder="Item or category"></label>
+          <span class="pd-vat" id="pdVatBox"><label class="pd-sw"><input type="checkbox" id="pdVatOn"> <span>VAT</span></label>
+            <input id="pdVatFrom" type="number" step="0.5" min="0" max="50" aria-label="VAT today, %"> % → <input id="pdVatTo" type="number" step="0.5" min="0" max="50" aria-label="VAT from the date, %"> % <span class="meta">from <span id="pdVatDate" data-no-i18n></span></span></span>
+          <button class="mini" id="pdRead" type="button">Read again</button>
+        </div>
+        <div id="pdComm" class="pd-comm"></div>
+        <div id="pdStatus"></div>
+      </div>
+      <div class="kpis" id="pdKpis"></div>
+      <div class="card">
+        <div class="card-head"><div><h2 id="pdTitle">Price decisions</h2><p class="hint" id="pdHint" style="margin:2px 0 0"></p></div>
+          <div class="pd-scn"><select id="pdScn" aria-label="Scenario"><option value="">New scenario</option></select>
+            <input id="pdScnName" placeholder="Scenario name" aria-label="Scenario name"><button class="mini" id="pdScnSave" type="button">Save</button>
+            <button class="mini" id="pdXlsx" type="button">Excel</button><span class="meta" id="pdScnMsg"></span></div></div>
+        <div class="scroll"><table id="pdTable" class="pd-t"></table></div>
+        <div id="pdMore"></div>
+      </div>
+      <details class="card" style="margin-top:12px"><summary style="cursor:pointer;font-size:15px;font-weight:600">How it is worked out</summary>
+        <div class="hint" id="pdDefs" style="margin-top:12px;line-height:1.55"></div></details>
+    </div>
     <div id="slPsView" class="pg" style="display:none">
       <!-- Price simulator (Geri, 25 Nov 2026): a playground, not a report: move a category or an item, see the money -->
       <section class="pg-hero" id="pgHero">
         <div class="pg-hero-l">
-          <div class="pg-eyebrow"><span>Price simulator</span> · <span id="pgScope" data-no-i18n></span> · <span id="pgPeriod"></span></div>
+          <div class="pg-eyebrow"><span>Price plan</span> · <span id="pgScope" data-no-i18n></span> · <span id="pgPeriod"></span></div>
           <h2 class="pg-q">What if you changed your prices?</h2>
           <div class="pg-big" aria-live="polite" data-pulse="psexplain|" role="button" tabindex="0" title="How this figure is worked out"><span class="pg-num" id="pgBig">0</span> <span class="pg-cur" id="pgCur">ALL</span><span class="pg-how">How? ›</span></div>
           <div class="pg-sub" id="pgSub">extra sales a year</div>
@@ -2006,7 +2066,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
         <div class="pg-hero-r">
           <div class="pg-meter" id="pgMeter"></div>
           <div class="pg-hero-btns">
-            <button class="pg-magic" id="pgMagic" type="button"><span class="pg-spark" aria-hidden="true"></span>Let Pulse suggest</button>
+            <button class="pg-magic" id="pgMagic" type="button" hidden><span class="pg-spark" aria-hidden="true"></span>Let Pulse suggest</button>
             <button class="pg-ghost" id="pgUndo" type="button" disabled>Undo</button>
             <button class="pg-ghost" id="pgReset" type="button">Start again</button>
             <button class="pg-ghost" type="button" data-pulse="pslegend|">How it works</button>
@@ -3473,6 +3533,7 @@ function render(){
   if($("v-sales").classList.contains("on") && typeof slTab !== "undefined" && slTab === "menu" && meKey !== meQs()) meLoad();
   if($("v-sales").classList.contains("on") && typeof slTab !== "undefined" && slTab === "chanprofit" && cpKey !== cpQs()) cpLoad();
   if($("v-sales").classList.contains("on") && typeof slTab !== "undefined" && slTab === "menucost" && mcKey !== mcQs()) mcLoad();
+  if($("v-sales").classList.contains("on") && typeof slTab !== "undefined" && slTab === "pricing" && typeof pdKey !== "undefined" && pdKey !== pdQs()) pdLoad();
   if($("v-inventory").classList.contains("on") && ilTab === "loc" && ilKey !== ilQuery()) loadIl(false);
   if($("v-overview").classList.contains("on") && flTab === "loc" && flKey !== flQuery()) loadFl(false);
   if($("v-cash").classList.contains("on") && clTab === "loc" && clKey !== flQuery()) loadCl(false);
@@ -5269,7 +5330,215 @@ $("cpParSave").onclick = async () => {
     $("cpParMsg").textContent = "Saved and applied.";
   }catch(e){ $("cpParMsg").textContent = "Could not save: " + e.message; }
 };
-// ---------- Sales → Price simulator (pricesim.py, /api/sales/pricesim) ----------
+// ---------- Sales → Price simulator v2.1 (pricing_decisions.py) ----------
+// One location; every item × channel sold there as a decision (review, hold, needs input, blocked) with its reasons.
+// The page only keeps what is typed (a new price, a delivery commission, the VAT of the scenario, how far a price
+// went); every figure comes back from the server's one set of formulas (/api/sales/pricesim/preview).
+let pdKey = "", pdTimer = null, pdData = null, pdDec = null, pdTot = null, pdLocs = [], pdOv = {}, pdComm = {}, pdVat = null, pdScns = [], pdShown = 150;
+const PD_ST = {review: "To review", hold: "Hold", needs_input: "Needs input", blocked: "Blocked"};
+const PD_ORDER = {needs_input: 0, review: 1, blocked: 2, hold: 3};
+function pdQs(){
+  const p = new URLSearchParams(params()), o = scopeQs(new URLSearchParams());
+  o.set("period", p.get("period") || ""); o.set("mode", p.get("mode") || "month"); o.set("section", "family");
+  const ref = $("pdLoc").value;
+  if (ref) { o.set("level", "locations"); o.set("key", ref); } else o.set("level", "list");
+  return o.toString();
+}
+async function pdLoad(refresh){
+  clearTimeout(pdTimer);
+  const q = pdQs(); pdKey = q;
+  readBanner("pdStatus", {src: "Simphony", reading: true});
+  try{
+    const j = await readJSON(await fetch("/api/sales/pricesim?" + q + (refresh ? "&refresh=1" : "")));
+    if (pdKey !== q) return;
+    if (j.error) throw new Error(j.error);
+    if (j.pending) {
+      readBanner("pdStatus", {src: "Simphony", reading: true, text: j.stage === "menu items" && j.total
+        ? `Reading the menu items from Simphony: ${fmt(j.done)} of ${fmt(j.total)} days. The same read as Menu engineering; it goes on if you open another page.`
+        : "Working out the prices of the location… It goes on if you open another page."});
+      pdTimer = setTimeout(() => pdLoad(false), 3000); return;
+    }
+    $("pdStatus").innerHTML = (j.errors || []).length ? `<p class="meta" style="margin:8px 0 0">${esc(j.errors.slice(0, 3).join("; "))}</p>` : "";
+    if (j.list) { pdLocs = j.locations || []; pdFillLocs(); pdData = null; pdPaint(); return; }
+    if (j.locations) { pdLocs = (j.locations || []).map(L => ({ref: L.ref, name: L.name})).concat(pdLocs.filter(x => !(j.locations || []).some(L => L.ref === x.ref))); }
+    const d = j.decisions || {};
+    if (d.error) throw new Error(d.error);
+    if (d.need_location) { pdData = null; pdPaint(); return; }
+    if (!pdData || pdData.location.ref !== d.location.ref) { pdOv = {}; pdComm = {}; pdVat = null; }
+    pdData = d; pdDec = d.decisions; pdTot = d.totals;
+    if (!pdVat) pdVat = {on: !!d.params.vat_on, from: d.params.vat_from, to: d.params.vat_to, date: d.params.vat_date};
+    pdFillLocs(); pdFillChans(); pdScnLoad();
+    if (Object.keys(pdOv).length || Object.keys(pdComm).length || pdVat.on !== !!d.params.vat_on) pdPreview(); else pdPaint();
+  }catch(e){ readBanner("pdStatus", {src: "Simphony", error: e.message}); }
+}
+function pdFillLocs(){
+  const keep = $("pdLoc").value;
+  $("pdLoc").innerHTML = `<option value="">Choose a location…</option>` + pdLocs.map(L => `<option value="${esc(L.ref)}" data-no-i18n>${esc(L.name)}</option>`).join("");
+  $("pdLoc").value = pdLocs.some(L => L.ref === keep) ? keep : "";
+}
+function pdFillChans(){
+  const keep = $("pdCh").value, chs = [...new Set((pdData.lines || []).map(l => l.channel))];
+  $("pdCh").innerHTML = `<option value="">Every channel</option>` + chs.map(c => `<option value="${esc(c)}" data-no-i18n>${esc(c)}</option>`).join("");
+  $("pdCh").value = chs.includes(keep) ? keep : "";
+}
+// what was typed, line by line, as the server reads it
+function pdOverrides(){
+  const ov = {};
+  (pdData.lines || []).forEach(l => {
+    const o = Object.assign({}, pdOv[l.key] || {}), c = pdComm[l.channel];
+    if (c && l.delivery) { o.commission_pct = c.pct; o.commission_base = c.base; }
+    if (Object.keys(o).length) ov[l.key] = o;
+  });
+  return ov;
+}
+let pdPv = null;
+function pdPreview(){
+  clearTimeout(pdPv);
+  pdPv = setTimeout(async () => {
+    if (!pdData) return;
+    const P = Object.assign({}, pdData.params, {vat_on: pdVat.on, vat_from: +pdVat.from, vat_to: +pdVat.to});
+    try {
+      const j = await simphonyPost("/api/sales/pricesim/preview", {lines: pdData.lines, overrides: pdOverrides(), params: P, step: pdData.step, eat_in: pdData.eat_in});
+      pdDec = j.decisions; pdTot = j.totals; pdPaint();
+    } catch (e) { readBanner("pdStatus", {src: "Simphony", error: e.message}); }
+  }, 250);
+}
+const pdM = v => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v));
+function pdPaint(){
+  const cur = pdData ? pdData.location.currency || "" : "";
+  if (!pdData) {
+    $("pdKpis").innerHTML = ""; $("pdComm").innerHTML = ""; $("pdTable").innerHTML = ""; $("pdMore").innerHTML = "";
+    $("pdTitle").textContent = "Price decisions";
+    $("pdHint").textContent = pdLocs.length ? "Choose a location: a price is set location by location in EMC, so the proposals are worked out for one location at a time." : "";
+    $("pdVatBox").hidden = true; pdDefs(); return;
+  }
+  $("pdVatBox").hidden = false;
+  $("pdVatOn").checked = pdVat.on; $("pdVatFrom").value = pdVat.from; $("pdVatTo").value = pdVat.to; $("pdVatDate").textContent = pdVat.date || "";
+  $("pdVatFrom").disabled = $("pdVatTo").disabled = !pdVat.on;
+  // the delivery commissions, channel by channel (the contract's %, typed once for every item of the channel)
+  const dch = [...new Set((pdData.lines || []).filter(l => l.delivery).map(l => l.channel))];
+  $("pdComm").innerHTML = dch.length ? `<span class="meta">Delivery commission</span>` + dch.map(ch => {
+    const l = pdData.lines.find(x => x.channel === ch && x.delivery), c = pdComm[ch] || {pct: l.commission_pct ?? "", base: l.commission_base || "vat"};
+    return `<span class="c${c.pct ? " ok" : ""}"><b data-no-i18n>${esc(ch)}</b><input type="number" min="0" max="90" step="0.5" data-cpct="${esc(ch)}" value="${esc(c.pct ?? "")}" aria-label="${esc(ch)} commission %"> %
+      <select data-cbase="${esc(ch)}" aria-label="${esc(ch)} commission base"><option value="vat"${c.base !== "net" ? " selected" : ""}>of sales with VAT</option><option value="net"${c.base === "net" ? " selected" : ""}>of sales without VAT</option></select></span>`; }).join("") : "";
+  // the four figures, over the period read (never a year)
+  const T = pdTot || {}, sc = T.scenarios || {}, card = (l, v, s, c) => `<div class="card kpi"><div class="l">${l}</div><div class="v ${c || ""}">${v}</div><div class="s">${s}</div></div>`;
+  const per = pdData.location.name + (pdData.lines.length ? "" : "");
+  $("pdKpis").innerHTML = card("Contribution in the period", fmt(T.contribution_now) + ` <small>${esc(cur)}</small>`, `${fmt(T.decided)} of ${fmt(T.lines)} lines decided · after portion cost and commission`)
+    + card(pdVat.on ? `VAT ${pdVat.from}% → ${pdVat.to}%, same prices` : "VAT effect", pdM(T.vat_effect), pdVat.on ? "the contribution the VAT takes at today's prices and volume" : "the VAT scenario is off", T.vat_effect < 0 ? "up" : "")
+    + card("New prices, same volume", pdM(T.price_effect), `total with the VAT ${pdM(T.fixed_volume)}`, T.price_effect > 0 ? "down" : T.price_effect < 0 ? "up" : "")
+    + card("Volume it can lose", T.break_even_pct == null ? "–" : fmt(T.break_even_pct, 1) + "%", `before the new prices earn less · if volume falls: ${pdM(sc.base)} at the base, ${pdM(sc.stress)} at the stress`);
+  const P = pdData.params;
+  $("pdTitle").textContent = `Price decisions · ${pdData.location.name}`;
+  $("pdHint").innerHTML = `${esc(per)} · ${esc(pdData.company || "")} · the period of the filters above. Type a new menu price to simulate it; the proposal is Pulse's. Nothing is set in EMC from here. Volume: the figure in bold keeps today's volume; under it, the base (elasticity ${P.el_base_eat} eat in, ${P.el_base_del} delivery) and the stress (${P.el_stress}).`;
+  const by = Object.fromEntries((pdData.lines || []).map(l => [l.key, l]));
+  const q = ($("pdQ").value || "").trim().toLowerCase(), ch = $("pdCh").value, st = $("pdSt").value;
+  const L = (pdDec || []).filter(d => (!ch || d.channel === ch) && (!q || `${d.name} ${d.section} ${d.family} ${d.mi}`.toLowerCase().includes(q))
+      && (!st || (st === "changed" ? pdOv[d.key] && pdOv[d.key].new_price : d.status === st)))
+    .sort((a, b) => (PD_ORDER[a.status] - PD_ORDER[b.status]) || ((by[b.key] || {}).net || 0) - ((by[a.key] || {}).net || 0));
+  const why = d => { const r = d.reasons || [], first = r.find(x => x.level !== "info") || ["comp_cap", "delivery_parity", "cost_target", "vat_pass"].map(c => r.find(x => x.code === c)).find(Boolean);
+    const rest = r.filter(x => x !== first);
+    return (first ? `<div class="pd-why"><b>${esc(first.text)}</b></div>` : "") + (rest.length ? `<details class="pd-why"><summary>${rest.length} more</summary>${rest.map(x => `<div>${esc(x.text)}</div>`).join("")}</details>` : ""); };
+  $("pdTable").innerHTML = `<tr><th>Item</th><th>Channel</th><th class="num">Units</th><th class="num">EMC now</th><th class="num">New price</th><th class="num">VAT</th><th class="num">Portion cost</th><th class="num">Contribution / unit</th><th class="num">Effect in the period</th><th>Price</th></tr>`
+    + L.slice(0, pdShown).map(d => { const o = pdOv[d.key] || {}, e = d.effects, s = d.scenarios || {};
+      return `<tr class="${d.status === "blocked" || d.status === "hold" ? "pd-off" : ""}">
+        <td class="nm"><b data-no-i18n>${esc(d.name)}</b> <span class="pd-st ${esc(d.status)}">${esc(PD_ST[d.status] || d.status)}</span><div class="meta"><span data-no-i18n>${esc(d.section || "")}</span> · Simphony ${esc(d.mi)}${d.cls && d.cls !== "noprice" ? ` · ${esc(psLbl(d.cls))}` : ""}</div>${why(d)}</td>
+        <td class="meta" data-no-i18n>${esc(d.channel)}</td><td class="num">${fmt(d.units)}</td>
+        <td class="num">${d.emc ? fmt(d.emc, cur === "EUR" ? 2 : 0) : "–"}</td>
+        <td class="num">${d.status === "blocked" ? "–" : `<input class="np${o.new_price ? " set" : ""}" type="number" min="0" step="${pdData.step || 10}" data-np="${esc(d.key)}" value="${o.new_price ? esc(o.new_price) : ""}" placeholder="${d.proposed != null ? esc(d.proposed) : ""}" aria-label="New price of ${esc(d.name)} on ${esc(d.channel)}">${d.proposed != null ? `<div class="pd-sc">Pulse: <b>${fmt(d.proposed, cur === "EUR" ? 2 : 0)}</b>${o.new_price && o.new_price !== d.proposed ? ` <a href="#" data-useprop="${esc(d.key)}">use</a>` : ""}</div>` : ""}`}</td>
+        <td class="num">${d.vat == null ? "–" : d.vat_future != null && d.vat_future !== d.vat ? `${fmt(d.vat)}→${fmt(d.vat_future)}%` : fmt(d.vat) + "%"}</td>
+        <td class="num">${d.cost ? fmt(d.cost, cur === "EUR" ? 2 : 0) : "–"}</td>
+        <td class="num">${e ? `${fmt(e.unit_now, cur === "EUR" ? 2 : 0)} → <b>${fmt(e.unit_new, cur === "EUR" ? 2 : 0)}</b>` : "–"}</td>
+        <td class="num">${e ? `<b class="${e.fixed_volume > 0 ? "down" : e.fixed_volume < 0 ? "up" : ""}">${pdM(e.fixed_volume)}</b>${s.base ? `<div class="pd-sc">${pdM(s.base.effect)} · ${pdM(s.stress.effect)}${s.measured ? ` · RHG ${pdM(s.measured.effect)}` : ""}</div>` : ""}` : "–"}</td>
+        <td>${d.status === "blocked" ? "" : `<select class="ap" data-ap="${esc(d.key)}" aria-label="How far the price went"><option value="">Proposed</option><option value="approved"${o.approval === "approved" ? " selected" : ""}>Approved</option><option value="applied"${o.approval === "applied" ? " selected" : ""}>Set in EMC</option></select>`}</td></tr>`; }).join("");
+  $("pdMore").innerHTML = L.length > pdShown ? `<p class="meta"><a href="#" id="pdMoreA">Show ${fmt(Math.min(150, L.length - pdShown))} more of ${fmt(L.length - pdShown)}</a></p>` : "";
+  if ($("pdMoreA")) $("pdMoreA").onclick = e => { e.preventDefault(); pdShown += 150; pdPaint(); };
+  pdDefs();
+}
+function pdDefs(){
+  $("pdDefs").innerHTML = `<p><b>The base.</b> For each item on each channel at the location, the period of the filters: the units sold at a price and their net sales (Simphony; discounts and combos as sold), the EMC menu price of the channel, the VAT of the item, the portion cost of its BC recipe. Only the menu price you type moves: the price as sold moves by the same amount.</p>
+    <p><b>Contribution per unit</b> = net price − commission − portion cost. A delivery line needs its commission (typed above, of the sales with or without VAT); its contribution is before packaging and platform fees, which are not verified yet.</p>
+    <p><b>VAT.</b> The items at ${esc(pdVat ? pdVat.from : 20)}% carry ${esc(pdVat ? pdVat.to : 21)}% from ${esc(pdVat ? pdVat.date : "2027-01-01")} (Fiscal Package 2027): at the same menu price the net per unit falls. The VAT effect and the price effect are shown apart. Off for the companies outside Albania.</p>
+    <p><b>The effect</b> is over the period read, not a year. The figure in bold keeps today's volume. Under it: units × (new price ÷ today's) ^ elasticity at the base (−0.8 eat in, −1.2 delivery: the mean for food away from home in the literature), at the stress (−2: an item's own demand moves more than a whole menu's) and RHG's own when the item has two price changes or more behind it. <b>Volume it can lose</b>: how far the units can fall before the new prices earn less than keeping today's.</p>
+    <p><b>The proposal</b>: today's price with the VAT passed on (the same net per unit), rounded up; towards the portion cost target when the cost is above it, at most ${esc(pdData ? pdData.params.max_step_pct : 8)}% at once; a delivery line at least the contribution of eating in after its commission. Competitors' prices count only when verified (same product, channel and date). The menu engineering class is shown, not followed.</p>
+    <p><b>Blocked</b>: no EMC price, several EMC prices for the item on the channel (split the price level first), VAT unknown or mixed, no portion cost, nothing sold at a price. <b>Price</b>: Proposed → Approved → Set in EMC, marked by hand and kept in the scenario. Nothing is written to Simphony or Business Central.</p>`;
+}
+// what is typed: a new price, how far it went, a commission, the VAT of the scenario
+$("pdTable").addEventListener("click", e => { const a = e.target.closest("[data-useprop]"); if (!a) return; e.preventDefault();
+  if (pdOv[a.dataset.useprop]) delete pdOv[a.dataset.useprop].new_price; pdPreview(); });
+$("pdTable").addEventListener("change", e => {
+  const i = e.target.closest("input[data-np]"), a = e.target.closest("select[data-ap]");
+  if (i) { const v = parseFloat(i.value); pdOv[i.dataset.np] = Object.assign(pdOv[i.dataset.np] || {}, {new_price: v > 0 ? v : undefined}); if (!(v > 0)) delete pdOv[i.dataset.np].new_price; pdPreview(); }
+  if (a) { pdOv[a.dataset.ap] = Object.assign(pdOv[a.dataset.ap] || {}, {approval: a.value || undefined}); if (!a.value) delete pdOv[a.dataset.ap].approval; }
+});
+$("pdComm").addEventListener("change", e => {
+  const p = e.target.closest("[data-cpct]"), b = e.target.closest("[data-cbase]"), ch = (p || b || {}).dataset ? (p ? p.dataset.cpct : b.dataset.cbase) : null;
+  if (!ch) return;
+  const c = pdComm[ch] = pdComm[ch] || {pct: null, base: "vat"};
+  if (p) c.pct = parseFloat(p.value) > 0 ? parseFloat(p.value) : null;
+  if (b) c.base = b.value;
+  pdPreview();
+});
+["pdVatOn", "pdVatFrom", "pdVatTo"].forEach(id => $(id).onchange = () => {
+  if (!pdVat) return;
+  pdVat.on = $("pdVatOn").checked; pdVat.from = $("pdVatFrom").value; pdVat.to = $("pdVatTo").value; pdPreview();
+});
+$("pdLoc").onchange = () => { pdShown = 150; pdLoad(); };
+["pdCh", "pdSt"].forEach(id => $(id).onchange = () => { pdShown = 150; pdPaint(); });
+$("pdQ").oninput = () => { pdShown = 150; pdPaint(); };
+$("pdRead").onclick = () => pdLoad(true);
+// ---- scenarios: one location, the VAT and its date, and line by line the price, commission and how far it went
+async function pdScnLoad(){
+  try { const j = await readJSON(await fetch("/api/sales/pricesim/scenarios?" + new URLSearchParams({company: $("company").value || ""})));
+    pdScns = (j.items || []).filter(x => x.v2 && pdData && x.v2.location === pdData.location.ref); } catch (e) { pdScns = []; }
+  const keep = $("pdScn").value;
+  $("pdScn").innerHTML = `<option value="">New scenario</option>` + pdScns.slice().reverse().map(x => `<option value="${esc(x.id)}" data-no-i18n>${esc(x.name)} · v${esc(x.version || 1)} · ${esc(x.by)} · ${esc((x.at || "").slice(0, 10))}</option>`).join("");
+  $("pdScn").value = pdScns.some(x => x.id === keep) ? keep : "";
+}
+$("pdScn").onchange = () => {
+  const x = pdScns.find(y => y.id === $("pdScn").value);
+  if (!x) { $("pdScnName").value = ""; return; }
+  $("pdScnName").value = x.name;
+  const v = x.v2; pdOv = {}; pdComm = {};
+  Object.entries(v.lines || {}).forEach(([k, o]) => {
+    pdOv[k] = {}; if (o.new_price) pdOv[k].new_price = o.new_price; if (o.approval) pdOv[k].approval = o.approval;
+    const l = (pdData.lines || []).find(y => y.key === k);
+    if (l && l.delivery && o.commission_pct != null) pdComm[l.channel] = {pct: o.commission_pct, base: o.commission_base || "vat"};
+  });
+  pdVat = {on: v.vat_on, from: v.vat_from, to: v.vat_to, date: v.vat_date || pdVat.date};
+  pdPreview();
+};
+$("pdScnSave").onclick = async () => {
+  if (!pdData) return;
+  const name = $("pdScnName").value.trim();
+  if (!name) { $("pdScnMsg").textContent = "Give the scenario a name."; return; }
+  const lines = {}, ov = pdOverrides();
+  Object.entries(ov).forEach(([k, o]) => { lines[k] = {new_price: o.new_price, commission_pct: o.commission_pct, commission_base: o.commission_base, approval: o.approval}; });
+  const cur = pdScns.find(y => y.id === $("pdScn").value && y.name === name);
+  try {
+    const j = await simphonyPost("/api/sales/pricesim/scenarios", {id: cur ? cur.id : "", name, level: "locations", key: pdData.location.ref, company: $("company").value || "",
+      v2: {location: pdData.location.ref, location_name: pdData.location.name, channel: $("pdCh").value, vat_on: pdVat.on, vat_from: pdVat.from, vat_to: pdVat.to,
+           vat_date: pdVat.date, period: $("anchor").value || "", lines}, summary: {}});
+    $("pdScnMsg").textContent = `Saved, version ${j.scenario.version}.`; await pdScnLoad(); $("pdScn").value = j.scenario.id;
+  } catch (e) { $("pdScnMsg").textContent = e.message; }
+};
+$("pdXlsx").onclick = () => {
+  if (!pdData) return;
+  const cur = pdData.location.currency || "", rows = (pdDec || []).map(d => { const e = d.effects || {}, s = d.scenarios || {}, o = pdOv[d.key] || {};
+    return [d.name, d.mi, d.section || "", d.cls || "", d.channel, PD_ST[d.status] || d.status, (d.reasons || []).filter(r => r.level !== "info").map(r => r.text).join(" ") || (d.reasons || []).map(r => r.text).join(" "),
+      d.units, d.emc, d.proposed, o.new_price || d.new_price, d.vat, d.vat_future, d.commission_pct, d.cost, e.unit_now, e.unit_new, e.vat_effect, e.price_effect, e.fixed_volume,
+      (s.base || {}).effect, (s.stress || {}).effect, (s.measured || {}).effect, e.break_even_pct, o.approval === "applied" ? "Set in EMC" : o.approval === "approved" ? "Approved" : "Proposed"]; });
+  const T = pdTot || {};
+  xlsxTable(`Price decisions ${pdData.location.name} ${$("anchor").value || ""}`, [{title: "Decisions",
+    header: ["Item", "Simphony", "Category", "Class", "Channel", "Decision", "Why", "Units", "EMC now", "Proposed", "New price", "VAT %", "VAT % future", "Commission %", "Portion cost",
+             "Contribution / unit now", "Contribution / unit new", "VAT effect", "Price effect", "Effect, same volume", "Effect at the base", "Effect at the stress", "Effect at RHG's", "Volume it can lose %", "Price"],
+    formats: ["text", "text", "text", "text", "text", "text", "text", "qty", "num", "num", "num", "qty", "qty", "qty", "num", "num", "num", "num", "num", "num", "num", "num", "num", "qty", "text"], rows}],
+    [`${pdData.location.name} · ${pdData.company || ""} · ${cur} · the period of the filters`, `VAT ${pdVat.on ? `${pdVat.from}% → ${pdVat.to}% from ${pdVat.date}` : "unchanged"}`,
+     `Contribution ${fmt(T.contribution_now)}; VAT effect ${pdM(T.vat_effect)}; price effect ${pdM(T.price_effect)}; volume it can lose ${T.break_even_pct == null ? "–" : fmt(T.break_even_pct, 1) + "%"}`,
+     "Over the period read, not a year. Nothing is written to Simphony or Business Central."]);
+};
+
+// ---------- Sales → Price plan (the playground of before, pricesim.py, /api/sales/pricesim) ----------
 // A playground (Geri, 25 Nov 2026): move a category or an item and see the extra sales and margin at once. The state is
 // the moves (a % per category, a % per item, Pulse's suggestions, prices typed); the new prices follow from it on the
 // channels chosen, so changing the channels or the period keeps the moves.
@@ -5324,7 +5593,7 @@ async function psLoad(refresh, quiet){
 }
 // the Price simulator's tab says it is still reading, wherever the person is
 function psBusy(t){
-  const b = document.querySelector('#slTabs button[data-t="pricing"]'); if (!b) return;
+  const b = document.querySelector('#slTabs button[data-t="priceplan"]'); if (!b) return;
   if (t) b.setAttribute("data-busy", t); else b.removeAttribute("data-busy");
 }
 // Where: all RHG, a brand (its price group: OPA without OPA · TIA Airport), or the locations ticked in the box
@@ -6103,7 +6372,7 @@ document.addEventListener("click", async e => {
 });
 // ---- scenarios (saved in pulse; nothing goes to Simphony)
 async function psScnLoad(){
-  try { const j = await readJSON(await fetch("/api/sales/pricesim/scenarios?" + new URLSearchParams({company: $("company").value || ""}))); psScns = j.items || []; psMe = j.me || ""; } catch(e){ psScns = []; }
+  try { const j = await readJSON(await fetch("/api/sales/pricesim/scenarios?" + new URLSearchParams({company: $("company").value || ""}))); psScns = (j.items || []).filter(x => !x.v2); psMe = j.me || ""; } catch(e){ psScns = []; }
   const keep = $("psScn").value;
   $("psScn").innerHTML = `<option value="">New scenario</option>` + psScns.slice().reverse().map(s => `<option value="${esc(s.id)}" data-no-i18n>${esc(s.name)} · ${esc(s.by)} · ${esc((s.at || "").slice(0, 10))}</option>`).join("");
   $("psScn").value = psScns.some(s => s.id === keep) ? keep : "";
@@ -7465,20 +7734,22 @@ var slTab = "main", slSort = "net";
 function slShowTab(tab){
   slTab = tab;
   document.querySelectorAll("#slTabs button").forEach(b => { b.classList.toggle("on", b.dataset.t === tab); b.setAttribute("aria-selected", b.dataset.t === tab); });
-  $("slMain").style.display = tab === "loc" || tab === "prices" || tab === "menu" || tab === "chanprofit" || tab === "pricing" || tab === "menucost" || tab === "stockstop" || tab === "sevenrooms" || tab === "bonus" ? "none" : "";
+  $("slMain").style.display = tab === "loc" || tab === "prices" || tab === "menu" || tab === "chanprofit" || tab === "pricing" || tab === "priceplan" || tab === "menucost" || tab === "stockstop" || tab === "sevenrooms" || tab === "bonus" ? "none" : "";
   $("slBnView").style.display = tab === "bonus" ? "" : "none";
   if (tab === "bonus") bnEnter(); else clearTimeout(bnTimer);
   $("slStView").style.display = tab === "stockstop" ? "" : "none";
   $("slSrView").style.display = tab === "sevenrooms" ? "" : "none";
-  $("slHow").style.display = tab === "stockstop" || tab === "sevenrooms" || tab === "bonus" || tab === "pricing" ? "none" : "";
+  $("slHow").style.display = tab === "stockstop" || tab === "sevenrooms" || tab === "bonus" || tab === "pricing" || tab === "priceplan" ? "none" : "";
   if (tab === "sevenrooms") { if (applyTopRange("sevenrooms", false) || !svData || svData.company !== ($("company").value || svData.company)) svLoad(false); } else clearTimeout(svTimer);
   if (tab === "stockstop") stLoad(false); else clearTimeout(stTimer);
   $("slMcView").style.display = tab === "menucost" ? "" : "none";
   if (tab === "menucost") mcLoad();
   $("slCpView").style.display = tab === "chanprofit" ? "" : "none";
-  $("slPsView").style.display = tab === "pricing" ? "" : "none";
+  $("slPsView").style.display = tab === "priceplan" ? "" : "none";
+  $("slPdView").style.display = tab === "pricing" ? "" : "none";
   // the read goes on when the tab is left (the server's job; the page keeps asking): only a new tab's own loads stop
-  if (tab === "pricing" && (!psData || psKey !== psQs())) psLoad();
+  if (tab === "priceplan" && (!psData || psKey !== psQs())) psLoad();
+  if (tab === "pricing" && pdKey !== pdQs()) pdLoad();
   if (tab === "chanprofit" && (!cpData || cpKey !== cpQs())) cpLoad();
   $("slLocView").style.display = tab === "loc" ? "" : "none";
   $("slPrView").style.display = tab === "prices" ? "" : "none";

@@ -640,7 +640,7 @@ def _pricesim_request(per, key, refs, q, pw):
             if ds.get("available") is False:
                 raise ValueError(ds.get("error") or "The menu items could not be read.")
             stage("prices, elasticity" + (" and the plan" if pw else ""))
-            level = q.get("level") if q.get("level") in ("brand", "location", "locations", "all") else "all"
+            level = q.get("level") if q.get("level") in ("brand", "location", "locations", "all", "list") else "all"
             try:
                 infl = json.loads(q.get("infl") or "{}")
                 infl = {str(k)[:80]: float(v) for k, v in infl.items()} if isinstance(infl, dict) else {}
@@ -2673,7 +2673,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         multi = path in ("/api/sales", "/api/sales/channels", "/api/sales/prices", "/api/sales/prices/xlsx", "/api/sales/menu",
                         "/api/sales/pricesim", "/api/sales/pricesim/template", "/api/sales/pricesim/scenarios",
-                        "/api/sales/pricesim/competitors", "/api/sales/pricesim/params",
+                        "/api/sales/pricesim/competitors", "/api/sales/pricesim/params", "/api/sales/pricesim/preview",
                         "/api/sales/menu/xlsx", "/api/sales/foodcost", "/api/sales/channel-profit", "/api/sales/channel-profit/xlsx",
                         "/api/sales/channel-profit/params") or (path == "/api/today/locations" and q.get("scope") == "all")
         if not multi and not access.company_ok(user, company):
@@ -2834,7 +2834,7 @@ class Handler(BaseHTTPRequestHandler):
     def _pricesim_get(self, path, q, user):
         """The simulator's base (Menu engineering's read of the period, by channel), the template of the competitors'
         price file, the saved scenarios."""
-        if not auth.can(user, self.PRICESIM_SCREEN):
+        if not (auth.can(user, self.PRICESIM_SCREEN) or auth.can(user, "finance.s.sales.priceplan")):
             self._send(403, {"error": "Your role does not include the Price simulator."})
             return
         if path == "/api/sales/pricesim/template":
@@ -2878,7 +2878,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, _pricesim_request(per, key, refs, q, pw))
 
     def _pricesim_post(self, path, body, user):
-        if not auth.can(user, self.PRICESIM_SCREEN):
+        if not (auth.can(user, self.PRICESIM_SCREEN) or auth.can(user, "finance.s.sales.priceplan")):
             self._send(403, {"error": "Your role does not include the Price simulator."})
             return
         actor = user["username"]
@@ -2886,6 +2886,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/sales/pricesim/params":
                 self._send(200, {"params": pricesim.save_params(body or {}, actor)})
+            elif path == "/api/sales/pricesim/preview":
+                # v2.1: the decisions again with what the page typed (one set of formulas: pricing_decisions.py)
+                self._send(200, pricesim.preview(body.get("lines") if isinstance(body.get("lines"), list) else [],
+                                                 body.get("overrides"), body.get("params") if isinstance(body.get("params"), dict) else {},
+                                                 pricesim._num(body.get("step"), 10.0, 0.0, 1000.0), str(body.get("eat_in") or "") or None))
             elif path == "/api/sales/pricesim/competitors":
                 if body.get("action") == "delete":
                     self._send(200, {"ok": pricesim.delete_competitors(str(body.get("id") or ""), actor)})

@@ -307,6 +307,8 @@ for _name, _spec in DEFAULT_ROLES.items():               # the restricted screen
 ADDED_SCREENS = {"platform.s.executive.audit": "platform.s.executive.budget",
                  # Sales → Price simulator: whoever reads Menu engineering, and the unit managers (their restaurants)
                  "finance.s.sales.pricing": ("finance.s.sales.menu", "finance.s.sales.loc"),
+                 # Sales → Price plan (13 Dec 2026): whoever held the Price simulator, where the plan was
+                 "finance.s.sales.priceplan": "finance.s.sales.pricing",
                  # Live operations became two tabs: whoever held the screen gets both
                  "purchasing.s.live.carried": "purchasing.s.live", "purchasing.s.live.poreco": "purchasing.s.live",
                  "purchasing.s.purchasers": "purchasing.s.users", "finance.s.sales.prices": "finance.s.sales.main",

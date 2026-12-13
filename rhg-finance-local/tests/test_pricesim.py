@@ -237,3 +237,20 @@ def test_plan_inflation_raises_the_suggestion(base):
     a = pricesim.build(base, "brand", "OPA")["items"][0]["channels"]["EAT IN"]["suggested"]
     b = pricesim.build(base, "brand", "OPA", infl={"*": 50})["items"][0]["channels"]["EAT IN"]["suggested"]
     assert b >= a
+
+
+def test_v2_decisions_for_one_location_and_the_list(base, monkeypatch):
+    monkeypatch.setattr(menueng, "emc_prices", lambda ref: {1: (500.0, 500.0)})
+    monkeypatch.setattr(simphony, "rvc_dims", lambda ref: {1: "Restaurant"})
+    monkeypatch.setattr(simphony, "menu_item_prices", lambda ref, max_age=3600, history=False: [{"num": 1, "level": 1, "price": 500.0, "rvc": 1}])
+    r = pricesim.build(base, "brand", "OPA")
+    d = r["decisions"]
+    assert "error" not in d and d["location"]["ref"] == "OPA_B" and d["params"]["vat_on"] is True
+    st = {x["channel"]: x for x in d["decisions"]}
+    assert st["EAT IN"]["status"] == "review" and st["EAT IN"]["proposed"] == 510.0          # 500 × 1.21 / 1.20 → 510
+    assert st["DE-WOLT"]["commission_pct"] == 30 and st["DE-WOLT"]["status"] in ("review", "hold")
+    assert d["totals"]["decided"] == 2 and d["totals"]["vat_effect"] < 0
+    lst = pricesim.build(base, "list")
+    assert lst["list"] and [x["ref"] for x in lst["locations"]] == ["OPA_B", "OPA_TI"]
+    monkeypatch.setattr(pricesim, "load_params", lambda: dict(pricesim.DEFAULTS, vat_off_companies="RKS"))
+    assert pricesim.vat_params("RKS Revo Hospitality Group")["vat_on"] is False and pricesim.vat_params("SALT")["vat_on"] is True
