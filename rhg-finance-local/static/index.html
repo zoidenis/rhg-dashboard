@@ -380,7 +380,11 @@ td.num,th.num{text-align:right}
 .pd-comm .c.ok{background:var(--bg)}
 .pd-comm input{width:58px;padding:4px 6px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:12.5px}
 .pd-comm select{padding:4px 6px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:12.5px;background:var(--card)}
-.pd-scn{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pd-scn{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.pd-side{display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.pd-exp{display:flex;gap:6px;align-items:center}
+.pd-exp select{padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:12.5px;background:var(--card);color:var(--ink)}
+@media(max-width:760px){#slPdView .card-head{flex-direction:column;align-items:stretch}.pd-side{align-items:stretch;width:100%}.pd-exp{flex-wrap:wrap}.pd-exp select{flex:1 1 160px}.pd-scn{justify-content:flex-start}}
 .pd-scn select,.pd-scn input{padding:5px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:12.5px;background:var(--card)}
 .pd-t td{vertical-align:top}
 .pd-t td.num{white-space:nowrap}
@@ -2044,9 +2048,12 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
       <div class="kpis" id="pdKpis"></div>
       <div class="card">
         <div class="card-head"><div><h2 id="pdTitle">Price decisions</h2><p class="hint" id="pdHint" style="margin:2px 0 0"></p></div>
+          <div class="pd-side"><div class="pd-exp"><select id="pdExpRows" aria-label="Lines to export"><option value="changes">Lines with a new price</option>
+              <option value="approved">Approved or set in EMC</option><option value="all">Every line</option></select>
+            <button class="btn exp" id="pdExp" type="button" aria-haspopup="menu" title="The list for EMC and the workings: Excel, PDF or send by email">Export proposals ▾</button></div>
           <div class="pd-scn"><select id="pdScn" aria-label="Scenario"><option value="">New scenario</option></select>
             <input id="pdScnName" placeholder="Scenario name" aria-label="Scenario name"><button class="mini" id="pdScnSave" type="button">Save</button>
-            <button class="mini" id="pdXlsx" type="button">Excel</button><span class="meta" id="pdScnMsg"></span></div></div>
+            <span class="meta" id="pdScnMsg"></span></div></div></div>
         <div class="scroll"><table id="pdTable" class="pd-t"></table></div>
         <div id="pdMore"></div>
       </div>
@@ -5522,21 +5529,50 @@ $("pdScnSave").onclick = async () => {
     $("pdScnMsg").textContent = `Saved, version ${j.scenario.version}.`; await pdScnLoad(); $("pdScn").value = j.scenario.id;
   } catch (e) { $("pdScnMsg").textContent = e.message; }
 };
-$("pdXlsx").onclick = () => {
-  if (!pdData) return;
-  const cur = pdData.location.currency || "", rows = (pdDec || []).map(d => { const e = d.effects || {}, s = d.scenarios || {}, o = pdOv[d.key] || {};
-    return [d.name, d.mi, d.section || "", d.cls || "", d.channel, PD_ST[d.status] || d.status, (d.reasons || []).filter(r => r.level !== "info").map(r => r.text).join(" ") || (d.reasons || []).map(r => r.text).join(" "),
-      d.units, d.emc, d.proposed, o.new_price || d.new_price, d.vat, d.vat_future, d.commission_pct, d.cost, e.unit_now, e.unit_new, e.vat_effect, e.price_effect, e.fixed_volume,
-      (s.base || {}).effect, (s.stress || {}).effect, (s.measured || {}).effect, e.break_even_pct, o.approval === "applied" ? "Set in EMC" : o.approval === "approved" ? "Approved" : "Proposed"]; });
-  const T = pdTot || {};
-  xlsxTable(`Price decisions ${pdData.location.name} ${$("anchor").value || ""}`, [{title: "Decisions",
+// Export proposals ▾ (Geri, 13 Dec 2026): Excel, PDF or by email. The first sheet is the list for whoever sets the prices
+// in EMC (the Simphony number, the item, the channel, the price today and the new one, how far it went); the second the
+// workings of each line. The lines: those with a new price (default), only those approved or set in EMC, or every one;
+// the channel chosen above is kept. A PDF carries the list for EMC alone (the workings are too wide for a page).
+const PD_EXP = {changes: "lines with a new price", approved: "approved or set in EMC", all: "every line"};
+function pdExpLines(){
+  const what = $("pdExpRows").value || "changes", ch = $("pdCh").value;
+  const moved = d => d.new_price != null && d.emc && Math.abs(d.new_price - d.emc) > 0.001;
+  return (pdDec || []).filter(d => (!ch || d.channel === ch) && (what === "all" || (moved(d)
+      && (what === "changes" || ["approved", "applied"].includes((pdOv[d.key] || {}).approval)))))
+    .sort((a, b) => String(a.section || "").localeCompare(String(b.section || "")) || String(a.name).localeCompare(String(b.name)) || String(a.channel).localeCompare(String(b.channel)));
+}
+function pdExport(){
+  if (!pdData) { if (exportMode !== "capture") alert("Choose a location first: the proposals are worked out for one location at a time."); return; }
+  const cur = pdData.location.currency || "", loc = pdData.location.name, what = $("pdExpRows").value || "changes", ch = $("pdCh").value;
+  const L = pdExpLines(), appr = o => o.approval === "applied" ? "Set in EMC" : o.approval === "approved" ? "Approved" : "Proposed";
+  if (!L.length && exportMode !== "capture") { alert(`No line to export: ${PD_EXP[what]}${ch ? " on " + ch : ""}.`); return; }
+  const main = d => { const r = d.reasons || []; return (r.find(x => x.level !== "info") || ["comp_cap", "delivery_parity", "cost_target", "vat_pass"].map(c => r.find(x => x.code === c)).find(Boolean) || {}).text || ""; };
+  const vat = d => d.vat == null ? "" : d.vat_future != null && d.vat_future !== d.vat ? `${d.vat}% → ${d.vat_future}%` : `${d.vat}%`;
+  const emc = L.map(d => { const o = pdOv[d.key] || {}, np = d.new_price, ok = np != null && d.emc;
+    return [loc, d.mi, d.name, d.section || "", d.channel, d.emc, np, ok ? np - d.emc : null, ok ? (np - d.emc) / d.emc : null,
+            np == null ? "" : o.new_price ? "Typed" : "Pulse", appr(o), PD_ST[d.status] || d.status, vat(d), main(d)]; });
+  const sheets = [{title: "For EMC",
+    header: ["Location", "Simphony number", "Item", "Category", "Channel", `Price now ${cur}`, `New price ${cur}`, "Change", "Change %", "New price from", "Price", "Decision", "VAT", "Why"],
+    formats: ["text", "text", "text", "text", "text", "num", "num", "num", "pct", "text", "text", "text", "text", "text"],
+    widths: [18, 12, 34, 20, 14, 12, 12, 10, 9, 12, 12, 12, 12, 60], rows: emc}];
+  if (exportFmt !== "pdf" || exportMode === "capture") sheets.push({title: "Workings",
     header: ["Item", "Simphony", "Category", "Class", "Channel", "Decision", "Why", "Units", "EMC now", "Proposed", "New price", "VAT %", "VAT % future", "Commission %", "Portion cost",
              "Contribution / unit now", "Contribution / unit new", "VAT effect", "Price effect", "Effect, same volume", "Effect at the base", "Effect at the stress", "Effect at RHG's", "Volume it can lose %", "Price"],
-    formats: ["text", "text", "text", "text", "text", "text", "text", "qty", "num", "num", "num", "qty", "qty", "qty", "num", "num", "num", "num", "num", "num", "num", "num", "num", "qty", "text"], rows}],
-    [`${pdData.location.name} · ${pdData.company || ""} · ${cur} · the period of the filters`, `VAT ${pdVat.on ? `${pdVat.from}% → ${pdVat.to}% from ${pdVat.date}` : "unchanged"}`,
-     `Contribution ${fmt(T.contribution_now)}; VAT effect ${pdM(T.vat_effect)}; price effect ${pdM(T.price_effect)}; volume it can lose ${T.break_even_pct == null ? "–" : fmt(T.break_even_pct, 1) + "%"}`,
-     "Over the period read, not a year. Nothing is written to Simphony or Business Central."]);
-};
+    formats: ["text", "text", "text", "text", "text", "text", "text", "qty", "num", "num", "num", "qty", "qty", "qty", "num", "num", "num", "num", "num", "num", "num", "num", "num", "qty", "text"],
+    rows: L.map(d => { const e = d.effects || {}, s = d.scenarios || {}, o = pdOv[d.key] || {};
+      return [d.name, d.mi, d.section || "", d.cls || "", d.channel, PD_ST[d.status] || d.status, (d.reasons || []).filter(r => r.level !== "info").map(r => r.text).join(" ") || (d.reasons || []).map(r => r.text).join(" "),
+        d.units, d.emc, d.proposed, d.new_price, d.vat, d.vat_future, d.commission_pct, d.cost, e.unit_now, e.unit_new, e.vat_effect, e.price_effect, e.fixed_volume,
+        (s.base || {}).effect, (s.stress || {}).effect, (s.measured || {}).effect, e.break_even_pct, appr(o)]; })});
+  const T = pdTot || {}, scn = pdScns.find(y => y.id === $("pdScn").value);
+  return xlsxTable(`Price proposals ${loc} ${$("anchor").value || ""}`, sheets,
+    [`Price proposals · ${loc} · ${pdData.company || ""} · ${cur} · the period of the filters${scn ? " · scenario " + scn.name : ""}`,
+     `Lines: ${PD_EXP[what]}${ch ? ", channel " + ch : ", every channel"} (${L.length} of ${(pdDec || []).length}).`,
+     `VAT ${pdVat.on ? `${pdVat.from}% → ${pdVat.to}% from ${pdVat.date}` : "unchanged"}`,
+     `New price: the one typed, otherwise Pulse's proposal. Contribution of the location ${fmt(T.contribution_now)}; VAT effect ${pdM(T.vat_effect)}; price effect ${pdM(T.price_effect)}; volume it can lose ${T.break_even_pct == null ? "–" : fmt(T.break_even_pct, 1) + "%"}.`,
+     "Over the period read, not a year. Nothing is written to Simphony or Business Central: the prices are set in EMC by hand."])
+    .catch(e => alert("Could not export: " + e.message));
+}
+$("pdExp").onclick = () => pdExport();
 
 // ---------- Sales → Price plan (the playground of before, pricesim.py, /api/sales/pricesim) ----------
 // A playground (Geri, 25 Nov 2026): move a category or an item and see the extra sales and margin at once. The state is
@@ -13434,6 +13470,7 @@ bindGotoViews(document);
 // Export ▾ of the header: what the open screen shows (its KPIs and tables) as Excel, PDF or by email; CSV as before
 $("exportBtn").onclick = () => {
   const view = document.querySelector(".view.on"); if (!view) return;
+  if (pdData && $("slPdView").style.display !== "none" && view.contains($("slPdView"))) return pdExport();   // the price proposals
   const v = currentView(), co = (data && data.meta && data.meta.company) || $("company").value || "";
   return xlsxTable(`${v.label}${co ? " · " + co : ""}`, Pulse.sheets(view),
     [`${v.label}${co ? " · " + co : ""}`, ($("period") || {}).textContent || "", "What the screen showed, " + new Date().toLocaleString("en-GB"),
