@@ -85,6 +85,9 @@ def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=Tr
                 out += parse(row.get(role, ""))[0]
         return list(dict.fromkeys(out))
     to, cc = emails(route.get("to") or []), emails(route.get("cc") or [])
+    ex = route.get("extra") or {}                       # the people set by name on the report, every company email
+    to = list(dict.fromkeys(to + [e for e in ex.get("to") or [] if isinstance(e, str)]))
+    cc = list(dict.fromkeys(cc + [e for e in ex.get("cc") or [] if isinstance(e, str)]))
     general_to, general_cc = list(general_to or []), list(general_cc or [])
     if not to and not cc:
         return {"to": general_to, "cc": [x for x in general_cc if x not in general_to], "source": "general"}

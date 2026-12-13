@@ -101,9 +101,18 @@ def load():
     d.setdefault("people", {})
     d.setdefault("locations", {})
     routing = d.get("routing") or {}
-    d["routing"] = {k: {"to": list((routing.get(k) or {}).get("to", to)), "cc": list((routing.get(k) or {}).get("cc", cc))}
+    d["routing"] = {k: {"to": list((routing.get(k) or {}).get("to", to)), "cc": list((routing.get(k) or {}).get("cc", cc)),
+                        "extra": _extra((routing.get(k) or {}).get("extra"))}
                     for k, _, _, to, cc in REPORTS}
     return d
+
+
+def _extra(v):
+    """The people a report goes to by name besides its roles: {"to": [emails], "cc": [emails]} (every company email)."""
+    v = v if isinstance(v, dict) else {}
+    to = [e for e in dict.fromkeys(v.get("to") or []) if isinstance(e, str) and EMAIL_RE.match(e)]
+    cc = [e for e in dict.fromkeys(v.get("cc") or []) if isinstance(e, str) and EMAIL_RE.match(e) and e not in to]
+    return {"to": to, "cc": cc}
 
 
 def public():
@@ -119,7 +128,8 @@ def public():
 
 def save(patch, actor):
     """patch: {"people": {company: {role: "emails"}}, "locations": {company: {location: {role: "emails"}}},
-    "routing": {report: {"to": [roles], "cc": [roles]}}}. Raises ValueError on an address that is not one."""
+    "routing": {report: {"to": [roles], "cc": [roles], "extra": {"to": [emails], "cc": [emails]}}}}. Raises ValueError on an
+    address that is not one."""
     bad = []
 
     def roles_of(roles):
@@ -157,7 +167,15 @@ def save(patch, actor):
             continue
         t = [x for x in dict.fromkeys(r.get("to") or []) if x in ROLE_KEYS]
         c = [x for x in dict.fromkeys(r.get("cc") or []) if x in ROLE_KEYS and x not in t]
-        routing[k] = {"to": t, "cc": c}
+        ex = r.get("extra") if isinstance(r.get("extra"), dict) else {}
+        for side in ("to", "cc"):
+            for e in ex.get(side) or []:
+                good, wrong = parse(str(e)[:120])
+                bad.extend(wrong)
+        if bad:
+            raise ValueError("Not an email address: " + ", ".join(bad[:8]))
+        routing[k] = {"to": t, "cc": c, "extra": _extra({side: [x.strip().lower() for x in ex.get(side) or [] if isinstance(x, str)]
+                                                          for side in ("to", "cc")})}
     before = load()
     d = {"people": people, "locations": locations, "routing": routing, "updated_at": datetime.now().isoformat(timespec="seconds"),
          "updated_by": actor}
@@ -185,6 +203,9 @@ def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=Tr
                 out += parse(row.get(role, ""))[0]
         return list(dict.fromkeys(out))
     to, cc = emails(route.get("to") or []), emails(route.get("cc") or [])
+    ex = route.get("extra") or {}                       # the people set by name on the report, every company email
+    to = list(dict.fromkeys(to + [e for e in ex.get("to") or [] if isinstance(e, str)]))
+    cc = list(dict.fromkeys(cc + [e for e in ex.get("cc") or [] if isinstance(e, str)]))
     general_to, general_cc = list(general_to or []), list(general_cc or [])
     if not to and not cc:
         return {"to": general_to, "cc": [x for x in general_cc if x not in general_to], "source": "general"}
