@@ -305,3 +305,74 @@ class Email(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _neg(i, sev="warning", status="Open", due=-1, value=100, owner="ana@rhg.al", location="OPA1"):
+    return {"id": f"g{i}", "source": "negative_stock", "kind": "stock", "company": "SALT", "location": location, "subject": f"s{i}",
+            "title": f"Item {i} below zero", "detail": "d", "severity": sev, "value": value, "role": "stock_manager",
+            "owner": owner, "owner_set": 0, "status": status, "first_seen": d(-5 - i) + "T08:00:00", "last_seen": d(0),
+            "due": d(due), "closed_at": None, "closed_by": None, "note": "", "reopened": 0, "age": 5,
+            "history": [{"ts": "2026-12-01T08:00:00", "by": "control run", "to": "Open", "note": "found"}]}
+
+
+class Cases(Base):
+    """One case per control × place × owner: the lines inside, every change to each line."""
+    def setUp(self):
+        super().setUp()
+        reg = dict(REG["finance"], items=[_neg(1, "critical", due=-3, value=500), _neg(2, status="In progress", due=2, value=-200),
+                                          _neg(3, due=4), _neg(4, location="LIFT"), _neg(5, owner="bo@rhg.al"),
+                                          dict(_neg(6), status="Closed", closed_at=d(-1) + "T09:00:00"), REG["finance"]["items"][1]])
+        ac._tower = lambda key, max_age=60: reg if key == "finance" else REG[key]
+
+    def test_lines_of_one_control_place_and_owner_are_one_case(self):
+        r = ac.collect()
+        G = ac.grouped(r["items"], r["today"])
+        cases = [x for x in G if x.get("group")]
+        self.assertEqual(len(cases), 1)                                     # g1-g3: OPA1, Ana; g4 LIFT, g5 Bo alone
+        c = cases[0]
+        self.assertEqual(c["members"], ["finance:g1", "finance:g2", "finance:g3"])
+        self.assertEqual((c["n"], c["severity"], c["value"], c["due"], c["status"]), (3, "critical", 400, d(-3), "Open"))
+        self.assertEqual(c["status_counts"], {"Open": 2, "In progress": 1})
+        self.assertEqual((c["overdue"], c["days_overdue"], c["escalation"]), (True, 3, 2))
+        self.assertEqual(c["title"], "Negative stock: 3 items at OPA1")
+        self.assertEqual(len(c["history"]), 1)                              # the same line of history once
+        self.assertEqual(len(G), len(r["items"]) - 2)                       # the closed one stays alone
+        self.assertEqual(ac.stats(G, r["today"])["total"]["lines"], 6)      # 1 case of 3 + g4, g5, a1
+        again = next(x for x in ac.grouped(ac.collect()["items"]) if x.get("group"))
+        self.assertEqual(c["uid"], again["uid"])                            # the same case on the next read
+
+    def test_a_change_to_a_case_goes_to_each_line_in_one_call(self):
+        sent = []
+
+        class R:
+            ok, status_code, content = True, 200, b"{}"
+
+            def json(self):
+                return {"updated": 2, "failed": [{"id": "g2", "error": "This exception is no longer in the register."}]}
+        import requests
+        old = requests.post
+        requests.post = lambda url, timeout=None, json=None, headers=None: (sent.append(json), R())[1]
+        try:
+            can = lambda u, p: p == "finance.actions.manage"  # noqa: E731
+            uid = next(x["uid"] for x in ac.grouped(ac.collect()["items"]) if x.get("group"))
+            y = ac.update(uid, {"status": "Awaiting verification", "comment": "counted"},
+                          {"username": "bo", "name": "Bo", "email": "bo@rhg.al"}, can)
+            with self.assertRaises(ValueError):                             # dismissing needs the reason
+                ac.update(uid, {"status": "Dismissed"}, {"username": "bo", "name": "Bo", "email": "bo@rhg.al"}, can)
+            j = ac.assign([uid], "geri@rhg.al", "", "", {"username": "geri", "name": "Geri", "email": "geri@rhg.al"},
+                          lambda u, p: p == "actioncenter.manage")
+        finally:
+            requests.post = old
+        self.assertEqual(sent[0]["ids"], ["g1", "g2", "g3"])
+        self.assertEqual(sent[0]["patch"], {"status": "Awaiting verification", "comment": "counted"})
+        self.assertEqual(y["failed"][0]["uid"], "finance:g2")
+        self.assertEqual(sent[1]["ids"], ["g1", "g2", "g3"])                # assign: the case's lines
+        self.assertEqual(sent[1]["patch"]["owner"], "geri@rhg.al")
+        self.assertEqual(j["assigned"], 2)
+
+    def test_the_export_of_a_case_has_its_lines(self):
+        c = next(x for x in ac.grouped(ac.collect()["items"]) if x.get("group"))
+        t = ac.item_table(c, {"username": "geri", "name": "Geri"})
+        self.assertEqual([s["title"] for s in t["sheets"]], ["Case", "Lines", "History"])
+        self.assertEqual(len(t["sheets"][1]["rows"]), 3)
+        self.assertEqual(dict(t["sheets"][0]["rows"])["Lines"], "3")

@@ -389,6 +389,19 @@ def update(eid, patch, actor):
     return _row(r)
 
 
+
+def update_many(ids, patch, actor):
+    """The same change to several items (a case of the Action Center): {updated, failed: [{id, error}]}."""
+    done, failed = 0, []
+    for eid in dict.fromkeys(ids):
+        try:
+            update(eid, patch, actor)
+            done += 1
+        except (KeyError, ValueError) as exc:
+            failed.append({"id": eid, "error": str(exc).strip("'\"")})
+    return {"updated": done, "failed": failed}
+
+
 PRIORITY_SEVERITY = {"Critical": "critical", "High": "warning", "Medium": "warning", "Low": "info"}
 
 

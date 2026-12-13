@@ -484,6 +484,7 @@ class Handler(BaseHTTPRequestHandler):
                 items = d["items"]
                 if not ({"executive", "departments"} & set(tabs)):
                     items = [x for x in items if me and me in x["owners"]]
+                items = actioncenter.grouped(items, d["today"], d["settings"])     # one case per control × place × owner
                 self._send(200, {"items": actioncenter.sort_items(items), "stats": actioncenter.stats(items, d["today"]),
                                  "sources": d["sources"], "errors": d["errors"], "runs": d["runs"], "tabs": tabs,
                                  "settings": d["settings"], "departments": actioncenter.DEPARTMENTS,

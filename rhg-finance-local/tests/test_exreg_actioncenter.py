@@ -87,3 +87,12 @@ def test_apply_hands_open_items_to_the_matrix_owner(monkeypatch):
     assert exreg.apply_sla() == 1
     x = exreg.query("all")["items"][0]
     assert (x["role"], x["owner"]) == ("admin:CFO", "cfo@rhg.al")
+
+
+def test_a_case_of_the_center_changes_each_of_its_lines():
+    exreg.sync("negative_stock", "SALT", [{"subject": s, "kind": "stock", "location": "OPA1", "title": s, "severity": "warning", "value": 1}
+                                          for s in ("A", "B")])
+    ids = [x["id"] for x in exreg.query("all")["items"]]
+    r = exreg.update_many(ids + ["nope"], {"status": "In progress", "comment": "counting"}, "Ana")
+    assert r["updated"] == 2 and r["failed"][0]["id"] == "nope"
+    assert {x["status"] for x in exreg.query("all")["items"]} == {"In progress"}

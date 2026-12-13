@@ -4597,7 +4597,10 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(200, {"changed": exreg.apply_sla(actor)})
                 else:
                     patch = {k: body["patch"][k] for k in ("status", "comment", "owner", "due") if k in (body.get("patch") or {})}
-                    self._send(200, {"item": exreg.update(str(body.get("id") or ""), patch, actor)})
+                    if isinstance(body.get("ids"), list):              # a case of the Action Center: each of its lines
+                        self._send(200, exreg.update_many([str(i) for i in body["ids"]][:2000], patch, actor))
+                    else:
+                        self._send(200, {"item": exreg.update(str(body.get("id") or ""), patch, actor)})
             except (KeyError, ValueError) as exc:
                 self._send(400, {"error": str(exc).strip("'\"")})
             return

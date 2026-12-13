@@ -80,6 +80,10 @@ tr.go .arr{color:var(--rhg-primary);opacity:0;transition:opacity .12s}tr.go:hove
 .st.Open{background:var(--rhg-sky);color:var(--rhg-primary)}.st.Inprogress,.st.Awaitingverification,.st.Awaitingapproval{background:var(--rhg-amberbg);color:var(--rhg-amber)}.st.Closed{background:var(--rhg-greenbg);color:var(--rhg-green)}
 .esc{display:inline-block;font-size:10.5px;font-weight:700;border-radius:6px;padding:2px 6px;background:var(--rhg-redbg);color:var(--rhg-red);margin-left:4px}
 .noacc{color:var(--rhg-amber);font-size:11px}
+/* a case: the lines of one control at one place for one owner */
+.nb{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;margin-left:6px;background:var(--rhg-sky);color:var(--rhg-primary);vertical-align:1px}
+.lines td{vertical-align:top}.lines .meta{font-size:11.5px}
+.back{all:unset;cursor:pointer;color:var(--rhg-primary);font-size:12.5px;font-weight:600;margin:0 0 8px;display:inline-block}
 .bd{position:fixed;inset:0;background:rgba(8,30,40,.55);z-index:90;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;overflow:auto}
 .md{background:var(--card);color:var(--ink);border-radius:14px;width:100%;max-width:780px;box-shadow:0 18px 50px rgba(0,0,0,.3)}
 .md .mh{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:16px 20px;background:#08303f;color:#fff;border-radius:14px 14px 0 0}
@@ -234,6 +238,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const fmtN = (v, d = 0) => v == null || isNaN(v) ? "–" : Number(v).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
 const fmtM = v => v == null || isNaN(v) ? "–" : Math.abs(v) >= 1e6 ? fmtN(v / 1e6, 1) + " M" : Math.abs(v) >= 1e4 ? fmtN(v / 1e3) + " k" : fmtN(v);
 let me = null, CSRF = null, D = null, M = null, tab = "executive", dept = "", U = null;
+let IDX = {}, PARENT = {};                                              // every item and line by its code; a line's case
 const can = p => (me && me.permissions || []).includes(p);
 async function get(u){ const r = await fetch(u, {credentials: "same-origin"}); const j = await r.json().catch(() => ({}));
   if (r.status === 401) { location.href = "/login"; throw new Error("signed out"); }
@@ -297,11 +302,11 @@ function runSearch(){
     $("vSearch").hidden = false; }
   if (!D) return;
   const words = SQ.map(fold), st = $("srSt").value;
-  const L = D.items.filter(x => (st === "all" || (st === "active" ? x.active : !x.active)) && words.every(w => haystack(x).includes(w)));
+  const L = D.items.flatMap(x => x.group ? x.lines : [x]).filter(x => (st === "all" || (st === "active" ? x.active : !x.active)) && words.every(w => haystack(x).includes(w)));
   const inTitle = x => words.every(w => fold(x.title).includes(w)) ? 0 : 1;
   L.sort((a, b) => inTitle(a) - inTitle(b));                          // the title first; otherwise the order of the list
   $("srH").textContent = `Search: ${q}`;
-  $("srMsg").textContent = `${fmtN(L.length)} items` + (L.length > 200 ? " · the first 200 shown" : "");
+  $("srMsg").textContent = `${fmtN(L.length)} items` + (L.length > 200 ? " · the first 200 shown" : "");   // the lines of the cases, one by one
   $("srList").innerHTML = L.length ? L.slice(0, 200).map(itemRow).join("")
     : `<div class="card"><p class="hint" style="margin:0">Nothing found. Try fewer words, a restaurant code, an owner's name or a supplier.</p></div>`;
 }
@@ -321,7 +326,7 @@ function itemRow(x){
   const late = x.overdue ? `<b style="color:var(--rhg-red)">${x.days_overdue} d late</b>${x.escalation ? `<span class="esc">L${x.escalation}</span>` : ""}` : x.due_soon ? `<b style="color:var(--rhg-amber)">due ${esc(x.due)}</b>` : x.active ? `due ${esc(x.due || "–")}` : `<span class="meta">${esc(x.status)} ${esc(String(x.closed_at || "").slice(0, 10))}</span>`;
   return `<div class="it${x.overdue ? " late" : ""}" role="button" tabindex="0" data-u="${esc(x.uid)}">
     <div><span class="sev ${esc(x.severity)}">${esc(SEV[x.severity] || x.severity)}</span><div class="st ${esc(x.status.replace(/ /g, ""))}">${esc(x.status)}</div></div>
-    <div><div class="t">${hl(esc(x.title))}</div><div class="s">${esc(x.department)} · ${esc(x.source_label)} · ${hl(esc(x.company))}${x.location ? " · " + hl(esc(x.location)) : ""}${SQ.length ? searchWhy(x) : ""}</div></div>
+    <div><div class="t">${x.group ? `<span data-no-i18n>${esc(x.group_label)}</span><span class="nb">${fmtN(x.n)} items</span>` : hl(esc(x.title))}</div><div class="s">${esc(x.department)} · ${esc(x.source_label)} · ${hl(esc(x.company))}${x.location ? " · " + hl(esc(x.location)) : ""}${SQ.length ? searchWhy(x) : ""}</div></div>
     <div class="o">${ownerText(x)}${canAssign(x) ? `<button class="asg" type="button" data-assign="${esc(x.uid)}">Assign</button>` : ""}</div><div class="d">${late}${x.value ? `<div class="meta">${fmtM(x.value)}</div>` : ""}</div></div>`;
 }
 function show(t){
@@ -343,8 +348,10 @@ async function load(){
   $("pill").className = "pill load"; $("pillText").textContent = "Reading the registers…";
   try { D = await get("/api/actions"); }
   catch (e) { $("pill").className = "pill err"; $("pillText").textContent = e.message; return; }
+  IDX = {}; PARENT = {};
+  D.items.forEach(x => { IDX[x.uid] = x; (x.lines || []).forEach(l => { IDX[l.uid] = l; PARENT[l.uid] = x.uid; }); });
   document.querySelectorAll("#acTabs button").forEach(b => b.hidden = !D.tabs.includes(b.dataset.t));
-  $("pill").className = D.errors.length ? "pill err" : "pill"; $("pillText").textContent = D.errors.length ? "Not read: " + D.errors.join("; ").slice(0, 140) : `${fmtN(D.items.length)} items · read ${new Date().toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})}`;
+  $("pill").className = D.errors.length ? "pill err" : "pill"; $("pillText").textContent = D.errors.length ? "Not read: " + D.errors.join("; ").slice(0, 140) : `${fmtN(D.items.length)} cases · ${fmtN(D.stats.total.lines)} open lines · read ${new Date().toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})}`;
   const mine = D.items.filter(x => x.active && x.owners.includes(D.me));
   $("nMine").hidden = !mine.length; $("nMine").textContent = mine.length;
   if (!$("fSrc").dataset.done) { $("fSrc").dataset.done = 1;
@@ -361,7 +368,7 @@ function paint(){
 }
 function paintExecutive(){
   const T = D.stats.total;
-  $("exKpis").innerHTML = kpi("Open items", fmtN(T.open), `${fmtN(T.critical)} critical · ${fmtN(T.no_owner)} without an owner`, "", "departments:active")
+  $("exKpis").innerHTML = kpi("Open cases", fmtN(T.open), `${fmtN(T.lines)} lines · ${fmtN(T.critical)} critical · ${fmtN(T.no_owner)} without an owner`, "", "departments:active")
     + kpi("Past the deadline", fmtN(T.overdue), `${fmtN(T.escalated)} escalated`, T.overdue ? "up" : "", "departments:overdue")
     + kpi("Due soon", fmtN(T.due_soon), `within ${D.settings.digest.reminder_days} day(s)`, T.due_soon ? "warn" : "", "departments:soon")
     + kpi("Closed in 30 days", fmtN(T.closed_30), `${fmtN(T.closed_7)} in the last 7 days`, "", "departments:closed")
@@ -381,11 +388,11 @@ function paintExecutive(){
     + (D.stats.owners.slice(0, 40).map(o => `<tr><td class="name"><b>${esc(o.name || o.owner)}</b><div class="meta">${o.name ? esc(o.owner) : ""}${o.account || o.owner.startsWith("(role)") ? "" : ` <span class="noacc">no pulse account</span>`}</div></td>
       <td class="meta">${esc(o.departments.join(", "))}</td><td class="num">${fmtN(o.open)}</td><td class="num ${o.overdue ? "up" : ""}">${fmtN(o.overdue)}</td><td class="num">${fmtN(o.critical)}</td><td class="num">${fmtN(o.closed_30)}</td><td class="num">${o.on_time_pct == null ? "–" : o.on_time_pct + "%"}</td></tr>`).join("") || `<tr><td colspan="7" class="meta">No owner yet.</td></tr>`);
   const bySrc = {};
-  D.items.filter(x => x.active).forEach(x => { const s = bySrc[x.source] = bySrc[x.source] || {label: x.source_label, dept: x.department, open: 0, late: 0}; s.open++; s.late += x.overdue; });
+  D.items.filter(x => x.active).forEach(x => { const s = bySrc[x.source] = bySrc[x.source] || {label: x.source_label, dept: x.department, open: 0, lines: 0, late: 0}; s.open++; s.lines += x.n || 1; s.late += x.overdue; });
   $("exSrcHint").textContent = `Finance and Purchasing registers and Unicorn. ${D.errors.length ? "Not read: " + D.errors.join("; ") : ""}`;
-  $("exSrc").innerHTML = `<tr><th>Source</th><th>Department</th><th class="num">Open</th><th class="num">Late</th></tr>` + Object.entries(bySrc).sort((a, b) => b[1].open - a[1].open).map(([k, s]) =>
-    `<tr><td>${esc(s.label)}</td><td class="meta">${esc(s.dept)}</td><td class="num">${fmtN(s.open)}</td><td class="num ${s.late ? "up" : ""}">${fmtN(s.late)}</td></tr>`).join("")
-    + (D.runs.length ? `<tr><td colspan="4" class="meta">Latest control runs: ${D.runs.slice(0, 6).map(r => `${esc(r.tower)} · ${esc(r.source)} ${esc(r.company)} ${esc(String(r.at).slice(5, 16).replace("T", " "))}`).join(" · ")}</td></tr>` : "");
+  $("exSrc").innerHTML = `<tr><th>Source</th><th>Department</th><th class="num">Open cases</th><th class="num">Lines</th><th class="num">Late</th></tr>` + Object.entries(bySrc).sort((a, b) => b[1].lines - a[1].lines).map(([k, s]) =>
+    `<tr><td>${esc(s.label)}</td><td class="meta">${esc(s.dept)}</td><td class="num">${fmtN(s.open)}</td><td class="num">${fmtN(s.lines)}</td><td class="num ${s.late ? "up" : ""}">${fmtN(s.late)}</td></tr>`).join("")
+    + (D.runs.length ? `<tr><td colspan="5" class="meta">Latest control runs: ${D.runs.slice(0, 6).map(r => `${esc(r.tower)} · ${esc(r.source)} ${esc(r.company)} ${esc(String(r.at).slice(5, 16).replace("T", " "))}`).join(" · ")}</td></tr>` : "");
 }
 document.addEventListener("click", e => {
   const g = e.target.closest("[data-go]"); if (g) { location.href = g.dataset.go; return; }
@@ -404,7 +411,7 @@ function filtered(xs){
   return xs.filter(x => (!dept || x.department === dept)
     && (st === "all" || (st === "active" && x.active) || (st === "overdue" && x.overdue) || (st === "soon" && x.due_soon) || (st === "noowner" && x.active && !x.owners.length && x.status !== "Awaiting approval") || (st === "closed" && x.status === "Closed"))
     && (!sv || x.severity === sv) && (!src || x.source === src) && (!co || x.company === co)
-    && (!q || (x.title + " " + x.location + " " + x.owners.join(" ") + " " + x.owner_accounts.map(a => a.name).join(" ")).toLowerCase().includes(q)));
+    && (!q || (x.title + " " + x.location + " " + x.owners.join(" ") + " " + x.owner_accounts.map(a => a.name).join(" ") + " " + (x.lines || []).map(l => l.title).join(" ")).toLowerCase().includes(q)));
 }
 function paintDepartments(){
   const S = D.stats.departments;
@@ -413,7 +420,7 @@ function paintDepartments(){
   $("dKpis").innerHTML = kpi("Open", fmtN(x.open), `${fmtN(x.critical)} critical`) + kpi("Past the deadline", fmtN(x.overdue), `${fmtN(x.escalated)} escalated`, x.overdue ? "up" : "")
     + kpi("Without an owner", fmtN(x.no_owner), "nobody in the role", x.no_owner ? "warn" : "") + kpi("On time, 30 days", x.on_time_pct == null ? "–" : x.on_time_pct + "%", `${fmtN(x.closed_30)} closed`);
   const L = filtered(D.items);
-  $("dMsg").textContent = `${L.length} items`;
+  $("dMsg").textContent = `${L.length} cases · ${fmtN(L.reduce((a, x) => a + (x.n || 1), 0))} lines`;
   const free = L.filter(canAssign);
   $("dAssign").hidden = !free.length;
   $("dAssign").textContent = `Assign the ${free.length} without an owner`;
@@ -435,12 +442,27 @@ function statusesOf(x){
   if (x.origin === "unicorn" || x.manual) return ["Open", "In progress", "Closed", "Dismissed"];
   return ["Open", "In progress", "Awaiting verification", "Dismissed"];
 }
+function lineState(l){
+  return l.overdue ? `<b style="color:var(--rhg-red)">${l.days_overdue} d late</b>` : l.active ? `due ${esc(l.due || "–")}` : esc(l.status);
+}
+function caseLines(x){
+  // the lines of a case: each opens its own card (and comes back here)
+  const L = x.lines.slice(0, 300);
+  return `<h4>The ${fmtN(x.n)} lines</h4><p class="hint" style="margin:0 0 6px">Each closes by itself when the data no longer shows it; the case closes when every line is. A change saved here goes to every line.${x.n > 300 ? " The first 300 are shown; Excel has all." : ""}</p>
+    <div class="scroll"><table class="lines"><tr><th>Item</th><th>Severity</th><th>Status</th><th>Deadline</th><th class="num">Value</th></tr>
+    ${L.map(l => `<tr class="go" tabindex="0" data-u="${esc(l.uid)}"><td><b data-no-i18n>${esc(l.title)}</b>${l.detail ? `<div class="meta" data-no-i18n>${esc(String(l.detail).slice(0, 140))}</div>` : ""}</td>
+      <td><span class="sev ${esc(l.severity)}">${esc(SEV[l.severity] || l.severity)}</span></td><td><span class="st ${esc(l.status.replace(/ /g, ""))}">${esc(l.status)}</span></td>
+      <td>${lineState(l)}</td><td class="num">${l.value != null ? fmtM(l.value) : ""}</td></tr>`).join("")}</table></div>`;
+}
 async function openItem(uid){
-  const x = D.items.find(i => i.uid === uid); if (!x) return;
+  const x = IDX[uid]; if (!x) return;
+  const up = PARENT[uid] && IDX[PARENT[uid]];
+  const mixed = x.group && Object.keys(x.status_counts || {}).length > 1;
   const mayManage = D.can_manage || D.can_tower[x.origin];
   const mayEdit = mayManage || x.owners.includes(D.me);
   const accs = D.accounts || [];
-  const body = `<p style="margin:0 0 8px">${esc(x.detail)}</p>
+  const body = `${up ? `<button class="back" type="button" data-u="${esc(up.uid)}">← The case: ${esc(up.group_label)} · ${fmtN(up.n)} items</button>` : ""}
+    ${x.group ? `<p style="margin:0 0 8px">${fmtN(x.n)} items · ${Object.entries(x.status_counts).map(([k, v]) => `${esc(k)} ${fmtN(v)}`).join(" · ")}${x.value != null ? ` · value ${fmtM(x.value)}` : ""}</p>` : `<p style="margin:0 0 8px">${esc(x.detail)}</p>`}
     <div class="row" style="align-items:center"><span class="sev ${esc(x.severity)}">${esc(SEV[x.severity])}</span><span class="st ${esc(x.status.replace(/ /g, ""))}">${esc(x.status)}</span><span class="meta">${esc(x.department)} · ${esc(x.source_label)} · found ${esc(x.first_seen)}${x.reopened ? ` · reopened ${x.reopened}×` : ""}</span></div>
     <h4>Owner and deadline</h4><p style="margin:0">${ownerText(x)} <span class="meta">${x.role_label && x.status !== "Awaiting approval" ? "· role " + `<span data-no-i18n>${esc(x.role_label)}</span>` : ""}</span></p>
     <p style="margin:4px 0 0">Deadline <b>${esc(x.due || "–")}</b>${x.sla_due && x.sla_due !== x.due ? ` <span class="meta">(SLA ${esc(x.sla_due)})</span>` : ""}${x.overdue ? ` · <b style="color:var(--rhg-red)">${x.days_overdue} days late</b>${x.escalation ? ` · escalated L${x.escalation}` : ""}` : ""}</p>
@@ -454,7 +476,7 @@ async function openItem(uid){
         <div class="row"><button class="btn dark" type="button" id="pOk">Approve</button><button class="btn" type="button" id="pNo">Refuse</button><a class="btn" href="/unicorn#decisions">Open in Unicorn</a><span class="msg" id="pMsg"></span></div>`
       : `<h4>Approval</h4><p style="margin:0"><a href="/unicorn#decisions">Approve or refuse it in Unicorn → Vendimet & veprimet</a></p>`)
       : mayEdit ? `<h4>Update</h4><div class="row">
-        <label>Status<select id="iSt"><option value="">unchanged</option>${statusesOf(x).filter(s => s !== x.status).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("")}</select></label>
+        <label>Status<select id="iSt"><option value="">unchanged</option>${statusesOf(x).filter(s => mixed || s !== x.status).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("")}</select></label>
         <label style="flex:1;min-width:220px">Comment<input id="iCm" placeholder="What was done, or why it is dismissed"></label></div>
         ${mayManage ? `<div class="row"><label>${x.owners.length ? "Hand over to" : "Assign to"}<select id="iOw"><option value="">unchanged</option>${accs.filter(a => covers(a.scope, x.company, x.location)).map(a => `<option value="${esc(a.email)}" data-no-i18n>${esc(a.name)} · ${esc(a.role || "")}</option>`).join("")}</select></label><label>Deadline<input id="iDu" type="date" value="${esc(x.due || "")}"></label></div>` : ""}
         <div class="row"><button class="btn dark" type="button" id="iSave">Save</button>${x.link ? `<a class="btn" href="${esc(x.link)}">Open in ${esc(x.tower)}</a>` : ""}<span class="msg" id="iMsg"></span></div>`
@@ -468,8 +490,9 @@ async function openItem(uid){
       <div class="row"><label style="flex:1;min-width:240px">Note<input id="xNt" placeholder="What you expect, by when"></label></div>
       <label class="meta" style="display:flex;flex-direction:row;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="xMe" checked> <span>Send me a copy</span></label>
       <div class="row"><button class="btn dark" type="button" id="xGo">Send</button></div>
-    </div>`;
-  modal(x.title, `${x.company}${x.location ? " · " + x.location : ""} · ${x.tower}`, body);
+    </div>
+    ${x.group ? caseLines(x) : ""}`;
+  modal(x.group ? `${x.group_label} · ${x.location || x.company}` : x.title, `${x.company}${x.location ? " · " + x.location : ""} · ${x.tower}${x.group ? " · " + x.n + " items" : ""}`, body);
   if ($("pOk")) {
     $("pOk").onclick = async () => {
       if (!$("pOw").value) { $("pMsg").textContent = "Choose the owner."; return; }
@@ -505,12 +528,15 @@ async function openItem(uid){
     const patch = {uid, status: $("iSt").value, comment: $("iCm").value};
     if ($("iOw") && $("iOw").value) patch.owner = $("iOw").value;
     if ($("iDu") && $("iDu").value && $("iDu").value !== x.due) patch.due = $("iDu").value;
-    try { await post("/api/actions/item", patch); $("iMsg").textContent = "Saved in " + x.tower + "."; setTimeout(() => { closeModal(); load(); }, 500); }
-    catch (e) { $("iMsg").textContent = e.message; }
+    $("iSave").disabled = true; if (x.group) $("iMsg").textContent = `Saving on ${x.n} lines…`;
+    try { const j = await post("/api/actions/item", patch); const f = (j.item && j.item.failed) || [];
+      $("iMsg").textContent = f.length ? `Saved in ${x.tower} on ${x.n - f.length} of ${x.n} lines · not changed: ${f.slice(0, 3).map(e => e.title + " (" + e.error + ")").join("; ")}` : "Saved in " + x.tower + ".";
+      setTimeout(() => { closeModal(); load(); }, f.length ? 2500 : 500); }
+    catch (e) { $("iMsg").textContent = e.message; $("iSave").disabled = false; }
   };
 }
 function openAssign(uids){
-  const xs = uids.map(u => D.items.find(i => i.uid === u)).filter(Boolean);
+  const xs = uids.map(u => IDX[u]).filter(Boolean);
   if (!xs.length) return;
   const accs = (D.accounts || []).filter(a => xs.every(x => covers(a.scope, x.company, x.location)));
   const one = xs.length === 1 ? xs[0] : null;
@@ -672,7 +698,7 @@ function openFromHash(){
   const h = location.hash.slice(1);
   if (!h.startsWith("item/") || !D) return;
   const uid = decodeURIComponent(h.slice(5));
-  if (D.items.some(i => i.uid === uid)) openItem(uid);
+  if (IDX[uid]) openItem(uid);
   else {
     const m = document.createElement("div");
     m.className = "card"; m.setAttribute("role", "status"); m.style.cssText = "margin:0 0 14px;border-left:4px solid var(--rhg-amber)";

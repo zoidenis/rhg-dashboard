@@ -24,6 +24,7 @@ reminder for what is due tomorrow, the escalations in Cc) replaces the registers
 Kept in data/actioncenter.json (the matrices, the email settings, the runs). Nothing is written to Business
 Central or any other source system.
 """
+import hashlib
 import html
 import json
 import threading
@@ -467,7 +468,7 @@ def stats(items, today=None):
         timed = [x for x in cl if x["on_time"] is not None]
         ages = sorted((date.fromisoformat(str(x["closed_at"])[:10]) - date.fromisoformat(x["first_seen"])).days
                       for x in cl if x.get("closed_at") and x.get("first_seen"))
-        return {"open": len(xs), "overdue": sum(x["overdue"] for x in xs),
+        return {"open": len(xs), "lines": sum(x.get("n") or 1 for x in xs), "overdue": sum(x["overdue"] for x in xs),
                 "critical": sum(x["severity"] == "critical" for x in xs),
                 "due_soon": sum(x["due_soon"] for x in xs), "escalated": sum(x["escalation"] > 0 for x in xs),
                 "awaiting_approval": sum(x["status"] == "Awaiting approval" for x in xs),
@@ -509,6 +510,77 @@ def stats(items, today=None):
     return out
 
 
+# ---------------------------------------------------------------- cases: the items of one control at one place for one owner
+STATUS_ORDER = ("Open", "In progress", "Awaiting verification")
+
+
+def _group_key(x):
+    """The items that make one case: same control (register source), company, restaurant and owners. Only the open
+    items of the towers' registers; Unicorn's actions and the items tracked by hand stay one by one."""
+    if not x["active"] or x["origin"] not in TOWERS or x.get("manual") or x["status"] == "Awaiting approval":
+        return None
+    return (x["origin"], x["source"], x["company"].upper(), (x.get("location") or "").upper(),
+            tuple(sorted(x["owners"])), "" if x["owners"] else x.get("role") or "")
+
+
+def grouped(items, today=None, s=None, U=None):
+    """Items of one control × place × owner as one case (2 lines or more): 4,000 lines become a few hundred cases.
+    The case carries its lines; it is closed when every line is (the data closes each one)."""
+    today = today or date.today().isoformat()
+    buckets, out = {}, []
+    for x in items:
+        k = _group_key(x)
+        if k is None:
+            out.append(x)
+        else:
+            buckets.setdefault(k, []).append(x)
+    s, U = s or settings(), U if U is not None else users()
+    for k, xs in buckets.items():
+        if len(xs) == 1:
+            out.append(xs[0])
+            continue
+        xs = sort_items(xs)
+        f = xs[0]
+        label = f["source_label"].split(" · ", 1)[-1]
+        counts = {}
+        for x in xs:
+            counts[x["status"]] = counts.get(x["status"], 0) + 1
+        status = next((st for st in STATUS_ORDER if st in counts), f["status"])
+        hist, seen = [], set()
+        for h in sorted((h for x in xs for h in x.get("history") or []), key=lambda h: str(h.get("ts") or h.get("at") or "")):
+            hk = (str(h.get("ts") or h.get("at") or "")[:16], h.get("by"), h.get("to"), h.get("note") or h.get("text"))
+            if hk not in seen:
+                seen.add(hk)
+                hist.append(h)
+        dues = [x["due"] for x in xs if x.get("due")]
+        slas = [x["sla_due"] for x in xs if x.get("sla_due")]
+        vals = [x["value"] for x in xs if isinstance(x.get("value"), (int, float))]
+        where = f.get("location") or f["company"]
+        g = {"uid": "grp:" + hashlib.sha1(json.dumps(k).encode()).hexdigest()[:14], "group": True, "origin": f["origin"],
+             "tower": f["tower"], "ref": None, "source": f["source"], "source_label": f["source_label"],
+             "group_label": label, "department": f["department"],
+             "kind": f["kind"] if all(x["kind"] == f["kind"] for x in xs) else "",
+             "company": f["company"], "location": f.get("location") or "",
+             "title": f"{label}: {len(xs)} items at {where}",
+             "detail": "; ".join(x["title"] for x in xs[:3]) + (f"; and {len(xs) - 3} more" if len(xs) > 3 else ""),
+             "severity": min((x["severity"] for x in xs), key=lambda v: RANK.get(v, 9)),
+             "value": sum(vals) if vals else None, "role": f.get("role") or "", "role_label": f.get("role_label") or "",
+             "owners": list(f["owners"]), "owner_set_by_hand": any(x.get("owner_set_by_hand") for x in xs),
+             "status": status, "status_counts": counts, "first_seen": min((x["first_seen"] for x in xs if x.get("first_seen")), default=""),
+             "due": min(dues) if dues else "", "sla_due": min(slas) if slas else None, "closed_at": None, "closed_by": None,
+             "note": next((x["note"] for x in xs if x.get("note")), ""),
+             "age": max((x["age"] for x in xs if isinstance(x.get("age"), (int, float))), default=None),
+             "reopened": sum(x.get("reopened") or 0 for x in xs), "history": hist[-12:], "link": f.get("link") or "",
+             "manual": False, "n": len(xs), "members": [x["uid"] for x in xs], "lines": xs}
+        out.append(_finish(g, today, s, U))
+    return out
+
+
+def lines_of(x):
+    """The lines a case stands for (an item alone is its own line)."""
+    return x["lines"] if x.get("group") else [x]
+
+
 def sort_items(items):
     return sorted(items, key=lambda x: (not x["active"], -x["escalation"], not x["overdue"], RANK.get(x["severity"], 9),
                                         x.get("due") or "9999", -(abs(x["value"] or 0))))
@@ -527,7 +599,11 @@ def may_change(user, x, can):
 
 
 def find(uid, scope=None):
-    return next((x for x in collect(scope)["items"] if x["uid"] == uid), None)
+    """An item, or a case (grp:…) as the list shows it now."""
+    items = collect(scope)["items"]
+    if str(uid).startswith("grp:"):
+        items = grouped(items)
+    return next((x for x in items if x["uid"] == uid), None)
 
 
 def update(uid, patch, user, can):
@@ -536,11 +612,19 @@ def update(uid, patch, user, can):
     x = find(uid, user.get("scope"))
     if not x:
         raise ValueError("This item is not in the Action Center, or not in your access.")
-    _apply(x, patch, user, can)
+    if x.get("group"):                                              # a case: the same change to each of its lines
+        p = _check(x, patch, user, can)
+        failed = _send(x["lines"], p, user)
+        if len(failed) == len(x["lines"]):
+            raise ValueError(failed[0]["error"])
+    else:
+        _apply(x, patch, user, can)
+        failed = []
     if x["origin"] in TOWERS:
         with _lock:
             _cache.pop(x["origin"], None)
-    return find(uid, user.get("scope"))
+    y = find(uid, user.get("scope"))
+    return dict(y, failed=failed) if y else {"uid": uid, "gone": True, "failed": failed}
 
 
 def _check_owner(x, owner, U):
@@ -569,19 +653,27 @@ def assign(uids, owner, due, comment, user, can, notify=False):
             date.fromisoformat(str(due))
         except ValueError as exc:
             raise ValueError("The deadline as a date.") from exc
-    by_uid = {x["uid"]: x for x in collect(user.get("scope"))["items"]}
+    items = collect(user.get("scope"))["items"]
+    by_uid = {x["uid"]: x for x in items}
+    if any(u.startswith("grp:") for u in uids):
+        by_uid.update({g["uid"]: g for g in grouped(items) if g.get("group")})
     note = (comment or "").strip()[:500] or f"Assigned to {U[o]['name']}"
-    done, failed, touched = [], [], set()
+    patch = {"owner": o, "due": due or None, "comment": note}
+    done, failed, touched, ready = [], [], set(), {}
     for uid in uids:
         x = by_uid.get(uid)
         try:
             if not x:
                 raise ValueError("Not in the Action Center, or not in your access.")
-            _apply(x, {"owner": o, "due": due or None, "comment": note}, user, can, U)
-            done.append(x)
-            touched.add(x["origin"])
+            p = _check(x, patch, user, can, U)
+            for line in lines_of(x):
+                ready.setdefault(line["origin"], []).append((line, p))
         except (ValueError, PermissionError, RuntimeError) as exc:
             failed.append({"uid": uid, "title": (x or {}).get("title", uid), "error": str(exc)})
+    for origin, pairs in ready.items():
+        bad = {f["uid"] for f in _send([ln for ln, _ in pairs], pairs[0][1], user, U, failed)}
+        done += [ln for ln, _ in pairs if ln["uid"] not in bad]
+        touched.add(origin)
     with _lock:
         for t in touched:
             _cache.pop(t, None)
@@ -598,7 +690,8 @@ def assign(uids, owner, due, comment, user, can, notify=False):
     return {"assigned": len(done), "failed": failed, "emailed": emailed, "owner": U[o]["name"]}
 
 
-def _apply(x, patch, user, can, U=None):
+def _check(x, patch, user, can, U=None):
+    """May this person make this change to this item (or case)? The patch as it goes to the register."""
     if not may_change(user, x, can):
         raise PermissionError("Only its owner, a role that manages the Action Center or the tower's actions changes it.")
     if x["status"] == "Awaiting approval":
@@ -606,20 +699,40 @@ def _apply(x, patch, user, can, U=None):
     if patch.get("due") and not (can(user, "actioncenter.manage") or can(user, {"finance": "finance.actions.manage",
                                  "purchasing": "purchasing.actions.manage", "unicorn": "unicorn.decisions.approve"}[x["origin"]])):
         raise PermissionError("The deadline comes from the SLA; only a manager moves it.")
+    if x["origin"] in TOWERS and patch.get("status") == "Dismissed" and not str(patch.get("comment") or "").strip():
+        raise ValueError("Say why it is dismissed.")
     if patch.get("owner"):
         patch = dict(patch, owner=_check_owner(x, patch["owner"], U if U is not None else users()))
+    return patch
+
+
+def _send(xs, patch, user, U=None, failed=None):
+    """The change to items of one origin, in their register (one call for a tower's lines). The lines it could not
+    change: [{uid, title, error}] (added to `failed` when given)."""
+    failed = failed if failed is not None else []
+    if not xs:
+        return failed
+    origin = xs[0]["origin"]
     actor = f"{user.get('name') or user['username']} <{user.get('email') or user['username']}>"
-    if x["origin"] in TOWERS:
-        body = {"id": x["ref"], "actor": actor,
-                "patch": {k: patch[k] for k in ("status", "comment", "owner", "due") if patch.get(k) not in (None, "")}}
+    bad = []
+    if origin in TOWERS:
+        name, base = TOWERS[origin]
+        body = {"actor": actor, "patch": {k: patch[k] for k in ("status", "comment", "owner", "due") if patch.get(k) not in (None, "")}}
+        body.update({"ids": [x["ref"] for x in xs]} if len(xs) > 1 else {"id": xs[0]["ref"]})
         try:
-            r = requests.post(TOWERS[x["origin"]][1] + "/internal/register/update", timeout=30, json=body,
+            r = requests.post(base + "/internal/register/update", timeout=30 + len(xs) // 10, json=body,
                               headers={"X-Service-Token": config.SERVICE_TOKEN})
             j = r.json() if r.content else {}
         except (requests.RequestException, ValueError) as exc:
-            raise RuntimeError(f"{x['tower']} could not be reached: {exc}") from exc
+            raise RuntimeError(f"{name} could not be reached: {exc}") from exc
         if not r.ok:
-            raise ValueError(j.get("error") or f"{x['tower']} answered {r.status_code}.")
+            if len(xs) == 1:
+                raise ValueError(j.get("error") or f"{name} answered {r.status_code}.")
+            bad = [{"id": x["ref"], "error": j.get("error") or f"{name} answered {r.status_code}."} for x in xs]
+        else:
+            bad = j.get("failed") or []
+            if len(xs) == 1 and bad:
+                raise ValueError(bad[0].get("error") or "Not changed.")
     else:
         st = {"Closed": "Done", "Dismissed": "Cancelled"}.get(patch.get("status"), patch.get("status"))
         if st and st not in ureg.ACTION_STATUSES:
@@ -628,8 +741,24 @@ def _apply(x, patch, user, can, U=None):
         owner = patch.get("owner")
         if owner and owner.lower() in U:
             owner = U[owner.lower()]["name"] + " <" + owner.lower() + ">"
-        ureg.update_action(x["ref"], actor, st or None, patch.get("comment"), owner or None, patch.get("due") or None)
-    store.audit("action center", user["username"], x["uid"], {k: patch.get(k) for k in ("status", "owner", "due") if patch.get(k)})
+        for x in xs:
+            try:
+                ureg.update_action(x["ref"], actor, st or None, patch.get("comment"), owner or None, patch.get("due") or None)
+            except (ValueError, KeyError) as exc:
+                if len(xs) == 1:
+                    raise ValueError(str(exc)) from exc
+                bad.append({"id": x["ref"], "error": str(exc)})
+    by_ref = {str(x["ref"]): x for x in xs}
+    for b in bad:
+        x = by_ref.get(str(b.get("id"))) or {}
+        failed.append({"uid": x.get("uid", ""), "title": x.get("title", str(b.get("id"))), "error": b.get("error") or "Not changed."})
+    store.audit("action center", user["username"], xs[0]["uid"] if len(xs) == 1 else f"{origin}: {len(xs)} lines",
+                {k: patch.get(k) for k in ("status", "owner", "due") if patch.get(k)})
+    return failed
+
+
+def _apply(x, patch, user, can, U=None):
+    _send([x], _check(x, patch, user, can, U), user, U)
 
 
 def notify_action(aid, user):
@@ -667,6 +796,9 @@ def item_table(x, user):
             ["Days late", x.get("days_overdue") or 0 if x.get("overdue") else 0], ["Escalation", f"L{x['escalation']}" if x.get("escalation") else ""],
             ["Value", x.get("value") if x.get("value") is not None else ""], ["Found", x.get("first_seen") or ""],
             ["Closed", str(x.get("closed_at") or "")[:16]], ["Latest note", x.get("note") or ""]]
+    if x.get("group"):
+        rows[0][0] = "Case"
+        rows += [["Lines", x["n"]], ["By status", ", ".join(f"{k} {v}" for k, v in x["status_counts"].items())]]
     k = x.get("kpi") or {}
     if k.get("metric"):
         rows += [["KPI", k["metric"]], ["Baseline", k.get("baseline")], ["Latest", k.get("latest")], ["Effect", k.get("effect")],
@@ -674,11 +806,19 @@ def item_table(x, user):
     hist = [[str(h.get("ts") or h.get("at") or "")[:16].replace("T", " "), h.get("by") or "", h.get("to") or "",
              h.get("note") or h.get("text") or ""] for h in x.get("history") or []]
     who = user.get("name") or user.get("username") or ""
+    sheets = [{"title": "Case" if x.get("group") else "Item", "header": ["Field", "Value"], "rows": [[a, _cell(b)] for a, b in rows],
+               "formats": ["text", "text"], "widths": [24, 90]}]
+    if x.get("group"):
+        sheets.append({"title": "Lines", "header": ["Item", "What", "Severity", "Status", "Deadline", "Days late", "Value", "Found", "Latest note", "Code"],
+                       "rows": [[ln["title"], ln.get("detail") or "", ln["severity"], ln["status"], ln.get("due") or "",
+                                 ln.get("days_overdue") or 0, ln.get("value") if ln.get("value") is not None else "",
+                                 ln.get("first_seen") or "", ln.get("note") or "", ln["uid"]] for ln in x["lines"]],
+                       "formats": ["text", "text", "text", "text", "text", "int", "num", "text", "text", "text"],
+                       "widths": [40, 60, 10, 18, 12, 9, 14, 12, 40, 16]})
+    sheets.append({"title": "History", "header": ["When", "By", "Status", "Note"], "rows": hist or [["", "", "", "No history yet"]],
+                   "formats": ["text", "text", "text", "text"], "widths": [18, 30, 18, 80]})
     return {"name": f"Action {x['company']} {x.get('location') or ''} {x['title']}"[:110].strip(),
-            "sheets": [{"title": "Item", "header": ["Field", "Value"], "rows": [[a, _cell(b)] for a, b in rows],
-                        "formats": ["text", "text"], "widths": [24, 90]},
-                       {"title": "History", "header": ["When", "By", "Status", "Note"], "rows": hist or [["", "", "", "No history yet"]],
-                        "formats": ["text", "text", "text", "text"], "widths": [18, 30, 18, 80]}],
+            "sheets": sheets,
             "notes": [f"Executive Action Center · {x['title']}", f"Exported by {who} on {date.today().isoformat()}.",
                       "Read from pulse's registers (Finance, Purchasing, Unicorn); nothing was changed in any system."]}
 
