@@ -614,10 +614,22 @@ def for_action_center(days=45):
             "owner_rules": [{"source": s_, "kind": k_, "role": r_} for (s_, k_), r_ in OWNER_ROLE.items()]}
 
 
+def _sla_base(x):
+    """The day its SLA counts from: when it was found, or the last time it was opened again after it was closed or
+    dismissed (found again by the control, or opened again by a person), as the register dated it then."""
+    base, prev = x["first_seen"][:10], None
+    for h in x["history"]:
+        to = h.get("to")
+        if to == "Open" and prev in ("Closed", "Dismissed") and h.get("ts"):
+            base = str(h["ts"])[:10]
+        prev = to or prev
+    return base
+
+
 def apply_sla(actor="Executive Action Center"):
     """Applies the Action Center's matrices to every active item: the owner of the responsibility matrix to those
-    nobody handed over by hand, then the due date of the SLA matrix (first seen + days) to those nobody re-dated by
-    hand. Returns how many items changed."""
+    nobody handed over by hand, then the due date of the SLA matrix (first seen, or opened again, + days) to those
+    nobody re-dated by hand. Returns how many items changed."""
     n, now = 0, _now()
     with _lock:
         db = _db()
@@ -631,7 +643,7 @@ def apply_sla(actor="Executive Action Center"):
                     x["history"].append({"ts": now, "by": actor, "to": x["status"], "note": f"Owner by the matrix: {owner or 'nobody in ' + role}"})
                     x["role"] = role
             if not any("Due:" in (h.get("note") or "") for h in x["history"]):
-                due = (date.fromisoformat(x["first_seen"][:10]) + timedelta(days=sla_days(x["severity"], x["role"]))).isoformat()
+                due = (date.fromisoformat(_sla_base(x)) + timedelta(days=sla_days(x["severity"], x["role"]))).isoformat()
                 if due != x["due"]:
                     sets["due"] = due
                     x["history"].append({"ts": now, "by": actor, "to": x["status"], "note": f"SLA due date {due}"})

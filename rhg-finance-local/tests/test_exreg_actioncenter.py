@@ -96,3 +96,20 @@ def test_a_case_of_the_center_changes_each_of_its_lines():
     r = exreg.update_many(ids + ["nope"], {"status": "In progress", "comment": "counting"}, "Ana")
     assert r["updated"] == 2 and r["failed"][0]["id"] == "nope"
     assert {x["status"] for x in exreg.query("all")["items"]} == {"In progress"}
+
+
+def test_apply_sla_counts_a_reopened_item_from_when_it_was_found_again(monkeypatch):
+    exreg.sync("ap_ar", "SALT", [{"subject": "X", "title": "X", "severity": "critical", "value": 1}])
+    x = exreg.query("all")["items"][0]
+    exreg.sync("ap_ar", "SALT", [])                                       # closed by the data
+    h = exreg.get(x["id"])["history"]                                     # it had been found a month ago
+    with exreg._lock:
+        db = exreg._db()
+        for e in h:
+            e["ts"] = d(-30) + "T08:00:00"
+        db.execute("UPDATE ex SET first_seen=?, history=? WHERE id=?", (d(-30) + "T08:00:00", exreg.json.dumps(h), x["id"]))
+        db.commit()
+    exreg.sync("ap_ar", "SALT", [{"subject": "X", "title": "X", "severity": "critical", "value": 1}])   # found again today
+    assert exreg.get(x["id"])["due"] == d(1)
+    exreg.apply_sla("cfo")
+    assert exreg.get(x["id"])["due"] == d(1)                              # not 30 days ago + 1
