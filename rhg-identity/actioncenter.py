@@ -449,7 +449,7 @@ def collect(scope=None):
     for co, locs in ((scope or {}).get("locations") or {}).items():
         allowed = {str(v).upper() for v in locs}
         items = [x for x in items if x["company"].upper() != co.upper() or not x["location"] or x["location"].upper() in allowed]
-    return {"items": items, "sources": sources, "errors": errors, "runs": sorted(runs, key=lambda r: r.get("at") or "", reverse=True)[:40],
+    return {"items": items, "sources": sources, "errors": errors, "runs": sorted(runs, key=lambda r: r.get("at") or "", reverse=True),
             "settings": s, "today": today}
 
 

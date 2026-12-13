@@ -130,6 +130,7 @@ html.embed body{background:transparent}
   <div class="towers" aria-label="Control towers" id="towers">
     <span class="lbl">Control towers</span>
     <a href="/control">Control center</a>
+    <a href="/controls" id="ctlLink" hidden>Controls</a>
     <a href="/actions" class="on" aria-current="page">Executive Action Center</a>
     <a href="/executive">Executive dashboard</a>
   </div>
@@ -686,10 +687,13 @@ $("logoutBtn").onclick = async () => {
   [["purchasing.s.", "/purchasing/", "Purchasing"], ["finance.s.", "/finance/", "Finance"], ["finance.s.inventory.", "/finance/#inventory", "Inventory"], ["finance.s.sales.", "/finance/#sales", "Marketing &amp; Sales"], ["finance.s.people.", "/finance/#people", "People &amp; Productivity"], ["finance.s.opsexec.", "/finance/#opsexec", "Operations &amp; Food Safety"]]
     .filter(([p]) => held(p)).forEach(([, h, l]) => t.insertAdjacentHTML("beforeend", `<a href="${h}">${l}</a>`));
   if (can("unicorn.use")) t.insertAdjacentHTML("beforeend", `<a href="/unicorn">Unicorn</a>`);
+  $("ctlLink").hidden = !(me.permissions || []).some(p => /^(finance\.s\.(closing|register|salesrec|receipts|billyrec|emcpriv|gaps)|purchasing\.s\.(register|doccontrol|feed|quality))/.test(p));
   await load();
   if (!D) return;
   const h = location.hash.slice(1).split("/");
   if (h[0] === "item") { show(D.tabs.includes("mine") ? "mine" : D.tabs.includes("executive") ? "executive" : D.tabs[0]); openFromHash(); return; }
+  if (h[0] === "source" && h[1] && D.tabs.includes("departments")) {   // from Controls: the open cases of one control
+    $("fStatus").value = "active"; $("fSrc").value = decodeURIComponent(h[1]); dept = ""; show("departments"); return; }
   if (h[1]) dept = decodeURIComponent(h[1]);
   show(D.tabs.includes(h[0]) ? h[0] : D.tabs.includes("executive") ? "executive" : D.tabs[0]);
 })();

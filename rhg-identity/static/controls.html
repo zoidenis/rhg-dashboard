@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script src="/i18n.js"></script><!-- pulse in Albanian or English (identity) -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08303f">
+<title>Controls · RHG</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+/* Controls: every control of Finance and Purchasing as tabs, one bar of filters, each one's cases beside it.
+   The tabs show the towers' own screens (?embed=view), so a control works and reads exactly as in its tower. */
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+button,select,input,textarea{font:inherit;color:inherit}
+.app{display:flex;min-height:100vh}
+aside{flex-shrink:0;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow:auto}
+main{flex:1;min-width:0}
+header{display:flex;justify-content:space-between}
+.adminlink{margin-top:auto;padding-top:16px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--down);display:inline-block}
+.pill.err .dot{background:var(--up)} .pill.load .dot{background:var(--warn)}
+.msg{font-size:12.5px;color:var(--sub)}
+/* the filters: one bar for every tab */
+.cf{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px}
+.cf label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--sub)}
+.cf select,.cf input{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:7px 9px;font-size:13px;color:var(--ink);min-width:0}
+.cf .clr{all:unset;cursor:pointer;font-size:12.5px;color:var(--rhg-primary);font-weight:600;padding:8px 4px}
+.cf .msg{margin-left:auto;align-self:center}
+/* the tabs, by group */
+.ct{position:relative;display:flex;gap:4px 14px;flex-wrap:wrap;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:0 0 14px}
+.cg{display:flex;flex-direction:column;gap:3px;min-width:0}
+.cg-l{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--sub);padding:0 4px}
+.cg-t{display:flex;gap:3px;flex-wrap:wrap}
+.ct button{all:unset;cursor:pointer;padding:7px 11px;border-radius:9px;font-size:13px;color:var(--ink);display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.ct button:hover,.ct button:focus-visible{background:var(--bg)}
+.ct button:focus-visible{outline:2px solid var(--rhg-primary);outline-offset:1px}
+.ct button.on{background:var(--rhg-primary);color:#fff;font-weight:600}
+.ct .n{font-size:10.5px;font-weight:700;border-radius:999px;padding:1px 7px;background:var(--rhg-bg);color:var(--sub)}
+.ct .n.problem{background:var(--rhg-redbg);color:var(--rhg-red)}.ct .n.watch{background:var(--rhg-amberbg);color:var(--rhg-amber)}
+.ct .n.ok{background:var(--rhg-greenbg);color:var(--rhg-green)}
+.ct button.on .n{background:rgba(255,255,255,.22);color:#fff}
+/* a state: ok, watch, problem */
+.sc{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;border-radius:6px;padding:2px 8px;background:var(--rhg-bg);color:var(--sub);white-space:nowrap}
+.sc::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.sc.problem{background:var(--rhg-redbg);color:var(--rhg-red)}.sc.watch{background:var(--rhg-amberbg);color:var(--rhg-amber)}.sc.ok{background:var(--rhg-greenbg);color:var(--rhg-green)}
+.sc.none::before{display:none}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
+.scroll{overflow-x:auto}
+.scroll table{min-width:760px}
+tr.go{cursor:pointer}tr.go:hover td,tr.go:focus-visible td{background:var(--bg)}tr.go:focus-visible{outline:2px solid var(--rhg-primary);outline-offset:-2px}
+.lk{color:var(--rhg-primary);font-weight:600;font-size:12.5px;text-decoration:none;white-space:nowrap}
+.lk:hover{text-decoration:underline}
+/* a control's strip over its screen */
+.cs{display:flex;gap:12px 18px;flex-wrap:wrap;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 10px}
+.cs h2{font-size:17px;margin:0}
+.cs .ab{font-size:12.5px;color:var(--sub);margin-top:2px}
+.cs .fig{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;font-size:12.5px}
+.cs .fig b{font-variant-numeric:tabular-nums}
+.cs .go{display:flex;gap:12px;flex-wrap:wrap;margin-left:auto}
+.frame{width:100%;min-height:720px;border:0;display:block;background:transparent}
+.fwait{font-size:13px;color:var(--sub);padding:18px 4px}
+.mnav-btn,.mnav-bd{display:none}
+@media(max-width:760px){
+  aside{display:flex;position:fixed;left:0;top:0;bottom:0;z-index:70;height:100vh;height:100dvh;overflow-y:auto;transform:translateX(-105%);transition:transform .2s ease}
+  body.mnav-open aside{transform:none;box-shadow:0 0 32px rgba(0,0,0,.35)}
+  body.mnav-open{overflow:hidden}
+  .mnav-bd{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:65}
+  body.mnav-open .mnav-bd{display:block}
+  .mnav-btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 12px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;margin-bottom:8px}
+  .mnav-btn svg{width:18px;height:18px}
+  main{padding:16px}
+  .cf label{flex:1 1 140px}.cf .msg{margin-left:0;flex-basis:100%}
+  .ct{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}.cg{flex:0 0 auto}.cg-t{flex-wrap:nowrap}
+  .cs .go{margin-left:0}
+}
+@media (prefers-reduced-motion: reduce){aside{transition:none}}
+</style>
+<link rel="stylesheet" href="/brand.css">
+</head>
+<body>
+<div class="app">
+<aside>
+  <div class="brand"><div class="logo" role="img" aria-label="Revo Hospitality Group"></div><div><b>Revo</b><small>Hospitality Group</small></div></div>
+  <div class="towers" aria-label="Control towers" id="towers">
+    <span class="lbl">Control towers</span>
+    <a href="/control">Control center</a>
+    <a href="/controls" class="on" aria-current="page">Controls</a>
+    <a href="/actions" id="acLink">Executive Action Center</a>
+    <a href="/executive">Executive dashboard</a>
+  </div>
+  <div class="adminlink" id="adminLink"></div>
+  <div class="powered">powered by <span class="pulse-mark">pulse</span></div>
+</aside>
+<div class="mnav-bd no-report" id="mnavBd"></div>
+<main>
+  <button class="mnav-btn no-report" id="mnavBtn" type="button" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span></button>
+  <header>
+    <div>
+      <div class="eyebrow">RHG / Controls</div>
+      <h1 id="title">Controls</h1>
+      <div class="period" id="sub">Every control of Finance and Purchasing, its findings, owners and latest run</div>
+    </div>
+    <div class="hdr-side">
+      <div class="hdr-btns"><button class="btn exp" id="pgExport" type="button" title="Excel, PDF or send by email: the overview">Export ▾</button><button class="btn dark" id="reload" type="button">Read again</button></div>
+      <div class="hdr-meta"><span class="pill load" id="pill"><span class="dot"></span><span id="pillText">Reading the controls…</span></span>
+        <span class="sep">|</span><span id="whoami"></span><button class="linkbtn" id="logoutBtn">Sign out</button></div>
+    </div>
+  </header>
+
+  <div class="cf" role="group" aria-label="Filters of every control">
+    <label>Company<select id="fCo"></select></label>
+    <label>Restaurant<select id="fLoc"><option value="">Every restaurant</option></select></label>
+    <label>From<input type="date" id="fFrom"></label>
+    <label>Until<input type="date" id="fTo"></label>
+    <button type="button" class="clr" id="fClr">As each control reads it</button>
+    <span class="msg" id="fMsg"></span>
+  </div>
+  <nav class="ct" id="ctTabs" aria-label="Controls"></nav>
+
+  <section id="vOverview" hidden>
+    <div class="kp" id="ovKpis"></div>
+    <div id="ovGroups"></div>
+  </section>
+  <section id="vTab" hidden>
+    <div class="cs" id="csStrip"></div>
+    <div id="csHost"></div>
+  </section>
+  <section id="vNone" hidden>
+    <div class="card"><h2>No control for your role</h2><p class="hint" style="margin:0">Your role holds none of the controls. An administrator gives them in Administration → Roles, or to you alone in Accounts → Controls.</p></div>
+  </section>
+</main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtN = v => v == null || isNaN(v) ? "–" : Number(v).toLocaleString("en-US");
+let me = null, CSRF = null, T = null, OV = {}, tab = "", frameTimer = null;
+const can = p => (me && me.permissions || []).includes(p);
+const TOWER = {finance: ["/finance/", "Finance"], purchasing: ["/purchasing/", "Purchasing"]};
+const STATE = {problem: "Problem", watch: "Open items", ok: "Nothing open", none: "Not in the registers"};
+async function get(u){ const r = await fetch(u, {credentials: "same-origin"}); const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { location.href = "/login"; throw new Error("signed out"); }
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }
+const when = t => t ? String(t).slice(0, 16).replace("T", " ") : "–";
+
+// ---- the filters: kept for the person in this browser (a convenience; nothing depends on it)
+const F = {company: "", location: "", from: "", to: ""};
+function saveF(){ try { localStorage.setItem("pulse-controls-filters", JSON.stringify(F)); } catch (e) { /* storage off */ } }
+function loadF(){ try { Object.assign(F, JSON.parse(localStorage.getItem("pulse-controls-filters") || "{}")); } catch (e) { /* storage off */ } }
+async function companies(){
+  const fin = (me.permissions || []).some(p => p.startsWith("finance.s."));
+  for (const base of fin ? ["/finance/", "/purchasing/"] : ["/purchasing/", "/finance/"]) {
+    try { const j = await get(base + "api/companies"); if ((j.companies || []).length) return {list: j.companies, def: j.default}; } catch (e) { /* the other tower */ }
+  }
+  return {list: Object.keys(OV.places || {}), def: ""};
+}
+function placesSync(){
+  const locs = (OV.places || {})[F.company] || [];
+  if (F.location && !locs.includes(F.location)) locs.unshift(F.location);
+  $("fLoc").innerHTML = `<option value="">Every restaurant</option>` + locs.map(l => `<option value="${esc(l)}" data-no-i18n>${esc(l)}</option>`).join("");
+  $("fLoc").value = F.location;
+}
+function periodNote(){
+  $("fMsg").textContent = F.from && F.to ? "" : "Period: as each control reads it.";
+  $("fClr").hidden = !(F.from || F.to);
+}
+let fT = null;
+function filtersChanged(){
+  F.company = $("fCo").value; F.location = $("fLoc").value; F.from = $("fFrom").value; F.to = $("fTo").value;
+  if (F.from && F.to && F.from > F.to) { $("fMsg").textContent = "From must come before Until."; return; }
+  saveF(); periodNote();
+  clearTimeout(fT); fT = setTimeout(() => { loadOverview(); if (tab) openFrame(true); }, 250);
+}
+$("fCo").onchange = () => { $("fLoc").value = ""; F.location = ""; F.company = $("fCo").value; placesSync(); filtersChanged(); };
+$("fLoc").onchange = filtersChanged;
+$("fFrom").onchange = $("fTo").onchange = filtersChanged;
+$("fClr").onclick = () => { $("fFrom").value = $("fTo").value = ""; filtersChanged(); };
+
+// ---- the tabs
+function paintTabs(){
+  const by = {}; (OV.overview || []).forEach(o => by[o.key] = o);
+  const btn = (k, label) => { const o = by[k];
+    const n = o && o.state !== "none" ? `<span class="n ${esc(o.state)}">${fmtN(o.lines)}</span>` : "";
+    return `<button type="button" role="tab" data-k="${esc(k)}" aria-selected="${tab === k}" class="${tab === k ? "on" : ""}">${esc(label)}${n}</button>`; };
+  const pr = (OV.overview || []).filter(o => o.state === "problem").length;
+  $("ctTabs").innerHTML = `<div class="cg"><span class="cg-l">All</span><div class="cg-t" role="tablist">${btn("", "Overview").replace("</button>", pr ? `<span class="n problem">${pr}</span></button>` : "</button>")}</div></div>`
+    + T.groups.filter(g => T.tabs.some(t => t.group === g)).map(g => `<div class="cg"><span class="cg-l">${esc(g)}</span><div class="cg-t" role="tablist">${T.tabs.filter(t => t.group === g).map(t => btn(t.key, t.label)).join("")}</div></div>`).join("");
+}
+function tabIntoView(){ const bar = $("ctTabs"), on = bar.querySelector("button.on");
+  if (on && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - 24; }
+$("ctTabs").addEventListener("click", e => { const b = e.target.closest("button[data-k]"); if (b) show(b.dataset.k); });
+function show(k){
+  if (k && !T.tabs.some(t => t.key === k)) k = "";
+  tab = k;
+  if (history.replaceState) history.replaceState(null, "", k ? "#" + k : location.pathname);
+  $("vOverview").hidden = !!k; $("vTab").hidden = !k;
+  $("pgExport").hidden = !!k; $("reload").textContent = k ? "Reload the screen" : "Read again";
+  const t = T.tabs.find(x => x.key === k);
+  $("title").textContent = t ? t.label : "Controls";
+  $("sub").textContent = t ? t.about : "Every control of Finance and Purchasing, its findings, owners and latest run";
+  paintTabs(); tabIntoView();
+  if (k) { paintStrip(); openFrame(false); } else { closeFrame(); paintOverview(); }
+}
+
+// ---- the overview: every control on one line
+async function loadOverview(){
+  $("pill").className = "pill load"; $("pillText").textContent = "Reading the registers…";
+  const qs = new URLSearchParams({overview: "1", company: F.company || "", location: F.location || ""});
+  try { OV = await get("/api/controls?" + qs); }
+  catch (e) { $("pill").className = "pill err"; $("pillText").textContent = e.message; return; }
+  $("pill").className = (OV.errors || []).length ? "pill err" : "pill";
+  $("pillText").textContent = (OV.errors || []).length ? "Not read: " + OV.errors.join("; ").slice(0, 140) : `${T.tabs.length} controls · read ${new Date().toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})}`;
+  const keep = $("fLoc").value; placesSync(); if (keep) $("fLoc").value = keep;
+  paintTabs();
+  if (tab) paintStrip(); else paintOverview();
+}
+function kpi(l, v, s, cls){ return `<div class="card kpi"><div class="l">${esc(l)}</div><div class="v ${cls || ""}">${v}</div><div class="s">${s || ""}</div></div>`; }
+function casesLink(o){
+  if (!OV.can_actions || o.state === "none") return "";
+  const src = (o.sources || [])[0];
+  return `<a class="lk" href="/actions${src ? "#source/" + encodeURIComponent(src) : "#departments"}">Cases ↗</a>`;
+}
+function paintOverview(){
+  const L = OV.overview || [];
+  const reg = L.filter(o => o.state !== "none");
+  // a finding counted by two controls (the registers and their sources) is counted once in the tiles
+  const own = reg.filter(o => !["register", "pregister"].includes(o.key));
+  const tot = k => (own.length ? own : reg).reduce((a, o) => a + (o[k] || 0), 0);
+  $("ovKpis").innerHTML = kpi("Controls with a problem", fmtN(reg.filter(o => o.state === "problem").length), `of ${fmtN(L.length)} you hold`, reg.some(o => o.state === "problem") ? "up" : "")
+    + kpi("Open lines", fmtN(tot("lines")), `${fmtN(tot("cases"))} cases in the Action Center`)
+    + kpi("Past the deadline", fmtN(tot("late")), "lines", tot("late") ? "up" : "")
+    + kpi("Critical", fmtN(tot("critical")), "lines", tot("critical") ? "up" : "");
+  const by = {}; L.forEach(o => (by[o.group] = by[o.group] || []).push(o));
+  $("ovGroups").innerHTML = T.groups.filter(g => by[g]).map(g => `<div class="card" style="margin-bottom:14px"><h2>${esc(g)}</h2><div class="scroll"><table>
+    <tr><th>Control</th><th>State</th><th class="num">Open lines</th><th class="num">Cases</th><th class="num">Late</th><th class="num">Critical</th><th>Owners</th><th>Latest run</th><th>Oldest deadline</th><th></th></tr>
+    ${by[g].map(o => `<tr class="go" tabindex="0" data-k="${esc(o.key)}"><td><b>${esc(o.label)}</b><div class="meta">${esc(TOWER[o.tower][1])}</div></td>
+      <td><span class="sc ${esc(o.state)}">${esc(STATE[o.state])}</span></td>
+      <td class="num">${o.state === "none" ? "–" : fmtN(o.lines)}</td><td class="num">${o.state === "none" ? "–" : fmtN(o.cases)}</td>
+      <td class="num ${o.late ? "up" : ""}">${o.state === "none" ? "–" : fmtN(o.late)}</td><td class="num">${o.state === "none" ? "–" : fmtN(o.critical)}</td>
+      <td class="meta" data-no-i18n>${esc((o.owners || []).join(", ")) || "–"}</td><td class="meta">${esc(when(o.last_run))}</td>
+      <td class="meta">${esc(o.oldest_due || "–")}</td><td>${casesLink(o)}</td></tr>`).join("")}</table></div></div>`).join("")
+    + `<p class="hint">The findings are the open lines of the Finance and Purchasing registers in the Executive Action Center${F.company ? `, for ${esc(F.company)}${F.location ? " · " + esc(F.location) : ""}` : ""}. The controls without a register line (close, fiscal, recipes, documents, data quality) are read in their own tab.</p>`;
+}
+document.addEventListener("click", e => { const r = e.target.closest("tr.go[data-k]"); if (r && !e.target.closest("a")) show(r.dataset.k); });
+document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("tr.go[data-k]")) { e.preventDefault(); show(e.target.dataset.k); } });
+
+// ---- a control: its strip, and its tower's screen in a frame
+function paintStrip(){
+  const t = T.tabs.find(x => x.key === tab); if (!t) return;
+  const o = (OV.overview || []).find(x => x.key === tab) || {state: "none"};
+  const [base, name] = TOWER[t.tower];
+  $("csStrip").innerHTML = `<div><h2>${esc(t.label)} <span class="sc ${esc(o.state)}">${esc(STATE[o.state] || "")}</span></h2><div class="ab">${esc(t.about)}</div></div>
+    ${o.state !== "none" ? `<div class="fig"><span><b>${fmtN(o.lines)}</b> open lines in <b>${fmtN(o.cases)}</b> cases</span>${o.late ? `<span class="up"><b>${fmtN(o.late)}</b> late</span>` : ""}${o.critical ? `<span><b>${fmtN(o.critical)}</b> critical</span>` : ""}${(o.owners || []).length ? `<span class="meta" data-no-i18n>${esc(o.owners.join(", "))}</span>` : ""}<span class="meta">latest run ${esc(when(o.last_run))}</span></div>` : ""}
+    <div class="go">${casesLink(o).replace("Cases ↗", "Cases in the Action Center ↗")}<a class="lk" href="${esc(base + "#" + t.hash)}">Open in ${esc(name)} ↗</a></div>`;
+}
+function frameUrl(t){
+  const [base] = TOWER[t.tower], q = new URLSearchParams({embed: "view"});
+  if (F.company) q.set("company", F.company);
+  if (F.from && F.to) { q.set("mode", "range"); q.set("period", F.from + ".." + F.to); }
+  if (F.location) q.set("loc", F.location);
+  return base + "?" + q + "#" + t.hash;
+}
+function closeFrame(){ clearInterval(frameTimer); $("csHost").innerHTML = ""; }
+function openFrame(again){
+  const t = T.tabs.find(x => x.key === tab); if (!t) return;
+  const url = frameUrl(t), cur = $("csHost").querySelector("iframe");
+  if (cur && cur.dataset.url === url && !again) return;
+  clearInterval(frameTimer);
+  $("csHost").innerHTML = `<p class="fwait" id="fWait">Opening ${esc(t.label)} from ${esc(TOWER[t.tower][1])}…</p><iframe class="frame" title="${esc(t.label)}" data-url="${esc(url)}"></iframe>`;
+  const f = $("csHost").querySelector("iframe");
+  f.onload = () => { const w = $("fWait"); if (w) w.remove(); };
+  f.src = url;
+  // sized to its content, as long as it is open (same site, same sign-in)
+  frameTimer = setInterval(() => {
+    if (!f.isConnected) { clearInterval(frameTimer); return; }
+    try { const h = f.contentDocument.documentElement.scrollHeight; if (h) f.style.height = Math.max(720, h + 16) + "px"; } catch (e) { /* not reachable yet */ }
+  }, 800);
+}
+$("reload").onclick = () => { if (tab) openFrame(true); else loadOverview(); };
+$("pgExport").onclick = () => PulseExport.view($("vOverview"), "Controls · Overview" + (F.company ? " · " + F.company : "") + (F.location ? " · " + F.location : ""));
+window.addEventListener("hashchange", () => { const k = decodeURIComponent(location.hash.slice(1)); if (k !== tab) show(k); });
+
+$("logoutBtn").onclick = async () => {
+  try { await fetch("/api/logout", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": CSRF || ""}, body: "{}"}); } catch (e) {}
+  location.href = "/login?signedout=1";
+};
+(async () => {
+  let s;
+  try { s = await get("/api/session"); } catch (e) { location.href = "/login"; return; }
+  if (!s.user || s.user.must_change) { location.href = "/login"; return; }
+  me = s.user; CSRF = s.user.csrf;
+  $("whoami").textContent = `${me.name || me.username} · ${me.role}`;
+  const held = p => (me.permissions || []).some(x => x.startsWith(p));
+  const tw = $("towers");
+  if (!held("platform.s.control")) { const cc = tw.querySelector('a[href="/control"]'); if (cc) cc.remove(); }
+  if (!held("platform.s.executive.")) { const ex = tw.querySelector('a[href="/executive"]'); if (ex) ex.remove(); }
+  if (!held("platform.s.actions.")) $("acLink").remove();
+  [["purchasing.s.", "/purchasing/", "Purchasing"], ["finance.s.", "/finance/", "Finance"]]
+    .filter(([p]) => held(p)).forEach(([, h, l]) => tw.insertAdjacentHTML("beforeend", `<a href="${h}">${l}</a>`));
+  try { T = await get("/api/controls"); } catch (e) { $("pill").className = "pill err"; $("pillText").textContent = e.message; return; }
+  if (!T.tabs.length) { $("vNone").hidden = false; $("pill").className = "pill"; $("pillText").textContent = "No control"; $("pgExport").hidden = true; return; }
+  loadF();
+  const C = await companies();
+  $("fCo").innerHTML = C.list.map(c => `<option value="${esc(c)}" data-no-i18n>${esc(c)}</option>`).join("");
+  F.company = C.list.includes(F.company) ? F.company : C.list.includes(C.def) ? C.def : C.list[0] || "";
+  $("fCo").value = F.company; $("fFrom").value = F.from || ""; $("fTo").value = F.to || ""; periodNote();
+  show(decodeURIComponent(location.hash.slice(1)));
+  await loadOverview();
+})();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
+<script>
+(() => {
+  const btn = document.getElementById("mnavBtn"), body = document.body;
+  if (!btn) return;
+  const set = open => { body.classList.toggle("mnav-open", open); btn.setAttribute("aria-expanded", open ? "true" : "false"); };
+  btn.addEventListener("click", () => set(!body.classList.contains("mnav-open")));
+  document.getElementById("mnavBd").addEventListener("click", () => set(false));
+  document.querySelector("aside").addEventListener("click", e => { if (e.target.closest("a")) set(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && body.classList.contains("mnav-open")) { set(false); btn.focus(); } });
+  window.addEventListener("resize", () => { if (window.innerWidth > 760) set(false); });
+})();
+</script>
+<script src="/gear.js"></script><!-- the way into Settings (identity) -->
+<script src="/pulse.js"></script><!-- reads the tiles and tables for Export (identity) -->
+<script src="/export.js"></script><!-- Export ▾: Excel, PDF or email (identity) -->
+</body>
+</html>

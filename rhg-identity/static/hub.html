@@ -127,7 +127,7 @@ a.hb-card:hover,a.hb-card:focus-visible{border-color:var(--hb-gold);outline:none
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SVGNS = "http://www.w3.org/2000/svg";
-let me = null, CSRF = null, CAT = [], HELD = new Set(), TREES = [];
+let me = null, CSRF = null, CAT = [], HELD = new Set(), TREES = [], CTL = [];
 async function get(u){ const r = await fetch(u, {credentials: "same-origin"}); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }
 const can = p => !!me && (me.permissions || []).includes(p);
 const holds = pre => [...HELD].some(p => p === pre || p.startsWith(pre + "."));
@@ -137,12 +137,14 @@ const SECTIONS = [
    pick: m => m.app === "platform" && ["control", "executive", "actions"].includes(m.view)},
   {id: "sales", name: "Marketing & Sales", color: "#e07a5f", desc: "Every restaurant's sales from Simphony (location intelligence, menu prices, menu engineering, food cost, channels, SevenRooms, the bonus of every unit) and marketing from nl360: ads, Google and social media.",
    pick: m => m.app === "finance" && ["sales", "marketing"].includes(m.view)},
-  {id: "purchasing", name: "Purchasing", color: "#7fb7a4", desc: "Requisitions and orders, prices and contracts, savings, suppliers and purchasers, and document control: invoices without PO and transfers in transit.",
-   pick: m => m.app === "purchasing"},
+  {id: "controls", name: "Controls", color: "#e8c26a", desc: "Every control of Finance and Purchasing in one place, as tabs: the month-end close, the exceptions, the sales, cash and fiscal reconciliations, stock and menu, documents and data quality.",
+   pick: () => false},
+  {id: "purchasing", name: "Purchasing", color: "#7fb7a4", desc: "Requisitions and orders, prices and contracts, savings, suppliers and purchasers.",
+   pick: m => m.app === "purchasing" && !CTL_VIEWS.purchasing.includes(m.view)},
   {id: "inventory", name: "Inventory", color: "#9b8cd9", desc: "Stock by location, counts and shrinkage, recipes, SKU planning and turnover.",
    pick: m => m.app === "finance" && m.view === "inventory"},
   {id: "finance", name: "Finance", color: "#6aa9d8", desc: "Statements, cash and bank, kartela, fiscal against BC, budget, fixed assets, month-end close and the reconciliations.",
-   pick: m => m.app === "finance" && !["sales", "marketing", "inventory", "people", "opsexec"].includes(m.view)},
+   pick: m => m.app === "finance" && !["sales", "marketing", "inventory", "people", "opsexec"].concat(CTL_VIEWS.finance).includes(m.view)},
   {id: "people", name: "People", color: "#c9a0dc", desc: "Workforce, labour productivity, scheduling and personnel cost by restaurant.",
    pick: m => m.app === "finance" && m.view === "people"},
   {id: "ops", name: "Operations", color: "#c8b273", desc: "Operations and food safety: checklists, temperatures, inspections and what the kitchens and floors report.",
@@ -151,6 +153,9 @@ const SECTIONS = [
    pick: m => m.app === "platform" && ["documents", "tenders"].includes(m.view)},
 ];
 const BASE = {finance: "/finance/", purchasing: "/purchasing/"};
+// the menus of the towers that are tabs of Controls now (pulse → Controls): shown there, not under their tower
+const CTL_VIEWS = {finance: ["closing", "register", "salesrec", "receipts", "billyrec", "emcpriv", "gaps"],
+                   purchasing: ["register", "doccontrol", "feed", "quality"]};
 function hrefOf(m, t){
   if (m.app === "platform") {
     if (m.view === "control") return "/control";
@@ -168,6 +173,12 @@ function build(){
       return ok ? {label: m.label, group: m.group, href: hrefOf(m, null), tabs: tabs.map(t => ({label: t.label, href: hrefOf(m, t)}))} : null;
     }).filter(Boolean);
     if (s.id === "exec" && can("unicorn.use")) items.push({label: "Unicorn", group: "Analyst", href: "/unicorn", tabs: []});
+    if (s.id === "controls") {                   // a menu item per group of Controls, its controls as tabs
+      const groups = [...new Set(CTL.map(t => t.group))];
+      groups.forEach(g => { const ts = CTL.filter(t => t.group === g);
+        items.push({label: g, group: "Controls", href: "/controls#" + encodeURIComponent(ts[0].key), tabs: ts.map(t => ({label: t.label, href: "/controls#" + encodeURIComponent(t.key)}))}); });
+      if (items.length) items.unshift({label: "Overview", group: "Controls", href: "/controls", tabs: []});
+    }
     return {...s, items};
   }).filter(s => s.items.length);
 }
@@ -281,6 +292,7 @@ function strip(){
   $("hbWho").textContent = `${me.name || me.username} · ${me.role}`;
   $("hbGear").hidden = !(me.permissions || []).some(p => /settings|admin\.|reports\.manage/.test(p));
   try { const j = await get("/" + "api/screens"); CAT = j.catalogue || []; HELD = new Set(j.held || []); } catch (e) { CAT = []; }
+  try { CTL = (await get("/" + "api/controls")).tabs || []; } catch (e) { CTL = []; }
   build();
   if (!TREES.length) { $("hbStage").outerHTML = `<p class="hb-empty">Your role does not hold any screen of pulse yet. Ask the administrator (Administration → Roles &amp; permissions).</p>`; return; }
   draw(); strip();

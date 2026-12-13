@@ -26,6 +26,7 @@ import reportcenter
 import screens
 import store
 import actioncenter
+import controls
 import notifications
 import unicorn
 import unicorn_registers as ureg
@@ -304,6 +305,11 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self._send(200, (STATIC / "executive.html").read_bytes(), "text/html; charset=utf-8")
                 return
+            if url.path in ("/controls", "/controls.html"):
+                u = self._user()
+                page = "controls.html" if u and not u.get("must_change") else "login.html"
+                self._send(200, (STATIC / page).read_bytes(), "text/html; charset=utf-8")
+                return
             if url.path in ("/actions", "/actions.html"):
                 u = self._user()
                 page = "actions.html" if u and not u.get("must_change") else "login.html"
@@ -486,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
                     items = [x for x in items if me and me in x["owners"]]
                 items = actioncenter.grouped(items, d["today"], d["settings"])     # one case per control × place × owner
                 self._send(200, {"items": actioncenter.sort_items(items), "stats": actioncenter.stats(items, d["today"]),
-                                 "sources": d["sources"], "errors": d["errors"], "runs": d["runs"], "tabs": tabs,
+                                 "sources": d["sources"], "errors": d["errors"], "runs": d["runs"][:40], "tabs": tabs,
                                  "settings": d["settings"], "departments": actioncenter.DEPARTMENTS,
                                  "severities": actioncenter.SEVERITIES, "me": me, "today": d["today"],
                                  "can_manage": auth.can(user, "actioncenter.manage"),
@@ -496,6 +502,30 @@ class Handler(BaseHTTPRequestHandler):
                                  "can_tower": {"finance": auth.can(user, "finance.actions.manage"),
                                                "purchasing": auth.can(user, "purchasing.actions.manage"),
                                                "unicorn": auth.can(user, "unicorn.decisions.approve")}})
+            elif url.path == "/api/controls":
+                # Controls: the tabs the person holds; with overview=1 each one's findings and latest run
+                q = {k: v[0] for k, v in parse_qs(url.query).items()}
+                if q.get("for"):                               # Admin → Accounts → Controls: an account's tabs
+                    if not auth.can(user, "admin.users.manage"):
+                        self._send(403, {"error": "Your role cannot manage accounts."}); return
+                    row = auth.find(q.get("for"))
+                    if not row:
+                        self._send(404, {"error": "No such user."}); return
+                    role = set(permissions.effective(store.role_permissions(row["role"])))
+                    ov = auth.screens_of(row)
+                    self._send(200, {"tabs": [{"key": c[0], "label": c[1], "group": c[2], "by_role": controls.holds(role, c),
+                                               "state": "add" if c[0] in ov["add"] else "remove" if c[0] in ov["remove"] else ""}
+                                              for c in controls.CONTROLS], "groups": controls.GROUPS, "role": row["role"]})
+                    return
+                tabs = controls.tabs_for(user.get("permissions") or [])
+                out = {"tabs": tabs, "groups": controls.GROUPS}
+                if q.get("overview") == "1" and tabs:
+                    d = actioncenter.collect(user.get("scope"))
+                    out.update(overview=controls.overview(d["items"], d["runs"], tabs, q.get("company") or "", q.get("location") or "",
+                                                          d["today"]),
+                               places=controls.places(d["items"], user.get("scope")), errors=d["errors"], today=d["today"],
+                               can_actions=any(auth.can(user, f"platform.s.actions.{t}") for t in ("executive", "departments", "mine")))
+                self._send(200, out)
             elif url.path == "/api/actions/matrix":
                 if not (auth.can(user, "platform.s.actions.matrix") or auth.can(user, "actioncenter.manage")):
                     self._send(403, {"error": "Your role does not include the responsibility matrix."}); return

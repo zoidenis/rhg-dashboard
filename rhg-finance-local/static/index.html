@@ -926,6 +926,15 @@ html.embed-set body{background:transparent}
 html.embed-set #v-embed > .card{margin-bottom:15px}
 /* settings live in Settings now: the owners' email of the register is set there */
 html:not(.embed-set) #rgSetCard{display:none!important}
+/* inside pulse's Controls (?embed=view#screen): the screen only; Export, Print and Read again stay at the top right */
+html.embed-view aside, html.embed-view .mnav-btn, html.embed-view .mnav-bd, html.embed-view main > .filters,
+html.embed-view main > header > div:first-child, html.embed-view .hdr-meta{display:none!important}
+html.embed-view main > header{justify-content:flex-end;margin:0 0 6px;padding:0;min-height:0;border:0}
+html.embed-view main{padding:2px 2px 30px}
+html.embed-view body{background:transparent}
+nav a.navx{all:unset;cursor:pointer;padding:9px 12px;border-radius:9px;display:flex;justify-content:space-between;align-items:center;font-size:13.5px}
+nav a.navx:hover,nav a.navx:focus-visible{background:rgba(160,216,234,.09)}
+nav a.navx[hidden]{display:none}
 /* Sales → Bonus management (CEO and Administrator) */
 .bn-s{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;border-radius:5px;font-weight:700;font-size:12px;font-variant-numeric:tabular-nums}
 .bn-s.s1,.bn-s.s2{background:var(--up-bg);color:var(--up)}
@@ -960,7 +969,8 @@ table.bn-plan td{padding:3px 4px}
 @media (max-width:640px){#slBnView .card-head{flex-direction:column;align-items:stretch}.bn-ed input,.bn-ed input.note{width:100%}}
 </style>
 <link rel="stylesheet" href="/brand.css">
-<script>if (/[?&]embed=settings(&|$)/.test(location.search)) document.documentElement.classList.add("embed-set");</script><!-- inside Settings: no flash of the whole page -->
+<script>if (/[?&]embed=settings(&|$)/.test(location.search)) document.documentElement.classList.add("embed-set");
+if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classList.add("embed-view");</script><!-- inside Settings: no flash of the whole page -->
 </head>
 <body>
 <div class="app">
@@ -1014,13 +1024,16 @@ table.bn-plan td{padding:3px 4px}
     <button data-view="budget">Budget &amp; forecast</button>
     <button data-view="assets">Fixed assets</button>
 
-    <div class="grp">Control</div>
-    <button data-view="closing">Month-end close <span class="count" id="closeCount">0</span></button>
-    <button data-view="register">Exceptions register <span class="count" id="regCount">0</span></button>
-    <button data-view="salesrec">Simphony ↔ BC</button>
-    <button data-view="receipts">Takings POS ↔ BC</button>
-    <button data-view="billyrec">Simphony ↔ Billy</button>
-    <button data-view="emcpriv">EMC privileges</button>
+    <!-- the controls are a section of their own now (pulse → Controls, Geri 13 Dec 2026): their screens stay views here
+         (addresses, loading, the frames of Controls), only out of the menu -->
+    <div class="grp" id="ctlGrp" hidden>Control</div>
+    <a class="navx" id="ctlNav" href="/controls" hidden>Controls <span aria-hidden="true">↗</span></a>
+    <button data-view="closing" style="display:none">Month-end close <span class="count" id="closeCount">0</span></button>
+    <button data-view="register" style="display:none">Exceptions register <span class="count" id="regCount">0</span></button>
+    <button data-view="salesrec" style="display:none">Simphony ↔ BC</button>
+    <button data-view="receipts" style="display:none">Takings POS ↔ BC</button>
+    <button data-view="billyrec" style="display:none">Simphony ↔ Billy</button>
+    <button data-view="emcpriv" style="display:none">EMC privileges</button>
 
     <div class="grp">System</div>
     <button data-view="gaps">Data quality &amp; reconciliation</button>
@@ -4768,6 +4781,11 @@ const PLATFORM_RIGHT = {view:"finance.view", actions:"finance.actions.manage", s
 function can(p){
   return !!me && ((me.can||[]).includes(p) || (me.permissions||[]).includes(PLATFORM_RIGHT[p] || p));
 }
+// the screens of pulse → Controls held in Finance or Purchasing: the menu's way there shows when one is held
+const CTL_SCREENS = ["finance.s.closing", "finance.s.register", "finance.s.salesrec", "finance.s.receipts", "finance.s.billyrec",
+  "finance.s.emcpriv", "finance.s.gaps", "finance.s.fiscal.fiscal", "finance.s.fiscal.fsales", "finance.s.inventory.discharge",
+  "finance.s.inventory.recipes", "finance.s.sales.sevenrooms", "finance.s.sales.stockstop", "purchasing.s.register",
+  "purchasing.s.doccontrol.nopo", "purchasing.s.doccontrol.transit", "purchasing.s.feed", "purchasing.s.quality"];
 async function loadSession(){
   try{
     const j = await (await fetch("/api/session")).json();
@@ -4775,6 +4793,8 @@ async function loadSession(){
     if(!me){ location.href = "/login"; return false; }
     $("whoami").textContent = `${me.name||me.username} · ${me.role}`;
     $("usersNav").style.display = can("users") ? "" : "none";
+    const ctl = (me.permissions || []).some(p => CTL_SCREENS.includes(p));
+    $("ctlGrp").hidden = $("ctlNav").hidden = !ctl;
     const save = $("saveSettings"); if(save && !can("settings")){ save.disabled = true; save.title = "Your role cannot change thresholds."; }
     if(can("users")) loadUsers();
     return true;
@@ -13247,7 +13267,25 @@ if (!SET_EMBED) {
   urlFilters();
   openFromHash();
   load();
+  if (VIEW_EMBED) embedPlace();
 })();
+// ---------------------------------------------------------------- inside pulse's Controls (identity /controls)
+// Controls opens /finance/?embed=view&company=…&mode=range&period=from..to&loc=…#screen in a frame: the screen only
+// (the menu, the title and the filters hidden; Export, Print and Read again kept), with the company and the period of
+// Controls' filters (urlFilters) and its restaurant set in the screen's own restaurant filter once its list is read.
+const VIEW_EMBED = /[?&]embed=view(&|$)/.test(location.search);
+const EMBED_LOC = {register: "rgLoc", billyrec: "biFLoc", discharge: "dcLocSel"};
+function embedPlace(){
+  const want = (new URLSearchParams(location.search).get("loc") || "").trim().toUpperCase();
+  if (!want) return;
+  let tries = 0;
+  const t = setInterval(() => {
+    const id = EMBED_LOC[currentView().id], sel = id && $(id);
+    if (++tries > 60 || (sel && sel.value)) { clearInterval(t); return; }
+    const o = sel && Array.from(sel.options).find(o => o.value.toUpperCase() === want || o.textContent.trim().toUpperCase() === want);
+    if (o) { sel.value = o.value; sel.dispatchEvent(new Event("change")); clearInterval(t); }
+  }, 500);
+}
 // ---------------------------------------------------------------- Inventory → Location intelligence
 // Every stock location as a small square: stock at the period end and its change, days of cover of
 // the food, beverage and resale stock against target, stock that does not move, recipe coverage of

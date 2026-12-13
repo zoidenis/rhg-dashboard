@@ -186,6 +186,7 @@ async function renderUsers(){
             <td><div class="actions">
               <button class="btn sm" data-edit="${esc(u.username)}">Edit</button>
               <button class="btn sm" data-access="${esc(u.username)}">Access</button>
+              <button class="btn sm" data-ctl="${esc(u.username)}">Controls${(u.screens && (u.screens.add.length + u.screens.remove.length)) ? ` <span class="pill">${u.screens.add.length + u.screens.remove.length}</span>` : ""}</button>
               <button class="btn sm" data-reset="${esc(u.username)}">Reset password</button>
             </div></td>
           </tr>`).join("")}</tbody>
@@ -200,6 +201,7 @@ async function renderUsers(){
           <div class="actions">
             <button class="btn sm" data-edit="${esc(u.username)}">Edit</button>
             <button class="btn sm" data-access="${esc(u.username)}">Access</button>
+            <button class="btn sm" data-ctl="${esc(u.username)}">Controls</button>
             <button class="btn sm" data-reset="${esc(u.username)}">Reset password</button>
           </div>
         </div>`).join("")}</div>
@@ -210,6 +212,43 @@ async function renderUsers(){
     b.onclick = () => accessModal(rows.find(x => x.username === b.dataset.access)));
   $("view").querySelectorAll("[data-reset]").forEach(b =>
     b.onclick = () => resetModal(b.dataset.reset));
+  $("view").querySelectorAll("[data-ctl]").forEach(b =>
+    b.onclick = () => controlsModal(rows.find(x => x.username === b.dataset.ctl)));
+}
+
+/* The tabs of Controls an account sees: those of its role, and some given or taken away for the account alone,
+   without a role made for one person. Applies from the person's next page load. */
+async function controlsModal(u){
+  modal(`<h3 style="margin-bottom:6px">Controls of ${esc(u.name)}</h3>
+    <p class="muted" style="margin:0 0 10px;font-size:13px">The role (<span data-no-i18n>${esc(u.role)}</span>) gives the tabs ticked under
+      Role. For this account alone a tab can be given or taken away; the role itself does not change.</p>
+    <div id="ctBody"><p class="muted">Reading…</p></div>
+    <div class="msg err" id="mmsg"></div>
+    <div class="actions" style="margin-top:16px;justify-content:flex-end">
+      <button class="btn" onclick="close()">Cancel</button>
+      <button class="btn primary" id="csave" disabled>Save</button></div>`, true);
+  let j;
+  try{ j = await api("/api/controls?for=" + encodeURIComponent(u.username)); }
+  catch(e){ $("ctBody").innerHTML = ""; $("mmsg").textContent = e.message; return; }
+  if(!$("ctBody")) return;
+  $("ctBody").innerHTML = `<div class="tablewrap"><table><thead><tr><th>Control</th><th>Role</th><th>This account</th><th>Sees it</th></tr></thead><tbody>
+    ${j.groups.map(g => `<tr><td colspan="4" class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em">${esc(g)}</td></tr>`
+      + j.tabs.filter(t => t.group === g).map(t => `<tr><td>${esc(t.label)}</td><td>${t.by_role ? "✓" : "–"}</td>
+        <td><select data-k="${esc(t.key)}" data-role="${t.by_role ? 1 : 0}"><option value="">As the role</option>
+          <option value="add"${t.state === "add" ? " selected" : ""}>Give it</option><option value="remove"${t.state === "remove" ? " selected" : ""}>Take it away</option></select></td>
+        <td class="sees"></td></tr>`).join("")).join("")}</tbody></table></div>`;
+  const sync = () => $("ctBody").querySelectorAll("select[data-k]").forEach(sel => {
+    const on = sel.value === "add" || (sel.value === "" && sel.dataset.role === "1");
+    sel.closest("tr").querySelector(".sees").innerHTML = on ? "<b>Yes</b>" : '<span class="muted">No</span>'; });
+  sync();
+  $("ctBody").addEventListener("change", () => { sync(); $("csave").disabled = false; });
+  $("csave").onclick = async () => {
+    const pick = v => [...$("ctBody").querySelectorAll("select[data-k]")].filter(x => x.value === v).map(x => x.dataset.k);
+    $("csave").disabled = true;
+    try{ await api("/api/users/"+encodeURIComponent(u.username), {screens: {add: pick("add"), remove: pick("remove")}});
+      close(); say(`Controls of ${u.username} saved. They apply from their next page load.`, "ok"); renderUsers(); }
+    catch(e){ $("mmsg").textContent = e.message; $("csave").disabled = false; }
+  };
 }
 
 const depOf = name => (ROLES.find(r => r.name === name) || {}).department || "";

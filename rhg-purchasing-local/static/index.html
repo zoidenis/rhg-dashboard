@@ -55,7 +55,13 @@ nav button.on,nav button.sub-on{background:rgba(255,255,255,.09);color:#fff;font
 .po-chips button.warn b{color:var(--up)}
 .po-chips button.on.warn b{color:#fff}
 /* embedded in another tower (?embed=stock): the screen only, no menu, header or filters */
-html.embed aside, html.embed main > header, html.embed main > .filters, html.embed #banner, html.embed #printHead{display:none!important}
+html.embed aside, html.embed main > .filters, html.embed #banner, html.embed #printHead, html.embed .mnav-btn, html.embed .mnav-bd,
+html.embed main > header > div:first-child, html.embed .hdr-meta{display:none!important}
+/* Export, Print and Read again stay at the top right (pulse → Controls shows the screens of the towers the same way) */
+html.embed main > header{justify-content:flex-end;margin:0 0 6px;padding:0;min-height:0;border:0}
+nav a.navx{all:unset;cursor:pointer;padding:9px 12px;border-radius:9px;display:flex;justify-content:space-between;align-items:center;font-size:13.5px}
+nav a.navx:hover,nav a.navx:focus-visible{background:rgba(160,216,234,.09)}
+nav a.navx[hidden]{display:none}
 html.embed main{padding:4px 2px 30px}
 html.embed body{background:transparent}
 /* inside pulse's Settings (?embed=settings&cards=…): the cards asked for only */
@@ -619,10 +625,13 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
     <!-- Stock & working capital is a tab of Finance → Inventory now (this view, embedded); #stock still opens it here -->
     <button data-view="stock" style="display:none">Stock &amp; working capital</button>
 
-    <div class="grp">Control</div>
-    <button data-view="register">Exceptions register <span class="count" id="regCount">0</span></button>
-    <button data-view="doccontrol">Document control</button>
-    <button data-view="feed">Posting follow-up</button>
+    <!-- the controls are a section of their own now (pulse → Controls, Geri 13 Dec 2026): their screens stay views here
+         (addresses, loading, the frames of Controls), only out of the menu -->
+    <div class="grp" id="ctlGrp" hidden>Control</div>
+    <a class="navx" id="ctlNav" href="/controls" hidden>Controls <span aria-hidden="true">↗</span></a>
+    <button data-view="register" style="display:none">Exceptions register <span class="count" id="regCount">0</span></button>
+    <button data-view="doccontrol" style="display:none">Document control</button>
+    <button data-view="feed" style="display:none">Posting follow-up</button>
 
     <div class="grp">Performance</div>
     <button data-view="suppliers" data-group="Supplier performance" style="display:none">Supplier performance</button>
@@ -3582,6 +3591,7 @@ async function loadSession(){
     if(!me){ location.href = "/login"; return; }
     $("whoami").textContent = `${me.name||me.username} · ${me.role}`;
     $("usersNav").style.display = can("users") ? "" : "none";
+    $("ctlGrp").hidden = $("ctlNav").hidden = !(me.permissions || []).some(p => /^(finance\.s\.(closing|register|salesrec|receipts|billyrec|emcpriv|gaps)|purchasing\.s\.(register|doccontrol|feed|quality))/.test(p));
     document.querySelectorAll("#saveSettings").forEach(b => { b.disabled = !can("settings");
       if(!can("settings")) b.title = "Your role cannot change thresholds."; });
     if(can("users")) loadUsers();
@@ -6537,12 +6547,27 @@ if (EMBED) document.documentElement.classList.add("embed");
   } catch(e) { $("company").innerHTML = `<option>SALT</option>`; }
   if (EMBED === "settings") { setEmbedStart(); return; }
   if (EMBED) {                 // the screen only: no dashboard read
-    const b = document.querySelector(`#nav button[data-view="${CSS.escape(EMBED)}"]`); if (b) b.click();
+    const v = EMBED === "view" ? (location.hash || "").slice(1).split("/")[0] : EMBED;   // pulse → Controls: ?embed=view#screen
+    const b = document.querySelector(`#nav button[data-view="${CSS.escape(v)}"]`); if (b) b.click();
+    embedPlace(v);
     return;
   }
   openFromHash();
   load(true);
 })();
+
+// the restaurant of Controls' filters (?loc=…) in the screen's own restaurant filter, once its list is read
+function embedPlace(view){
+  const want = (new URLSearchParams(location.search).get("loc") || "").trim().toUpperCase(), id = {register: "rgLoc"}[view];
+  if (!want || !id) return;
+  let tries = 0;
+  const t = setInterval(() => {
+    const sel = $(id);
+    if (++tries > 60 || !sel || sel.value) { clearInterval(t); return; }
+    const o = Array.from(sel.options).find(o => o.value.toUpperCase() === want || o.textContent.trim().toUpperCase() === want);
+    if (o) { sel.value = o.value; sel.dispatchEvent(new Event("change")); clearInterval(t); }
+  }, 500);
+}
 
 // ---------- weekly purchasing report ----------
 let wkJob = null, wkTimer = null;

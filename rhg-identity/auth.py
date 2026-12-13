@@ -13,6 +13,7 @@ import secrets
 import time
 
 import config
+import controls
 import permissions
 import store
 
@@ -127,8 +128,20 @@ def set_lang(username, lang):
     return True
 
 
+def screens_of(row):
+    """The control tabs given to or refused to the account itself (Admin → Accounts → Controls)."""
+    try:
+        raw = row["screens"]
+    except (IndexError, KeyError):
+        raw = None
+    try:
+        return controls.clean_overrides(json.loads(raw)) if raw else {"add": [], "remove": []}
+    except ValueError:
+        return {"add": [], "remove": []}
+
+
 def public(row):
-    perms = permissions.effective(store.role_permissions(row["role"]))
+    perms = permissions.effective(controls.apply_overrides(store.role_permissions(row["role"]), screens_of(row)))
     scope = effective_scope(row)
     if scope != ALL_SCOPE:
         # Unicorn reads the whole group: not for an account limited to some companies or locations.
@@ -137,7 +150,7 @@ def public(row):
             "role": row["role"], "active": bool(row["active"]),
             "must_change": bool(row["must_change"]), "last_login": row["last_login"],
             "permissions": perms, "scope": scope, "lang": lang_of(row),
-            "account_scope": scope_of(row), "role_scope": role_scope(row["role"])}
+            "account_scope": scope_of(row), "role_scope": role_scope(row["role"]), "screens": screens_of(row)}
 
 
 def find(username):
@@ -204,6 +217,10 @@ def update_user(username, patch, actor, ip=""):
         except ValueError as exc:
             return None, str(exc)
         sets.append("scope=?"); args.append(None if sc == ALL_SCOPE else json.dumps(sc))
+
+    if "screens" in patch:                              # control tabs of the account's own
+        ov = controls.clean_overrides(patch["screens"])
+        sets.append("screens=?"); args.append(json.dumps(ov) if ov["add"] or ov["remove"] else None)
 
     if not sets:
         return public(row), None
