@@ -13,7 +13,7 @@
   const RE = /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/;
   const parse = t => String(t || "").split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
   const SEP = " · ";
-  let D = null, pick = "", codes = {}, view = "company", person = "", scope = "";
+  let D = null, pick = "", codes = {}, view = "company", person = "", scopes = [""];
 
   const css = document.createElement("style");
   css.textContent = `
@@ -77,7 +77,22 @@
 #rcCard details.rc-locd>summary{cursor:pointer;font-size:12px;color:var(--sub)}
 #rcCard .rc-off{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:4px 0 0}
 #rcCard .rc-scope{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--sub);font-weight:400}
-#rcCard .rc-scope select{padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);font:inherit;font-size:13px;color:var(--ink);font-weight:600;max-width:100%}
+#rcCard .rc-ms{position:relative;display:inline-block;max-width:100%}
+#rcCard .rc-ms>summary{list-style:none;cursor:pointer;display:inline-flex;gap:8px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:13px;color:var(--ink);font-weight:600;max-width:min(560px,80vw)}
+#rcCard .rc-ms>summary span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rcCard .rc-ms>summary::-webkit-details-marker{display:none}
+#rcCard .rc-ms>summary:focus-visible{outline:2px solid var(--rhg-primary,#0c475e);outline-offset:1px}
+#rcCard .rc-ms .car{color:var(--sub);font-size:11px}
+#rcCard .rc-ms-pop{position:absolute;z-index:30;top:calc(100% + 4px);left:0;width:340px;max-width:86vw;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.18);padding:8px}
+#rcCard .rc-ms-pop input[type=search]{width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:inherit;font-size:13px;margin:0 0 6px}
+#rcCard .rc-ms-list{max-height:320px;overflow:auto}
+#rcCard .rc-ms-list label{display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:6px;font-size:13px;color:var(--ink);font-weight:400;cursor:pointer}
+#rcCard .rc-ms-list label:hover{background:var(--bg)}
+#rcCard .rc-ms-list label.co{font-weight:600;margin-top:4px}
+#rcCard .rc-ms-list label.loc{padding-left:24px}
+#rcCard .rc-ms-list label.all{border-bottom:1px solid var(--line);border-radius:0;padding-bottom:7px;margin-bottom:2px}
+#rcCard .rc-ms-list label[hidden]{display:none}
+#rcCard .rc-ms-foot{display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
 #rcCard .rc-dim{opacity:.6}
 #rcCard .chip.p{font-weight:600}#rcCard .chip.p::before{content:"@";opacity:.6}
 #rcCard .rc-cnt{font-size:11.5px;color:var(--sub);text-align:right;white-space:nowrap}
@@ -213,43 +228,56 @@
     const tip = `${email}${where ? " · " + where : ""}${why.length ? " · " + why.join(", ") : ""}`;
     return `<span class="pc ${side}" title="${esc(tip)}"><button type="button" class="sw" data-sw="${esc(rep.key)}" data-email="${esc(email)}" data-side="${side}"${ok ? "" : " disabled"} aria-label="${esc(n)}: move to ${side === "to" ? "Cc" : "To"}"><span data-no-i18n>${esc(n)}</span>${where ? `<small data-no-i18n>${esc(where)}</small>` : ""}</button>${ok ? `<button type="button" class="x" data-x="${esc(rep.key)}" data-email="${esc(email)}" aria-label="Take ${esc(n)} off ${esc(rep.label)}">×</button>` : ""}</span>`;
   }
-  // the scope the people are shown and changed for: every company's email (""), one company ("SALT") or one
-  // restaurant's own email ("SALT|LIFT")
-  const scopeCo = () => scope.split("|")[0], scopeLoc = () => scope.includes("|") ? scope.split("|")[1] : "";
-  function scopeGetters(rep) {
-    if (!scope) return getters(rep);
-    const dir = dirD(), r = scopeLoc() ? (rep.by_location ? resolveLoc(dir, rep.key, scopeCo(), scopeLoc()) : null) : resolve(dir, rep.key, [scopeCo()]);
-    const out = {}; if (r) { r.to.forEach(e => out[e.toLowerCase()] = {side: "to", cos: [scopeCo()]}); r.cc.forEach(e => out[e.toLowerCase()] = out[e.toLowerCase()] || {side: "cc", cos: [scopeCo()]}); }
+  // the scopes the people are shown and changed for, one or several: every company's email (""), a company ("SALT")
+  // or a restaurant's own email ("SALT|LIFT")
+  const sCo = sc => sc.split("|")[0], sLoc = sc => sc.includes("|") ? sc.split("|")[1] : "";
+  const sLabel = sc => !sc ? "every company" : sLoc(sc) ? sCo(sc) + SEP + lname(sCo(sc), sLoc(sc)) : sc;
+  // the scopes that apply to a report: a restaurant's own email only for the reports cut by restaurant
+  const scopesOf = rep => scopes.filter(sc => !sLoc(sc) || rep.by_location);
+  function getters1(rep, sc) {
+    if (!sc) return getters(rep);
+    const dir = dirD(), r = sLoc(sc) ? resolveLoc(dir, rep.key, sCo(sc), sLoc(sc)) : resolve(dir, rep.key, [sCo(sc)]);
+    const out = {}; if (r) { r.to.forEach(e => out[e.toLowerCase()] = {side: "to", cos: [sc]}); r.cc.forEach(e => out[e.toLowerCase()] = out[e.toLowerCase()] || {side: "cc", cos: [sc]}); }
     return out;
   }
-  // what a change at this scope writes: the report's people by name and taken off (every company), or those of the scope
-  function target(R) {
-    if (!scope) return {to: R.extra.to, cc: R.extra.cc, exclude: R.exclude, set: (k, v) => { if (k === "exclude") R.exclude = v; else R.extra[k] = v; }};
-    const key = Object.keys(R.by).find(x => U(x) === U(scope)) || (scopeLoc() ? scopeCo() + "|" + scopeLoc() : scopeCo());
+  function scopeGetters(rep) {
+    const out = {}, list = scopesOf(rep);
+    list.forEach(sc => Object.entries(getters1(rep, sc)).forEach(([e, o]) => { const x = out[e] = out[e] || {side: o.side, cos: []};
+      if (o.side === "to") x.side = "to"; o.cos.forEach(c => { if (!x.cos.includes(c)) x.cos.push(c); }); }));
+    return out;
+  }
+  // how many places the people of a report are shown for (a name that does not get it in all of them says where)
+  function placesOf(rep) { const list = scopesOf(rep); return list.length === 1 && !list[0] ? companies().length : list.length; }
+  // what a change at one scope writes: the report's people by name and taken off (every company), or those of the scope
+  function target1(R, sc) {
+    if (!sc) return {to: R.extra.to, cc: R.extra.cc, exclude: R.exclude, set: (k, v) => { if (k === "exclude") R.exclude = v; else R.extra[k] = v; }};
+    const key = Object.keys(R.by).find(x => U(x) === U(sc)) || sc;
     const b = R.by[key] = R.by[key] || {to: [], cc: [], exclude: []}; ["to", "cc", "exclude"].forEach(k => b[k] = b[k] || []);
     return {to: b.to, cc: b.cc, exclude: b.exclude, set: (k, v) => { b[k] = v; }};
   }
+  const excludedOf = rep => [...new Set(scopesOf(rep).flatMap(sc => target1(route(rep.key), sc).exclude))];
   function repBlock(rep) {
-    const R = route(rep.key), roles = D.roles || [], ok = allowed(), cos = companies(), G = scopeGetters(rep), all = scope ? 1 : cos.length;
-    if (scopeLoc() && !rep.by_location) return `<div class="rc-rep2 rc-dim" data-rep="${esc(rep.key)}"><div class="rc-rh"><div><b>${esc(rep.label)}</b> <span class="meta">${esc(rep.tower)}</span></div></div>
-      <p class="rc-note">No restaurant email: it goes with ${esc(scopeCo())}'s email (choose ${esc(scopeCo())} above).</p></div>`;
+    const R = route(rep.key), roles = D.roles || [], ok = allowed(), cos = companies(), G = scopeGetters(rep), all = placesOf(rep);
+    if (!scopesOf(rep).length) { const co = [...new Set(scopes.map(sCo))].join(", ");
+      return `<div class="rc-rep2 rc-dim" data-rep="${esc(rep.key)}"><div class="rc-rh"><div><b>${esc(rep.label)}</b> <span class="meta">${esc(rep.tower)}</span></div></div>
+      <p class="rc-note">No restaurant email: it goes with ${esc(co)}'s email (choose ${esc(co)} above).</p></div>`; }
     const line = side => {
       const L = Object.entries(G).filter(([, o]) => o.side === side).sort((a, b) => nameOf(a[0]).localeCompare(nameOf(b[0])));
       return `<div class="rc-line"><span class="k">${side === "to" ? "To" : "Cc"}</span>
-        ${L.map(([e, o]) => pchip(rep, e, side, o.cos.length < all ? o.cos.join(", ") : "", [...new Set(o.cos.flatMap(c => whyOf(rep.key, e, c)))])).join("")}
+        ${L.map(([e, o]) => pchip(rep, e, side, o.cos.length < all ? o.cos.map(sLabel).join(", ") : "", [...new Set(o.cos.flatMap(c => whyOf(rep.key, e, sCo(c), sLoc(c))))])).join("")}
         ${ok ? `<span class="add"><input data-addp="${esc(rep.key)}" data-side="${side}" list="rcAcc" placeholder="+ Add a person" aria-label="Add a person to ${esc(rep.label)}, ${side === "to" ? "To" : "Cc"}" autocomplete="off"></span>` : ""}</div>`;
     };
     const dir = dirD();
-    const locRows = rep.by_location && !scope ? cos.flatMap(c => locsFor(rep.key, c).map(l => [c, l, resolveLoc(dir, rep.key, c, l)])).filter(x => x[2]) : [];
+    const locRows = rep.by_location && scopes.length === 1 && !scopes[0] ? cos.flatMap(c => locsFor(rep.key, c).map(l => [c, l, resolveLoc(dir, rep.key, c, l)])).filter(x => x[2]) : [];
     const opened = REPOPEN.has(rep.key), none = !Object.keys(G).length;
     return `<div class="rc-rep2" data-rep="${esc(rep.key)}">
       <div class="rc-rh"><div><b>${esc(rep.label)}</b> <span class="meta">${esc(rep.tower)}</span>${rep.by_location ? ` <span class="rc-tag">by location</span>` : ""}</div>
         <button type="button" class="lnk" data-roles="${esc(rep.key)}" aria-expanded="${opened}">${opened ? "Hide the roles" : "Roles"}</button></div>
       ${line("to")}${line("cc")}
-      ${none ? `<p class="rc-note">${scopeLoc() ? `Nobody yet: ${esc(lname(scopeCo(), scopeLoc()))} gets no email of its own; add a person to start one.` : "Nobody yet: it goes to the addresses set in its own card."}</p>` : ""}
+      ${none ? `<p class="rc-note">${scopesOf(rep).every(sLoc) ? `Nobody yet: ${esc(scopesOf(rep).map(sLabel).join(", "))} get${scopesOf(rep).length > 1 ? "" : "s"} no email of its own; add a person to start one.` : "Nobody yet: it goes to the addresses set in its own card."}</p>` : ""}
       ${locRows.length ? `<details class="rc-locd"${OPENLOC.has(rep.key) ? " open" : ""} data-locd="${esc(rep.key)}"><summary>${locRows.length} restaurant${locRows.length > 1 ? "s" : ""} also get their own email: ${esc(locRows.map(([c, l]) => lname(c, l)).join(", "))}</summary>
         ${locRows.map(([c, l, x]) => `<div class="rc-line"><span class="k wide" data-no-i18n>${esc(c + SEP + lname(c, l))}</span>${x.to.map(e => pchip(rep, e, "to", "", whyOf(rep.key, e, c, l))).join("")}${x.cc.map(e => pchip(rep, e, "cc", "", whyOf(rep.key, e, c, l))).join("")}</div>`).join("")}</details>` : ""}
-      ${target(R).exclude.length ? `<div class="rc-off"><span class="meta">Taken off${scope ? " here" : ""}:</span> ${target(R).exclude.map(e => `<button type="button" class="pc off" data-back="${esc(rep.key)}" data-email="${esc(e)}" title="${esc(e)} · put back"${ok ? "" : " disabled"}><span data-no-i18n>${esc(nameOf(e))}</span> ↺</button>`).join("")}</div>` : ""}
+      ${excludedOf(rep).length ? `<div class="rc-off"><span class="meta">Taken off${scopes[0] || scopes.length > 1 ? " here" : ""}:</span> ${excludedOf(rep).map(e => `<button type="button" class="pc off" data-back="${esc(rep.key)}" data-email="${esc(e)}" title="${esc(e)} · put back"${ok ? "" : " disabled"}><span data-no-i18n>${esc(nameOf(e))}</span> ↺</button>`).join("")}</div>` : ""}
       ${opened ? `<div class="rc-ed">
         <p class="hint" style="margin:0 0 6px">The roles bring the people above, company by company (People by company and location, below) and the pulse accounts of the roles of Administration. A change here changes who gets this report.</p>
         <div class="rc-sm">Roles of the email list</div>
@@ -267,18 +295,29 @@
       </div>` : ""}</div>`;
   }
   const OPENLOC = new Set();
+  let SCOPEOPEN = false;
   function scopeOptions() {
-    const cos = companies(), opts = [["", "Every company"]];
+    // [[value, label, company]]: every company's email, each company, its restaurants (the list, the registry, those set by name)
+    const cos = companies(), opts = [["", "Every company", ""]];
     cos.forEach(c => {
-      opts.push([c, c]);
+      opts.push([c, c, c]);
       const seen = new Set(), ls = [];
       const add = l => { if (l && !seen.has(U(l))) { seen.add(U(l)); ls.push(l); } };
       Object.keys(locsOf(c)).forEach(add); restOf(c).forEach(r => add(r.key));
       (D.reports || []).forEach(r => byLocs(r.key, c).forEach(add));
-      ls.sort((a, b) => lname(c, a).localeCompare(lname(c, b))).forEach(l => opts.push([c + "|" + l, c + SEP + lname(c, l)]));
+      ls.sort((a, b) => lname(c, a).localeCompare(lname(c, b))).forEach(l => opts.push([c + "|" + l, lname(c, l), c]));
     });
-    if (!opts.some(o => U(o[0]) === U(scope))) scope = "";
-    return opts.map(([v, l]) => `<option value="${esc(v)}"${U(v) === U(scope) ? " selected" : ""}>${esc(l)}</option>`).join("");
+    scopes = scopes.filter(sc => opts.some(o => U(o[0]) === U(sc)));
+    if (!scopes.length) scopes = [""];
+    return opts;
+  }
+  function scopePicker() {
+    const opts = scopeOptions(), on = v => scopes.some(sc => U(sc) === U(v));
+    const text = scopes.length === 1 ? sLabel(scopes[0]).replace(/^every company$/, "Every company") : `${scopes.length} selected: ${scopes.map(sLabel).join(", ")}`;
+    return `<details class="rc-ms" id="rcScopeBox"${SCOPEOPEN ? " open" : ""}><summary aria-label="Companies and restaurants"><span data-no-i18n>${esc(text)}</span><span class="car" aria-hidden="true">▾</span></summary>
+      <div class="rc-ms-pop"><input type="search" id="rcScopeQ" placeholder="Find a company or restaurant" aria-label="Find a company or restaurant" autocomplete="off">
+        <div class="rc-ms-list" role="group" aria-label="Companies and restaurants">${opts.map(([v, l, c]) => `<label class="${!v ? "all" : v.includes("|") ? "loc" : "co"}" data-k="${esc((c + " " + l).toLowerCase())}"><input type="checkbox" data-scope="${esc(v)}"${on(v) ? " checked" : ""}> <span data-no-i18n>${esc(l)}</span></label>`).join("")}</div>
+        <div class="rc-ms-foot"><button type="button" class="lnk" data-scopeall="1">Every company</button><button type="button" class="lnk" data-scopedone="1">Done</button></div></div></details>`;
   }
   // the people that can be added: every pulse account with an email, and every address of the list
   function candidates() {
@@ -328,9 +367,10 @@
         <p class="hint">One list for both towers. For every company, the people in each role; each report goes to the roles set below, one email per company with that company's people. <b>All companies</b> is added to every company (for example a group CFO). A <b>location</b> of a company (a restaurant, the warehouse) can have people of its own: they get an email with only their location's figures for the reports marked <span class="rc-tag">by location</span>. When a company has nobody in the roles of a report, the report keeps the addresses of its own card, as before; a brand's own addresses stay in To of the brand performance email.</p></div>
         <span class="rhg-pill info" style="white-space:nowrap" title="${esc(D.updated_at ? `Saved ${D.updated_at.replace("T", " ").slice(0, 16)}${D.updated_by ? " by " + D.updated_by : ""}; kept in Purchasing` : "Kept in Purchasing")}">${D.updated_at ? "Saved " + esc(new Date(D.updated_at).toLocaleDateString("en-GB", {day: "numeric", month: "short"})) : "Not set yet"}</span></div>
       <div class="rc-h" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Who receives which report</b>
-        <label class="rc-scope">For <select id="rcScope" aria-label="Company or restaurant">${scopeOptions()}</select></label></div>
-      <p class="hint" style="margin:0 0 8px">${scope ? (scopeLoc() ? `The restaurant's own email of the reports cut by restaurant, with only ${esc(lname(scopeCo(), scopeLoc()))}'s figures. People added or taken off here change this email only.` : `${esc(scopeCo())}'s email of every report. People added or taken off here change ${esc(scopeCo())}'s email only.`)
-        : "Every company's email of each report. People added or taken off here change it for every company; choose a company or a restaurant to change only its email."} A click on a name moves it between To and Cc; × takes it off; + Add puts on a pulse account or any address. Saved at once.</p>
+        <span class="rc-scope">For ${scopePicker()}</span></div>
+      <p class="hint" style="margin:0 0 8px">${scopes.length > 1 ? `The emails of ${esc(scopes.map(sLabel).join(", "))}. People added or taken off here change each of them; a restaurant counts only for the reports cut by restaurant.`
+        : scopes[0] ? (sLoc(scopes[0]) ? `The restaurant's own email of the reports cut by restaurant, with only ${esc(sLabel(scopes[0]))}'s figures. People added or taken off here change this email only.` : `${esc(scopes[0])}'s email of every report. People added or taken off here change ${esc(scopes[0])}'s email only.`)
+        : "Every company's email of each report. People added or taken off here change it for every company; choose companies or restaurants (several at once) to change only theirs."} A click on a name moves it between To and Cc; × takes it off; + Add puts on a pulse account or any address. Saved at once.</p>
       <datalist id="rcAcc">${candidates().map(([e, n]) => `<option value="${esc(e)}">${esc(n)}</option>`).join("")}</datalist>
       ${["Purchasing", "Finance"].map(tw => reports.some(r => r.tower === tw) ? `<div class="rc-grp">${esc(tw)}</div>${reports.filter(r => r.tower === tw).map(repBlock).join("")}` : "").join("")}
       <div style="margin:6px 0 0"><button class="mini" id="rcDefault">Every report back to the suggested roles</button></div>
@@ -363,7 +403,17 @@
       const rep = reports.find(r => r.key === b.dataset.repdef), R = route(rep.key);
       R.to = [...rep.default.to]; R.cc = [...rep.default.cc]; persist();
     });
-    if (box.querySelector("#rcScope")) box.querySelector("#rcScope").onchange = e => { scope = e.target.value; keep(); render(); };
+    const sb = box.querySelector("#rcScopeBox");
+    if (sb) {
+      sb.addEventListener("toggle", () => { SCOPEOPEN = sb.open; if (sb.open) { const q = box.querySelector("#rcScopeQ"); if (q) q.focus(); } });
+      box.querySelector("#rcScopeQ").oninput = e => { const q = e.target.value.trim().toLowerCase(); sb.querySelectorAll(".rc-ms-list label").forEach(l => l.hidden = !!q && !l.dataset.k.includes(q)); };
+      sb.querySelectorAll("input[data-scope]").forEach(i => i.onchange = () => {
+        const v = i.dataset.scope;
+        if (!v) scopes = [""];                                       // every company: alone
+        else { scopes = scopes.filter(x => x && U(x) !== U(v)); if (i.checked) scopes.push(v); if (!scopes.length) scopes = [""]; }
+        keep(); render(); const q = box.querySelector("#rcScopeQ"); if (q) q.focus();
+      });
+    }
     box.querySelectorAll("details.rc-locd").forEach(d => d.addEventListener("toggle", () => { if (d.open) OPENLOC.add(d.dataset.locd); else OPENLOC.delete(d.dataset.locd); }));
     box.querySelectorAll(".rc-view button").forEach(b => b.onclick = () => { view = b.dataset.view; keep(); render(); });
     if (box.querySelector("#rcPick")) box.querySelector("#rcPick").onchange = e => { pick = e.target.value; who(); };
@@ -512,25 +562,32 @@
   }
   // ---- the people of a report: move, take off, put back, add (saved at once)
   function persist() { keep(); save(true); }
-  function stillGets(rep, email) {
-    const g = scopeGetters((D.reports || []).find(r => r.key === rep) || {key: rep}); return !!g[String(email).toLowerCase()];
-  }
+  const repOf = k => (D.reports || []).find(r => r.key === k) || {key: k};
   function putOn(rep, email, side) {
-    const R = route(rep), T = target(R), e = String(email).toLowerCase(), other = side === "to" ? "cc" : "to";
-    T.set("exclude", T.exclude.filter(x => x !== e)); T.set(other, T[other].filter(x => x !== e));
-    if (!target(R)[side].includes(e)) T.set(side, [...target(R)[side], e]);
+    const R = route(rep), e = String(email).toLowerCase(), other = side === "to" ? "cc" : "to";
+    scopesOf(repOf(rep)).forEach(sc => { const T = target1(R, sc);
+      T.set("exclude", T.exclude.filter(x => x !== e)); T.set(other, T[other].filter(x => x !== e));
+      const now = target1(R, sc); if (!now[side].includes(e)) T.set(side, [...now[side], e]); });
+  }
+  function takeOff(rep, email) {
+    const R = route(rep), e = String(email).toLowerCase();
+    scopesOf(repOf(rep)).forEach(sc => { const T = target1(R, sc);
+      T.set("to", T.to.filter(x => x !== e)); T.set("cc", T.cc.filter(x => x !== e));
+      const still = !!getters1(repOf(rep), sc)[e], now = target1(R, sc);
+      if (still && !now.exclude.includes(e)) T.set("exclude", [...now.exclude, e]); });
+  }
+  function putBack(rep, email) {
+    const R = route(rep), e = String(email).toLowerCase();
+    scopesOf(repOf(rep)).forEach(sc => { const T = target1(R, sc); T.set("exclude", T.exclude.filter(x => x !== e)); });
   }
   box.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b || !box.contains(b) || b.disabled) return;
     if (b.dataset.roles) { const k = b.dataset.roles; if (REPOPEN.has(k)) REPOPEN.delete(k); else REPOPEN.add(k); keep(); render(); return; }
     if (b.dataset.sw) { putOn(b.dataset.sw, b.dataset.email, b.dataset.side === "to" ? "cc" : "to"); persist(); return; }
-    if (b.dataset.x) {
-      const R = route(b.dataset.x), T = target(R), em = String(b.dataset.email).toLowerCase();
-      T.set("to", T.to.filter(x => x !== em)); T.set("cc", T.cc.filter(x => x !== em));
-      if (stillGets(b.dataset.x, em) && !target(R).exclude.includes(em)) T.set("exclude", [...target(R).exclude, em]);
-      persist(); return;
-    }
-    if (b.dataset.back) { const T = target(route(b.dataset.back)), em = String(b.dataset.email).toLowerCase(); T.set("exclude", T.exclude.filter(x => x !== em)); persist(); }
+    if (b.dataset.x) { takeOff(b.dataset.x, b.dataset.email); persist(); return; }
+    if (b.dataset.back) { putBack(b.dataset.back, b.dataset.email); persist(); return; }
+    if (b.dataset.scopeall) { scopes = [""]; keep(); render(); return; }
+    if (b.dataset.scopedone) { SCOPEOPEN = false; keep(); render(); }
   });
   function addFrom(inp) {
     const v = inp.value.trim(); if (!v) return;
@@ -540,6 +597,7 @@
     putOn(inp.dataset.addp, email, inp.dataset.side); persist();
   }
   box.addEventListener("change", e => { const i = e.target.closest("input[data-addp]"); if (i) addFrom(i); });
+  document.addEventListener("click", e => { const sb = box.querySelector("#rcScopeBox"); if (sb && sb.open && !sb.contains(e.target)) { sb.open = false; SCOPEOPEN = false; } });
   box.addEventListener("keydown", e => { const i = e.target.closest("input[data-addp]"); if (i && e.key === "Enter") { e.preventDefault(); addFrom(i); } });
   // by name on a report, from the person's view
   box.addEventListener("click", e => {
