@@ -71,9 +71,43 @@ def last_error():
     return _cache["error"]
 
 
+def _covers(scope, company, location=""):
+    """An account's access (Administration → Accounts): with a location, does it hold that location of the company;
+    without, does it hold the whole company (an account limited to some locations gets their emails, not the
+    company's)."""
+    comps = (scope or {}).get("companies", "*")
+    if comps != "*" and str(company or "").strip().upper() not in {str(c).strip().upper() for c in comps}:
+        return False
+    locs = next((v for k, v in ((scope or {}).get("locations") or {}).items() if str(k).strip().upper() == str(company or "").strip().upper()), "*")
+    if not location:
+        return locs == "*"
+    return locs != "*" and str(location).strip().upper() in {str(x).strip().upper() for x in locs}
+
+
+def _admin(d, roles, company, location=""):
+    """The pulse accounts of roles of Administration whose access covers the company (or that location of it)."""
+    ap = d.get("admin_people") or {}
+    return [a["email"] for r in roles for a in ap.get(r) or [] if a.get("email") and _covers(a.get("scope"), company, location)]
+
+
+def admin_locations(d, report, company):
+    """The locations of a company that accounts limited to some locations hold, in the roles of Administration of a
+    report: each gets that location's email."""
+    route = (d.get("routing") or {}).get(report) or {}
+    roles = [r for side in ("to", "cc") for r in (route.get("admin") or {}).get(side) or []]
+    out = set()
+    for r in roles:
+        for a in (d.get("admin_people") or {}).get(r) or []:
+            sc = a.get("scope") or {}
+            locs = next((v for k, v in (sc.get("locations") or {}).items() if str(k).strip().upper() == str(company or "").strip().upper()), "*")
+            if locs != "*" and _covers(sc, company, (locs or [""])[0]):
+                out.update(locs)
+    return out
+
+
 def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=True):
     """{"to", "cc", "source"} of one report for the companies it covers (one, or the companies of a brand).
-    The same function sits in Finance's recipients.py; keep the two alike."""
+    The same function sits in both towers' recipients.py; keep the two alike."""
     people = {str(k).strip().upper(): v for k, v in (d.get("people") or {}).items()}
     route = (d.get("routing") or {}).get(report) or {"to": [], "cc": []}
 
@@ -84,7 +118,9 @@ def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=Tr
             for role in roles:
                 out += parse(row.get(role, ""))[0]
         return list(dict.fromkeys(out))
-    to, cc = emails(route.get("to") or []), emails(route.get("cc") or [])
+    adm = route.get("admin") or {}                      # roles of Administration: their accounts covering the company
+    to = emails(route.get("to") or []) + [e for c in companies for e in _admin(d, adm.get("to") or [], c)]
+    cc = emails(route.get("cc") or []) + [e for c in companies for e in _admin(d, adm.get("cc") or [], c)]
     ex = route.get("extra") or {}                       # the people set by name on the report, every company email
     to = list(dict.fromkeys(to + [e for e in ex.get("to") or [] if isinstance(e, str)]))
     cc = list(dict.fromkeys(cc + [e for e in ex.get("cc") or [] if isinstance(e, str)]))
@@ -95,7 +131,6 @@ def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=Tr
         to = general_to or (cc[:1] if promote_cc else [])
     return {"to": to, "cc": [x for x in cc if x not in to], "source": "company"}
 
-
 def resolve(report, companies, general_to=(), general_cc=(), promote_cc=True):
     d = directory()
     if not d:
@@ -105,22 +140,27 @@ def resolve(report, companies, general_to=(), general_cc=(), promote_cc=True):
 
 
 def location_targets_in(d, report, company):
-    """[(location, to, cc)]: the locations of a company that have people in the roles of a report, for
-    the reports cut by location. Nobody in To: the first Cc moves up. Same function in Finance."""
+    """[(location, to, cc)]: the locations of a company that have people in the roles of a report (or accounts of its
+    roles of Administration limited to them), for the reports cut by location. Nobody in To: the first Cc moves up.
+    Same function in both towers."""
     if report not in {"purchasing_daily", "purchasing_weekly", "savings_monthly", "cost_weekly", "sales_weekly", "pl_monthly", "negative_daily", "stockstop_daily", "sevenrooms_daily", "billy_daily"}:
         return []
     route = (d.get("routing") or {}).get(report) or {"to": [], "cc": []}
+    adm = route.get("admin") or {}
     locs = next((v for k, v in (d.get("locations") or {}).items() if str(k).strip().upper() == str(company or "").strip().upper()), {})
+    names = {str(l).strip().upper(): l for l in locs}
+    for l in admin_locations(d, report, company):
+        names.setdefault(str(l).strip().upper(), l)
     out = []
-    for loc, row in sorted(locs.items()):
-        to = list(dict.fromkeys(e for r in route.get("to") or [] for e in parse(row.get(r, ""))[0]))
-        cc = list(dict.fromkeys(e for r in route.get("cc") or [] for e in parse(row.get(r, ""))[0]))
+    for key, loc in sorted(names.items()):
+        row = next((v for k, v in locs.items() if str(k).strip().upper() == key), {})
+        to = list(dict.fromkeys([e for r in route.get("to") or [] for e in parse(row.get(r, ""))[0]] + _admin(d, adm.get("to") or [], company, loc)))
+        cc = list(dict.fromkeys([e for r in route.get("cc") or [] for e in parse(row.get(r, ""))[0]] + _admin(d, adm.get("cc") or [], company, loc)))
         if not to:
             to, cc = cc[:1], cc[1:]
         if to:
             out.append((loc, to, [x for x in cc if x not in to]))
     return out
-
 
 def location_targets(report, company):
     d = directory()

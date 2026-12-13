@@ -39,3 +39,20 @@ def test_a_company_with_nobody_in_the_roles_still_gets_the_people_by_name():
 def test_a_wrong_address_by_name_is_refused():
     with pytest.raises(ValueError):
         recipients.save({"routing": {"cash_daily": {"to": [], "cc": [], "extra": {"to": ["not an email"]}}}}, "geri")
+
+
+ADMIN = {"Sales analyst": [{"email": "lplaku@rhg.al", "scope": {"companies": "*", "locations": {}}},
+                           {"email": "opa@rhg.al", "scope": {"companies": ["SALT"], "locations": {"SALT": ["OPA1", "OPA3"]}}}],
+         "AP & AR accountant": [{"email": "tbm@rhg.al", "scope": {"companies": ["TBM"], "locations": {}}}]}
+
+
+def test_roles_of_administration_go_to_their_accounts_by_access(monkeypatch):
+    monkeypatch.setattr(recipients, "administration", lambda: {"roles": [{"name": n, "department": ""} for n in ADMIN], "people": ADMIN})
+    recipients.save({"routing": {"billy_daily": {"to": [], "cc": [], "admin": {"to": ["Sales analyst"], "cc": ["AP & AR accountant"]}}}}, "geri")
+    assert recipients.load()["routing"]["billy_daily"]["admin"] == {"to": ["Sales analyst"], "cc": ["AP & AR accountant"]}
+    salt = recipients.resolve("billy_daily", ["SALT"], ["card@rhg.al"])
+    assert salt["to"] == ["lplaku@rhg.al"] and salt["cc"] == []            # opa@ holds only two restaurants of SALT
+    tbm = recipients.resolve("billy_daily", ["TBM"])
+    assert tbm["to"] == ["lplaku@rhg.al"] and tbm["cc"] == ["tbm@rhg.al"]
+    assert recipients.location_targets("billy_daily", "SALT") == [("OPA1", ["opa@rhg.al"], []), ("OPA3", ["opa@rhg.al"], [])]
+    assert {r["name"] for r in recipients.public()["admin_roles"]} == set(ADMIN)

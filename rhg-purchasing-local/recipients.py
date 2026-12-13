@@ -102,9 +102,36 @@ def load():
     d.setdefault("locations", {})
     routing = d.get("routing") or {}
     d["routing"] = {k: {"to": list((routing.get(k) or {}).get("to", to)), "cc": list((routing.get(k) or {}).get("cc", cc)),
-                        "extra": _extra((routing.get(k) or {}).get("extra"))}
+                        "extra": _extra((routing.get(k) or {}).get("extra")),
+                        "admin": _admin_roles((routing.get(k) or {}).get("admin"))}
                     for k, _, _, to, cc in REPORTS}
     return d
+
+
+def _admin_roles(v):
+    """The roles of Administration (pulse accounts) a report goes to besides the roles here: {"to": [names], "cc": [names]}."""
+    v = v if isinstance(v, dict) else {}
+    to = [str(r).strip()[:80] for r in dict.fromkeys(v.get("to") or []) if isinstance(r, str) and r.strip()]
+    cc = [str(r).strip()[:80] for r in dict.fromkeys(v.get("cc") or []) if isinstance(r, str) and r.strip() and r.strip() not in to]
+    return {"to": to, "cc": cc}
+
+
+def administration():
+    """{"roles": [{name, department}], "people": {role: [{email, scope}]}} of identity's Administration (through the
+    Action Center's policy, cached); empty when identity cannot be reached."""
+    try:
+        import exreg                                    # here: exreg imports this file
+        p = exreg.policy() or {}
+    except Exception:                                   # noqa: BLE001
+        p = {}
+    people = p.get("admin_people") or {}
+    deps = p.get("admin_departments") or {}
+    return {"roles": [{"name": n, "department": deps.get(n) or ""} for n in sorted(people)], "people": people}
+
+
+def with_admin(d):
+    """The directory with the accounts of the roles of Administration, as resolve_in and location_targets_in read it."""
+    return dict(d, admin_people=administration()["people"])
 
 
 def _extra(v):
@@ -118,7 +145,9 @@ def _extra(v):
 def public():
     """The directory and what it means, for both towers' screens and for Finance's reports."""
     d = load()
+    adm = administration()
     return {"people": d["people"], "locations": d["locations"], "routing": d["routing"], "group": GROUP,
+            "admin_roles": adm["roles"], "admin_people": adm["people"],
             "roles": [{"key": k, "label": label} for k, label in ROLES],
             "reports": [{"key": k, "label": label, "tower": tower, "default": {"to": to, "cc": cc},
                          "by_location": k in LOCATION_REPORTS}
@@ -174,7 +203,7 @@ def save(patch, actor):
                 bad.extend(wrong)
         if bad:
             raise ValueError("Not an email address: " + ", ".join(bad[:8]))
-        routing[k] = {"to": t, "cc": c, "extra": _extra({side: [x.strip().lower() for x in ex.get(side) or [] if isinstance(x, str)]
+        routing[k] = {"to": t, "cc": c, "admin": _admin_roles(r.get("admin")), "extra": _extra({side: [x.strip().lower() for x in ex.get(side) or [] if isinstance(x, str)]
                                                           for side in ("to", "cc")})}
     before = load()
     d = {"people": people, "locations": locations, "routing": routing, "updated_at": datetime.now().isoformat(timespec="seconds"),
@@ -189,9 +218,43 @@ def save(patch, actor):
     return public()
 
 
+def _covers(scope, company, location=""):
+    """An account's access (Administration → Accounts): with a location, does it hold that location of the company;
+    without, does it hold the whole company (an account limited to some locations gets their emails, not the
+    company's)."""
+    comps = (scope or {}).get("companies", "*")
+    if comps != "*" and str(company or "").strip().upper() not in {str(c).strip().upper() for c in comps}:
+        return False
+    locs = next((v for k, v in ((scope or {}).get("locations") or {}).items() if str(k).strip().upper() == str(company or "").strip().upper()), "*")
+    if not location:
+        return locs == "*"
+    return locs != "*" and str(location).strip().upper() in {str(x).strip().upper() for x in locs}
+
+
+def _admin(d, roles, company, location=""):
+    """The pulse accounts of roles of Administration whose access covers the company (or that location of it)."""
+    ap = d.get("admin_people") or {}
+    return [a["email"] for r in roles for a in ap.get(r) or [] if a.get("email") and _covers(a.get("scope"), company, location)]
+
+
+def admin_locations(d, report, company):
+    """The locations of a company that accounts limited to some locations hold, in the roles of Administration of a
+    report: each gets that location's email."""
+    route = (d.get("routing") or {}).get(report) or {}
+    roles = [r for side in ("to", "cc") for r in (route.get("admin") or {}).get(side) or []]
+    out = set()
+    for r in roles:
+        for a in (d.get("admin_people") or {}).get(r) or []:
+            sc = a.get("scope") or {}
+            locs = next((v for k, v in (sc.get("locations") or {}).items() if str(k).strip().upper() == str(company or "").strip().upper()), "*")
+            if locs != "*" and _covers(sc, company, (locs or [""])[0]):
+                out.update(locs)
+    return out
+
+
 def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=True):
     """{"to", "cc", "source"} of one report for the companies it covers (one, or the companies of a brand).
-    The same function sits in Finance's recipients.py; keep the two alike."""
+    The same function sits in both towers' recipients.py; keep the two alike."""
     people = {str(k).strip().upper(): v for k, v in (d.get("people") or {}).items()}
     route = (d.get("routing") or {}).get(report) or {"to": [], "cc": []}
 
@@ -202,7 +265,9 @@ def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=Tr
             for role in roles:
                 out += parse(row.get(role, ""))[0]
         return list(dict.fromkeys(out))
-    to, cc = emails(route.get("to") or []), emails(route.get("cc") or [])
+    adm = route.get("admin") or {}                      # roles of Administration: their accounts covering the company
+    to = emails(route.get("to") or []) + [e for c in companies for e in _admin(d, adm.get("to") or [], c)]
+    cc = emails(route.get("cc") or []) + [e for c in companies for e in _admin(d, adm.get("cc") or [], c)]
     ex = route.get("extra") or {}                       # the people set by name on the report, every company email
     to = list(dict.fromkeys(to + [e for e in ex.get("to") or [] if isinstance(e, str)]))
     cc = list(dict.fromkeys(cc + [e for e in ex.get("cc") or [] if isinstance(e, str)]))
@@ -213,28 +278,32 @@ def resolve_in(d, report, companies, general_to=(), general_cc=(), promote_cc=Tr
         to = general_to or (cc[:1] if promote_cc else [])
     return {"to": to, "cc": [x for x in cc if x not in to], "source": "company"}
 
-
 def resolve(report, companies, general_to=(), general_cc=(), promote_cc=True):
-    return resolve_in(load(), report, companies, general_to, general_cc, promote_cc)
+    return resolve_in(with_admin(load()), report, companies, general_to, general_cc, promote_cc)
 
 
 def location_targets_in(d, report, company):
-    """[(location, to, cc)]: the locations of a company that have people in the roles of a report, for
-    the reports cut by location. Nobody in To: the first Cc moves up. Same function in Finance."""
+    """[(location, to, cc)]: the locations of a company that have people in the roles of a report (or accounts of its
+    roles of Administration limited to them), for the reports cut by location. Nobody in To: the first Cc moves up.
+    Same function in both towers."""
     if report not in {"purchasing_daily", "purchasing_weekly", "savings_monthly", "cost_weekly", "sales_weekly", "pl_monthly", "negative_daily", "stockstop_daily", "sevenrooms_daily", "billy_daily"}:
         return []
     route = (d.get("routing") or {}).get(report) or {"to": [], "cc": []}
+    adm = route.get("admin") or {}
     locs = next((v for k, v in (d.get("locations") or {}).items() if str(k).strip().upper() == str(company or "").strip().upper()), {})
+    names = {str(l).strip().upper(): l for l in locs}
+    for l in admin_locations(d, report, company):
+        names.setdefault(str(l).strip().upper(), l)
     out = []
-    for loc, row in sorted(locs.items()):
-        to = list(dict.fromkeys(e for r in route.get("to") or [] for e in parse(row.get(r, ""))[0]))
-        cc = list(dict.fromkeys(e for r in route.get("cc") or [] for e in parse(row.get(r, ""))[0]))
+    for key, loc in sorted(names.items()):
+        row = next((v for k, v in locs.items() if str(k).strip().upper() == key), {})
+        to = list(dict.fromkeys([e for r in route.get("to") or [] for e in parse(row.get(r, ""))[0]] + _admin(d, adm.get("to") or [], company, loc)))
+        cc = list(dict.fromkeys([e for r in route.get("cc") or [] for e in parse(row.get(r, ""))[0]] + _admin(d, adm.get("cc") or [], company, loc)))
         if not to:
             to, cc = cc[:1], cc[1:]
         if to:
             out.append((loc, to, [x for x in cc if x not in to]))
     return out
 
-
 def location_targets(report, company):
-    return location_targets_in(load(), report, company)
+    return location_targets_in(with_admin(load()), report, company)

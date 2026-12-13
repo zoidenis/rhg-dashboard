@@ -52,6 +52,7 @@
 #rcCard .chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;border-radius:999px;padding:2px 9px;background:var(--bg);border:1px solid var(--line);white-space:nowrap}
 #rcCard .chip.to{background:var(--down-bg);color:var(--down);border-color:transparent;font-weight:600}
 #rcCard .chip.cc{background:var(--warn-bg);color:var(--warn);border-color:transparent;font-weight:600}
+#rcCard .chip.a{border:1px dashed currentColor}
 #rcCard .chip.p{font-weight:600}#rcCard .chip.p::before{content:"@";opacity:.6}
 #rcCard .rc-cnt{font-size:11.5px;color:var(--sub);text-align:right;white-space:nowrap}
 #rcCard .rc-cnt .ed{color:var(--rhg-primary,#0c475e);font-weight:600}
@@ -134,15 +135,36 @@
   // ---- the reports: one line each (its roles and people by name as chips, who gets it), Edit opens it
   const short = r => r.label.split(SEP)[0];
   const dirD = () => ({people: D.people || {}, locations: D.locations || {}, routing: D.routing || {}});
+  // roles of Administration (pulse accounts, identity): an account gets the company's email when its access holds the
+  // whole company, a location's email when it is limited to some locations of it (the servers' _covers)
+  const U = x => String(x || "").trim().toUpperCase();
+  function covers(sc, c, l) {
+    const comps = (sc || {}).companies ?? "*";
+    if (comps !== "*" && !comps.map(U).includes(U(c))) return false;
+    const L = Object.entries((sc || {}).locations || {}).find(([k]) => U(k) === U(c)), locs = L ? L[1] : "*";
+    return !l ? locs === "*" : locs !== "*" && locs.map(U).includes(U(l));
+  }
+  const adminEm = (roles, c, l) => roles.flatMap(r => ((D.admin_people || {})[r] || []).filter(a => a.email && covers(a.scope, c, l)).map(a => a.email.toLowerCase()));
+  function adminLocs(rep, c) {
+    const R = route(rep), out = new Set();
+    [...R.admin.to, ...R.admin.cc].forEach(r => ((D.admin_people || {})[r] || []).forEach(a => {
+      const L = Object.entries((a.scope || {}).locations || {}).find(([k]) => U(k) === U(c));
+      if (L && L[1] !== "*" && covers(a.scope, c, L[1][0])) L[1].forEach(x => out.add(x)); }));
+    return [...out];
+  }
+  const locsFor = (rep, c) => { const have = Object.keys(locsOf(c)), up = have.map(U);
+    return [...have, ...adminLocs(rep, c).filter(l => !up.includes(U(l)))].sort(); };
   const REPOPEN = new Set();
-  const route = k => { const R = (D.routing || {})[k] = (D.routing || {})[k] || {to: [], cc: []}; R.extra = R.extra || {to: [], cc: []}; return R; };
+  const route = k => { const R = (D.routing || {})[k] = (D.routing || {})[k] || {to: [], cc: []}; R.extra = R.extra || {to: [], cc: []};
+    R.admin = R.admin || {to: [], cc: []}; return R; };
   function repBlock(rep) {
     const R = route(rep.key), roles = D.roles || [], ok = allowed();
     const chips = (side) => [...R[side].map(k => roles.find(r => r.key === k)).filter(Boolean).map(r => `<span class="chip ${side}" title="${esc(r.label)}">${esc(short(r))}</span>`),
+      ...R.admin[side].map(n => `<span class="chip ${side} a" title="Role of Administration: its pulse accounts">${esc(n)}</span>`),
       ...R.extra[side].map(e => `<span class="chip p" title="By name">${esc(e)}</span>`)].join("") || `<span class="meta">–</span>`;
     const dir = dirD(), cos = companies();
     const per = cos.map(c => { const r = resolve(dir, rep.key, [c]); return r ? `${esc(c)} ${r.to.length + r.cc.length}` : ""; }).filter(Boolean);
-    const locs = rep.by_location ? cos.reduce((n, c) => n + Object.keys(locsOf(c)).filter(l => resolveLoc(dir, rep.key, c, l)).length, 0) : 0;
+    const locs = rep.by_location ? cos.reduce((n, c) => n + locsFor(rep.key, c).filter(l => resolveLoc(dir, rep.key, c, l)).length, 0) : 0;
     const counts = (per.length ? "People: " + per.join(" · ") : "its own card's addresses") + (locs ? ` · ${locs} location email${locs > 1 ? "s" : ""}` : "");
     const opened = REPOPEN.has(rep.key);
     return `<details class="rc-rep" data-k="rep:${esc(rep.key)}"${opened ? " open" : ""}><summary>
@@ -155,6 +177,13 @@
           return `<div class="rc-role"><span>${esc(r.label)}<div class="meta">${n ? `${n} ${n === 1 ? "person" : "people"}` : "nobody in this role"}</div></span>
             <span class="seg" role="group" aria-label="${esc(rep.label)}: ${esc(r.label)}">${[["", "–"], ["to", "To"], ["cc", "Cc"]].map(([x, l]) =>
               `<button type="button" class="v-${x}" data-rep="${esc(rep.key)}" data-role="${esc(r.key)}" data-v="${x}" aria-pressed="${v === x}"${ok ? "" : " disabled"}>${l}</button>`).join("")}</span></div>`; }).join("")}</div>
+        <div class="rc-sm">Roles of Administration · pulse accounts</div>
+        ${(D.admin_roles || []).length ? `<div class="rc-roles">${D.admin_roles.map(a => { const v = R.admin.to.includes(a.name) ? "to" : R.admin.cc.includes(a.name) ? "cc" : "", n = ((D.admin_people || {})[a.name] || []).length;
+          return `<div class="rc-role"><span><span data-no-i18n>${esc(a.name)}</span><div class="meta">${n ? `${n} account${n === 1 ? "" : "s"}` : "no account in this role"}${a.department ? " · " + esc(a.department) : ""}</div></span>
+            <span class="seg" role="group" aria-label="${esc(rep.label)}: ${esc(a.name)}">${[["", "–"], ["to", "To"], ["cc", "Cc"]].map(([x, l]) =>
+              `<button type="button" class="v-${x}" data-rep="${esc(rep.key)}" data-arole="${esc(a.name)}" data-v="${x}" aria-pressed="${v === x}"${ok ? "" : " disabled"}>${l}</button>`).join("")}</span></div>`; }).join("")}</div>
+          <p class="hint" style="margin:-4px 0 8px">An account gets the company's email when its access holds the whole company, and a restaurant's own email when it is limited to some restaurants (Administration → Accounts → Access).</p>`
+          : `<p class="hint" style="margin:0 0 8px">The roles of Administration could not be read just now.</p>`}
         <div class="rc-sm">People by name</div>
         <div class="rc-ex"><label>To, besides the roles<input data-ex="${esc(rep.key)}" data-side="to" value="${esc(R.extra.to.join(", "))}" placeholder="name@rhg.al, other@rhg.al"${ok ? "" : " disabled"}></label>
           <label>Cc, besides the roles<input data-ex="${esc(rep.key)}" data-side="cc" value="${esc(R.extra.cc.join(", "))}" placeholder="name@rhg.al"${ok ? "" : " disabled"}></label></div>
@@ -169,7 +198,7 @@
     companies().forEach(c => {
       const r = resolve(dir, rep.key, [c]);
       rows.push(`<tr><td><b>${esc(c)}</b></td><td style="white-space:normal">${r ? esc(r.to.join(", ")) || gen("its own card's To (else the first Cc)") : gen("the addresses in its own card")}</td><td style="white-space:normal">${r ? esc(r.cc.join(", ")) || "–" : gen("its own card's Cc")}</td></tr>`);
-      if (rep.by_location) Object.keys(locsOf(c)).sort().forEach(l => { const x = resolveLoc(dir, rep.key, c, l);
+      if (rep.by_location) locsFor(rep.key, c).forEach(l => { const x = resolveLoc(dir, rep.key, c, l);
         if (x) rows.push(`<tr><td>${esc(c + SEP + lname(c, l))}</td><td style="white-space:normal">${esc(x.to.join(", "))}</td><td style="white-space:normal">${esc(x.cc.join(", ")) || "–"}</td></tr>`); });
     });
     return rows.join("");
@@ -188,6 +217,7 @@
     Object.values(dir.people).forEach(p => Object.values(p).forEach(add));
     Object.values(dir.locations).forEach(L => Object.values(L).forEach(p => Object.values(p).forEach(add)));
     Object.values(dir.routing).forEach(R => ["to", "cc"].forEach(s => ((R.extra || {})[s] || []).forEach(add)));
+    Object.values(D.admin_people || {}).forEach(L => L.forEach(a => add(a.email || "")));
     return [...out].sort();
   }
   function render() {
@@ -235,7 +265,13 @@
       if (REPOPEN.has(k)) REPOPEN.delete(k); else REPOPEN.add(k);
       keep(); render(); const d = box.querySelector(`details[data-k="rep:${CSS.escape(k)}"] > summary`); if (d) d.focus({preventScroll: true});
     });
-    box.querySelectorAll(".seg button[data-rep]").forEach(b => b.onclick = () => {
+    box.querySelectorAll(".seg button[data-arole]").forEach(b => b.onclick = () => {
+      const R = route(b.dataset.rep), role = b.dataset.arole;
+      R.admin.to = R.admin.to.filter(x => x !== role); R.admin.cc = R.admin.cc.filter(x => x !== role);
+      if (b.dataset.v) R.admin[b.dataset.v].push(role);
+      keep(); render(); msg("Changed; Save recipients to keep it.");
+    });
+    box.querySelectorAll(".seg button[data-role]").forEach(b => b.onclick = () => {
       const R = route(b.dataset.rep), role = b.dataset.role;
       R.to = R.to.filter(x => x !== role); R.cc = R.cc.filter(x => x !== role);
       if (b.dataset.v) R[b.dataset.v].push(role);
@@ -304,7 +340,7 @@
       else if (v) (people[c] = people[c] || {})[i.dataset.role] = v;
     });
     (D.reports || []).forEach(r => { const R = route(r.key);
-      routing[r.key] = {to: [...R.to], cc: [...R.cc], extra: {to: [...R.extra.to], cc: [...R.extra.cc]}}; });
+      routing[r.key] = {to: [...R.to], cc: [...R.cc], admin: {to: [...R.admin.to], cc: [...R.admin.cc]}, extra: {to: [...R.extra.to], cc: [...R.extra.cc]}}; });
     return {people, locations, routing};
   }
   // keep what was typed before the card is drawn again
@@ -314,15 +350,16 @@
     const P = {}; Object.entries(dir.people).forEach(([k, v]) => P[k.toUpperCase()] = v);
     const R = dir.routing[rep] || {to: [], cc: []};
     const em = roles => [...new Set([...cos, D.group || "*"].flatMap(c => roles.flatMap(r => parse((P[String(c).toUpperCase()] || {})[r]).filter(x => RE.test(x)))))];
-    const ex = R.extra || {to: [], cc: []};
-    const to = [...new Set([...em(R.to), ...(ex.to || [])])], cc = [...new Set([...em(R.cc), ...(ex.cc || [])])];
+    const ex = R.extra || {to: [], cc: []}, ad = R.admin || {to: [], cc: []};
+    const to = [...new Set([...em(R.to), ...cos.flatMap(c => adminEm(ad.to || [], c, "")), ...(ex.to || [])])];
+    const cc = [...new Set([...em(R.cc), ...cos.flatMap(c => adminEm(ad.cc || [], c, "")), ...(ex.cc || [])])];
     if (!to.length && !cc.length) return null;
     return {to, cc: cc.filter(x => !to.includes(x))};
   }
   function resolveLoc(dir, rep, c, l) {
-    const L = ((dir.locations[c] || {})[l]) || {}, R = dir.routing[rep] || {to: [], cc: []};
+    const L = ((dir.locations[c] || {})[l]) || {}, R = dir.routing[rep] || {to: [], cc: []}, ad = R.admin || {to: [], cc: []};
     const em = roles => [...new Set(roles.flatMap(r => parse(L[r]).filter(x => RE.test(x))))];
-    let to = em(R.to), cc = em(R.cc);
+    let to = [...new Set([...em(R.to), ...adminEm(ad.to || [], c, l)])], cc = [...new Set([...em(R.cc), ...adminEm(ad.cc || [], c, l)])];
     if (!to.length) { to = cc.slice(0, 1); cc = cc.slice(1); }
     return to.length ? {to, cc: cc.filter(x => !to.includes(x))} : null;
   }
@@ -365,6 +402,12 @@
         companies().forEach(c => { if (has(P[c.toUpperCase()], role)) where.push(c);
           if (rep.by_location) Object.keys(locsOf(c)).forEach(l => { if (has(locsOf(c)[l], role)) where.push(c + SEP + lname(c, l) + " (its own email)"); }); });
         if (where.length) { sides.add(side); why.push(`${side === "to" ? "To" : "Cc"} as ${esc(rl(role))}: ${esc(where.join(", "))}`); }
+      }));
+      ["to", "cc"].forEach(side => ((R.admin || {})[side] || []).forEach(role => {
+        const where = [], mine = ((D.admin_people || {})[role] || []).filter(a => (a.email || "").toLowerCase() === me);
+        mine.forEach(a => companies().forEach(c => { if (covers(a.scope, c, "")) where.push(c);
+          else if (rep.by_location) adminLocs(rep.key, c).forEach(l => { if (covers(a.scope, c, l)) where.push(c + SEP + lname(c, l) + " (its own email)"); }); }));
+        if (where.length) { sides.add(side); why.push(`${side === "to" ? "To" : "Cc"} as ${esc(role)} (pulse account): ${esc(where.join(", "))}`); }
       }));
       ["to", "cc"].forEach(side => { if (((R.extra || {})[side] || []).includes(me)) { sides.add(side); why.push(`${side === "to" ? "To" : "Cc"} by name: every company`); } });
       const gets = sides.size ? ["to", "cc"].filter(x => sides.has(x)).map(x => `<span class="chip ${x}">${x === "to" ? "To" : "Cc"}</span>`).join(" ") : `<span class="meta">–</span>`;
