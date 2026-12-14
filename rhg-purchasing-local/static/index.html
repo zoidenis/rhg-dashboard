@@ -1830,8 +1830,14 @@ function showLoading(on){
     const t = await this.clone().text();
     try { return JSON.parse(t); }
     catch (e) {
-      if (/^\s*</.test(t) || this.status >= 500)
-        throw new Error(`the server did not answer in time (HTTP ${this.status}). A long period is read from Business Central once and then kept: try again in a minute.`);
+      if (/^\s*</.test(t) || this.status >= 500) {
+        // 502/503: the tower was not there (restarting after a deploy); 504: it did not answer in time
+        const e = new Error(this.status === 502 || this.status === 503
+          ? `the tower was restarting (HTTP ${this.status}), as after a deploy: the screen asks again in a few seconds.`
+          : `the server did not answer in time (HTTP ${this.status}). A long period is read from Business Central once and then kept: try again in a minute.`);
+        e.transient = [502, 503, 504].includes(this.status);
+        throw e;
+      }
       return plain.call(this);
     }
   };
@@ -2902,7 +2908,7 @@ $("ihExp").onclick = () => {
 // ---------- suppliers ----------
 // Supplier performance (/api/suppliers/summary, suppliers.py): invoices less credit memos, every line, excluding VAT,
 // read in the background for the period and the comparison chosen above
-var supData = null, supKey = "", supTimer = null, supSort = "net", supDir = -1;
+var supData = null, supKey = "", supTimer = null, supSort = "net", supDir = -1, supRetry = 0;
 function renderSuppliers(){ if ($("v-suppliers").classList.contains("on")) loadSup(false); }
 async function loadSup(force){
   const q = params();
@@ -2918,8 +2924,18 @@ async function loadSup(force){
       supTimer = setTimeout(() => { if (params() === q && $("v-suppliers").classList.contains("on")) loadSup(false); }, 3000);
       return;
     }
-    supData = j; supKey = q; supRender();
-  } catch (e) { $("supStatus").textContent = "Could not read: " + e.message; }
+    supData = j; supKey = q; supRetry = 0; supRender();
+  } catch (e) {
+    // the tower restarting (a deploy) or the proxy giving up: ask again on its own, a few times (14 Dec 2026)
+    if (e.transient && supRetry < 12) {
+      supRetry++;
+      $("supStatus").textContent = `Could not read: ${e.message} Asking again (${supRetry})…`;
+      supTimer = setTimeout(() => { if (params() === q && $("v-suppliers").classList.contains("on")) loadSup(false); }, 5000);
+      return;
+    }
+    supRetry = 0;
+    $("supStatus").textContent = "Could not read: " + e.message;
+  }
 }
 const supPct = v => v == null ? "–" : `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v), 1)}%</span>`;
 const SUP_NOTE = {concentration: "Concentration risk: test a second source", credit: "Credit notes: check quality or pricing", new: "New supplier"};
