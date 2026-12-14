@@ -683,6 +683,7 @@ tr.ps-chg td{background:color-mix(in srgb,var(--accent) 6%,transparent)} tr.ps-c
 #meItems td.w,#meActs td.w{white-space:normal;min-width:220px;max-width:420px}
 .dc-c-not_received{background:var(--up)}.dc-c-over{background:var(--up);opacity:.5}.dc-c-not_used{background:var(--warn)}
 .dc-c-under{background:var(--warn);opacity:.5}.dc-c-from_stock{background:var(--prev)}.dc-c-ok{background:var(--down)}
+.dc-dhead{margin:0 0 12px}.dc-dhead b{font-weight:600}
 .dc-pair{font-size:11.5px;color:var(--sub)}
 #dcActs td.w,#dcLines td.w{white-space:normal;min-width:260px;max-width:460px}#dcActs td.it,#dcLines td.it{white-space:normal;min-width:180px}
 .ty-st.count{color:var(--up);background:var(--card);border:1px solid var(--up)}
@@ -1667,7 +1668,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
       <div class="il-lg" id="dcLegend" style="margin:0 0 4px"></div>
       <div id="dcGrid"></div></div>
     <div class="card"><div class="card-head"><div><h2>Recipe interventions</h2>
-      <p class="hint">One line per thing to change, the paired codes first (a recipe code with the code the location receives instead), then by value. Value at item unit cost, estimated.</p></div></div>
+      <p class="hint">One line per thing to change, the paired codes first (a recipe code with the code the location receives instead), then by value. Value at item unit cost, estimated. Click a line for its movements in Business Central.</p></div></div>
       <div class="scroll"><table id="dcActs"></table></div><p class="meta" id="dcActsMore"></p></div>
     <div class="card"><div class="card-head"><div><h2>Lines</h2><p class="hint" id="dcLinesNote"></p></div></div>
       <div class="sk-chips" id="dcChips"></div>
@@ -12520,7 +12521,7 @@ function renderDischarge(){
   // interventions
   const acts = d.interventions.filter(a => !loc || a.location === loc);
   $("dcActs").innerHTML = acts.length ? `<tr><th>Location</th><th>Signal</th><th>Item</th><th>What to do</th><th>Recipes</th><th class="num">Value</th></tr>` +
-    acts.slice(0, 60).map(a => `<tr><td>${esc(a.location)}</td><td>${dcSt1(a.status)}</td><td class="it"><b>${esc(a.item)}</b> ${esc(a.desc)}${a.pair ? `<div class="dc-pair">↔ ${esc(a.pair)} ${esc((d.lines.find(x => x.item === a.pair && x.location === a.location) || {}).desc || "")}</div>` : ""}</td>
+    acts.slice(0, 60).map(a => `<tr data-pulse="dcline|${esc(a.location)}|${esc(a.item)}" tabindex="0" style="cursor:pointer" title="The movements in Business Central"><td>${esc(a.location)}</td><td>${dcSt1(a.status)}</td><td class="it"><b>${esc(a.item)}</b> ${esc(a.desc)}${a.pair ? `<div class="dc-pair">↔ ${esc(a.pair)} ${esc((d.lines.find(x => x.item === a.pair && x.location === a.location) || {}).desc || "")}</div>` : ""}</td>
       <td class="w">${esc(a.action)}</td><td class="meta">${esc(a.recipes.slice(0, 3).join(", "))}${a.recipes.length > 3 ? " …" : ""}</td><td class="num">${a.value ? dcM(Math.abs(a.value)) : ""}</td></tr>`).join("")
     : `<tr><td class="meta">Nothing to change in the recipes${loc ? " at " + esc(loc) : ""} for this period.</td></tr>`;
   $("dcActsMore").textContent = acts.length > 60 ? `${fmt(acts.length - 60)} more in the Excel file.` : "";
@@ -12544,6 +12545,83 @@ function renderDischarge(){
     : `<tr><td class="meta">Company-wide, every code discharged is received and in line.</td></tr>`;
   $("dcDefs").innerHTML = Object.values(d.definitions).map(t => `<p style="margin:0 0 8px">${esc(t)}</p>`).join("");
 }
+// one line in detail (Geri, 14 Dec 2026): a row of the interventions or of the lines opens its movements in BC (the code and
+// its paired code at the location): by kind, by day, the recipes that discharge it, the documents, the last receipt
+Pulse.on("dcline", v => { const i = v.indexOf("|"); dcLinePop(v.slice(0, i), v.slice(i + 1)); });
+const DC_DOC = {receipt: "Purchase receipt", purchase_return: "Return to vendor", transfer_in: "Transfer in", transfer_out: "Transfer out",
+  output: "Assembly output", adj_pos: "Adjustment", adj_neg: "Adjustment", sale_return: "Sales return", other: "Other"};
+function dcLinePop(loc, item, refresh){
+  const x = dcData && dcData.lines.find(l => l.location === loc && l.item === item);
+  Pulse.pop({title: esc(`${item}${x && x.desc ? " · " + x.desc : ""}`), sub: esc(`${loc}${dcData ? ` · ${dcData.from} to ${dcData.as_of} (${dcData.period} days)` : ""}`),
+    icon: IL_GLYPH.BOX, actions: `<button type="button" class="pz-back" data-pulse="item|${esc(item)}">Item card</button>`, body: async el => {
+    el.innerHTML = `<p class="meta">${fcSp("Reading the movements from Business Central…")}</p>`;
+    try {
+      const q = new URLSearchParams({company: $("company").value || "", days: $("dcDays").value, location: loc, item});
+      const j = await readJSON(await fetch("/api/discharge/detail?" + q + (refresh ? "&refresh=1" : "")));
+      if (j.error) throw new Error(j.error);
+      el.innerHTML = dcLineHtml(j);
+      const again = el.querySelector("[data-dcagain]"); if (again) again.onclick = ev => { ev.preventDefault(); dcLinePop(loc, item, true); };
+    } catch (e) { el.innerHTML = `<p class="meta">${esc("Could not read: " + e.message)}</p>`; }
+  }});
+}
+function dcLineHtml(j){
+  const C = j.codes, main = C[0], two = C.length > 1, u = c => esc((c.unit || "").toLowerCase());
+  let h = `<div class="dc-dhead">${main.status ? dcSt1(main.status) : ""}${main.action ? ` <b>${esc(main.action)}</b>` : ""}${main.note ? `<p class="hint" style="margin:6px 0 0">${esc(main.note)}</p>` : ""}</div>`;
+  h += Pulse.tiles(C.flatMap(c => [
+    {l: `${c.item} · came in`, v: dcQ(c.flows.filter(f => ["receipt", "purchase_return", "transfer_in", "output"].includes(f.kind)).reduce((a, f) => a + f.qty, 0)), s: `${u(c)} · purchases, transfers in, made here`},
+    {l: `${c.item} · discharged`, v: dcQ(-c.flows.filter(f => ["consumption", "sale", "sale_return"].includes(f.kind)).reduce((a, f) => a + f.qty, 0)), s: `${u(c)} · by recipes and sold as it is`,
+     cls: c.status === "not_received" ? "up" : ""},
+    {l: `${c.item} · stock`, v: `${dcQ(c.opening)} → ${dcQ(c.closing)}`, s: `${u(c)} · at the start → at the end${c.cover != null ? ` · ${fmt(c.cover)} days of cover` : ""}`, cls: c.closing < 0 ? "up" : ""}]));
+  // the movements by kind, the code and its paired code side by side
+  const kinds = [...new Set(C.flatMap(c => c.flows.map(f => f.kind)))];
+  const lbl = k => (C.flatMap(c => c.flows).find(f => f.kind === k) || {}).label || k;
+  const cell = (c, k) => { const f = c.flows.find(z => z.kind === k); return f ? `${f.qty > 0 ? "+" : ""}${dcQ(f.qty)} <span class="meta">${fmt(f.entries)} ${f.entries === 1 ? "entry" : "entries"}</span>` : ""; };
+  const head = [["Movement"], ...C.map(c => [`${c.item} (${(c.unit || "").toLowerCase()})`, 1])];
+  h += Pulse.panel("Movements at the location, by kind", Pulse.list(head, [
+      {cells: ["Stock at the start", ...C.map(c => dcQ(c.opening))]},
+      ...kinds.map(k => ({cells: [esc(lbl(k)), ...C.map(c => cell(c, k))]})),
+      {cells: ["<b>Stock at the end</b>", ...C.map(c => `<b>${dcQ(c.closing)}</b>`)]}]),
+    two ? `${esc(main.item)} with the code received instead, ${esc(C[1].item)}` : "item ledger, summed")
+    + C.filter(c => c.left_out).map(c => `<p class="meta" style="margin:-4px 0 10px">${esc(`${c.item}: ${dcQ(c.left_out.qty)} of positive adjustments left out, as in the negative stock email (${c.left_out.docs.join(", ")}).`)}</p>`).join("");
+  // by day (by week over 45 days): the columns what was discharged, the dashed mark what came in
+  const wk = (j.period || 30) > 45;
+  C.forEach(c => {
+    const by = {};
+    c.days.forEach(([d, i, o]) => { const k = wk ? dcWeek(d) : d; const v = by[k] = by[k] || [0, 0]; v[0] += i; v[1] += o; });
+    const pts = [], a = new Date((wk ? dcWeek(j.from) : j.from) + "T00:00:00"), b = new Date(j.as_of + "T00:00:00");
+    for (let t = new Date(a); t <= b; t.setDate(t.getDate() + (wk ? 7 : 1))) {
+      const d = rcIso(t), k = wk ? dcWeek(d) : d, v = by[k] || [0, 0];
+      pts.push({label: k.slice(5), segs: [[Math.max(0, v[1]), "var(--ch-1)", "discharged"]], line: v[0] > 0 ? v[0] : null,
+                tip: `${wk ? "Week of " : ""}${k}: came in ${dcQ(v[0])}, discharged ${dcQ(v[1])} ${(c.unit || "").toLowerCase()}`});
+    }
+    h += Pulse.panel(`${c.item} by ${wk ? "week" : "day"}`, Pulse.cols(pts, [["var(--ch-1)", "discharged"], ["var(--ink)", "came in (dashed)"]], {h: 130, maxLabel: m => dcQ(m)}), esc((c.unit || "").toLowerCase()));
+  });
+  // the recipes that discharge it: what their sales here should have taken out
+  C.forEach(c => {
+    if (!c.recipes.length) { if (c.status === "not_used" || c.in_recipes === 0) h += Pulse.panel(`Recipes with ${c.item}`, `<p class="meta">${fcSp("In no recipe.")}</p>`); return; }
+    h += Pulse.panel(`Recipes with ${c.item}`, Pulse.list([["Recipe"], ["Sold here", 1], ["Quantity per", 1], ["Should have discharged", 1], ["Note"]],
+      c.recipes.map(r => ({cells: [`<b>${esc(r.parent)}</b> ${esc(r.desc)}`, dcQ(r.sold), `${dcQ(r.per)} <span class="meta">${esc((r.unit || "").toLowerCase())}</span>`,
+        r.expected == null ? "–" : dcQ(r.expected), r.no_conversion ? `<span class="up">${esc(`No conversion of ${r.unit}`)}</span>` : r.sold ? "" : `<span class="meta">${fcSp("Not sold here")}</span>`]}))),
+      c.in_recipes > c.recipes.length ? esc(`the ${c.recipes.length} most sold of ${c.in_recipes}`) : `${fmt(c.in_recipes)} recipes`);
+  });
+  // the documents, and where it comes from
+  const docs = j.docs.map(d => ({cells: [esc(d.date), `<b>${esc(d.item)}</b>`, esc(DC_DOC[d.kind] || d.type) + (/^adj_/.test(d.kind) ? ` <span class="meta">${esc(d.type)}</span>` : "") + (d.left_out ? ` <span class="meta">${fcSp("left out")}</span>` : ""),
+    `${esc(d.doc)}${d.doc_type ? ` <span class="meta">${esc(d.doc_type)}</span>` : ""}`, `${d.qty > 0 ? "+" : ""}${dcQ(d.qty)} <span class="meta">${esc((d.uom || "").toLowerCase())}</span>`, dcM(d.cost), d.qty > 0 ? dcQ(d.remaining) : ""]}));
+  const summed = C.map(c => { const f = k => c.flows.find(z => z.kind === k); const co = f("consumption"), sa = f("sale");
+    return co || sa ? `${c.item}: ${[co ? `${fmt(co.entries)} recipe entries (posted assemblies)` : "", sa ? `${fmt(sa.entries)} sales entries` : ""].filter(Boolean).join(", ")}` : ""; }).filter(Boolean);
+  h += Pulse.panel("Business Central documents", Pulse.list([["Date"], ["Item"], ["Movement"], ["Document"], ["Quantity", 1], ["Cost", 1], ["Still in stock", 1]], docs, {max: 420, none: "No receipt, transfer, output or adjustment in the period."})
+    + (j.docs_more ? `<p class="meta">${fcSp("The first 400 documents.")}</p>` : "")
+    + (summed.length ? `<p class="meta" style="margin:8px 0 0">${esc("Summed in the movements above, one entry per sale: " + summed.join(" · ") + ".")}</p>` : ""),
+    "receipts, transfers, output and adjustments");
+  h += Pulse.panel("Where it comes in", C.map(c => `<p style="margin:0 0 6px"><b>${esc(c.item)}</b> ${esc(c.desc)}: ${c.last_in
+      ? esc(`last came in here on ${c.last_in.date} (${(DC_DOC[movement_kind(c.last_in.type)] || c.last_in.type)}, ${c.last_in.doc}, ${dcQ(c.last_in.qty)} ${(c.unit || "").toLowerCase()}); ${fmt(c.last_in.times)} times, ${dcQ(c.last_in.total)} in the year before the period`)
+      : esc("it did not come in here in the year before the period")}${c.elsewhere.length ? esc(`; in the period it comes in at ${c.elsewhere.map(([l, q]) => `${l} ${dcQ(q)}`).join(", ")}`) : esc("; in the period no other location receives it")}.</p>`).join(""));
+  h += `<p class="meta">${esc(`Read from Business Central ${j.checked_at}, nothing changed. Quantities in the item's base unit; costs as posted.`)} <a href="#" data-dcagain="1">${fcSp("Read again")}</a>`
+    + (j.errors.length ? `<br><span class="up">${esc(j.errors.join(" · "))}</span>` : "") + `</p>`;
+  return h;
+}
+const movement_kind = t => ({"Purchase": "receipt", "Transfer": "transfer_in", "Assembly Output": "output"})[t] || "other";
+function dcWeek(d){ const t = new Date(d + "T00:00:00"), w = (t.getDay() + 6) % 7; t.setDate(t.getDate() - w); return rcIso(t); }
 const dcFlag = x => x.not_received + x.not_used + x.over + x.under;
 function dcGroups(list){
   const by = {}, out = [];
@@ -12587,7 +12665,7 @@ function renderDcLines(){
     && (!q || x.item.toLowerCase().includes(q) || (x.desc || "").toLowerCase().includes(q)));
   $("dcLinesNote").textContent = `${fmt(rows.length)} lines · received, made, discharged by recipes, sold as it is and shipped out in the period, in the item's base unit.`;
   $("dcLines").innerHTML = rows.length ? `<tr><th>Location</th><th>Item</th><th>Signal</th><th class="num">Received</th><th class="num">Made</th><th class="num">By recipes</th><th class="num">Sold</th><th class="num">Shipped</th><th class="num">Opening</th><th class="num">Closing</th><th class="num">Discharged / in</th><th>Why</th></tr>` +
-    rows.slice(0, 400).map(x => `<tr data-pulse="item|${esc(x.item)}" tabindex="0" style="cursor:pointer"><td>${esc(x.location)}</td><td class="it"><b>${esc(x.item)}</b> ${esc(x.desc)} <span class="meta">${esc(x.unit)}</span>${x.pair ? `<div class="dc-pair">↔ ${esc(x.pair.item)} ${esc(x.pair.desc)} · match ${Math.round(x.pair.score * 100)}%</div>` : ""}</td><td>${dcSt1(x.status)}</td>
+    rows.slice(0, 400).map(x => `<tr data-pulse="dcline|${esc(x.location)}|${esc(x.item)}" tabindex="0" style="cursor:pointer" title="The movements in Business Central"><td>${esc(x.location)}</td><td class="it"><b>${esc(x.item)}</b> ${esc(x.desc)} <span class="meta">${esc(x.unit)}</span>${x.pair ? `<div class="dc-pair">↔ ${esc(x.pair.item)} ${esc(x.pair.desc)} · match ${Math.round(x.pair.score * 100)}%</div>` : ""}</td><td>${dcSt1(x.status)}</td>
       <td class="num">${dcQ(x.received)}</td><td class="num">${x.made ? dcQ(x.made) : ""}</td><td class="num">${x.consumed ? dcQ(x.consumed) : ""}</td><td class="num">${x.sold ? dcQ(x.sold) : ""}</td><td class="num">${x.shipped ? dcQ(x.shipped) : ""}</td>
       <td class="num">${dcQ(x.opening)}</td><td class="num">${dcQ(x.closing)}</td><td class="num">${x.ratio == null ? "–" : Math.round(x.ratio * 100) + "%"}</td>
       <td class="w">${esc(x.note)}${x.action ? `<div class="meta">${esc(x.action)}</div>` : ""}</td></tr>`).join("")

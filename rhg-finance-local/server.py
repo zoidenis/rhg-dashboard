@@ -2394,7 +2394,7 @@ ACCESS_LOCATION_PATHS = {"/api/finance/locations", "/api/cash/locations", "/api/
                          "/api/sales", "/api/sales/channels", "/api/sales/prices",
                          "/api/sales/prices/xlsx", "/api/sales/menu", "/api/sales/menu/xlsx", "/api/sales/pricesim",
                          "/api/sales/foodcost",
-                         "/api/discharge", "/api/discharge/xlsx",
+                         "/api/discharge", "/api/discharge/xlsx", "/api/discharge/detail",
                          # Inventory: Movement & dead stock, Typology & turnover, Stock count analysis
                          "/api/movement", "/api/movement/rows", "/api/movement/xlsx",
                          "/api/typology", "/api/typology/xlsx", "/api/typology/family", "/api/stockcount", "/api/stockcount/xlsx",
@@ -2704,6 +2704,8 @@ class Handler(BaseHTTPRequestHandler):
             self._scope_filter = lambda b: access.filter_payload(b, user, company, scope_expand, ("all_locations",), False)
         elif path in ("/api/discharge", "/api/discharge/xlsx"):     # its lines, interventions and squares; no company view
             self._scope_filter = lambda b: recipeuse.cut(b, self._allowed)
+        elif path == "/api/discharge/detail":                       # one line of one location: the handler checks it
+            self._scope_filter = None
         elif path in ("/api/movement", "/api/movement/rows", "/api/movement/xlsx", "/api/typology", "/api/typology/xlsx",
                       "/api/typology/family",
                       "/api/stockcount", "/api/stockcount/xlsx", "/api/shrinkage", "/api/shrinkage/xlsx",
@@ -4358,6 +4360,35 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
+            elif url.path == "/api/discharge/detail":
+                # one line of Received vs discharged in detail: its movements, recipes and BC documents (read only)
+                if not auth.can(user, "finance.inventory.view"):
+                    self._send(403, {"error": "Your role does not include Inventory."})
+                    return
+                company = q.get("company") or config.BC_COMPANY
+                try:
+                    period = int(q.get("days") or 30)
+                except ValueError:
+                    period = 30
+                location, item = (q.get("location") or "").strip(), (q.get("item") or "").strip()
+                if not location or not item:
+                    self._send(400, {"error": "Choose a line: location and item."})
+                    return
+                A = getattr(self, "_allowed", None)
+                if A is not None and location.upper() not in {str(x).upper() for x in A}:
+                    self._send(403, {"error": f"{location} is outside your access.", "access": "location"})
+                    return
+                r = recipeuse.held((company, period))
+                if not r:
+                    self._send(409, {"error": "Read Received vs discharged first."})
+                    return
+                try:
+                    d = recipeuse.detail(client, company, r, location, item,
+                                         discharge_excluded(company, r["as_of"]), q.get("refresh") == "1")
+                except ValueError as exc:
+                    self._send(404, {"error": str(exc)})
+                    return
+                self._send(200, d)
             elif url.path in ("/api/discharge", "/api/discharge/xlsx"):
                 if not auth.can(user, "finance.inventory.view"):
                     self._send(403, {"error": "Your role does not include Inventory."})

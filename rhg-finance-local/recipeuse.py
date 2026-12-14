@@ -41,6 +41,7 @@ import time
 import unicodedata
 from datetime import date, timedelta
 
+import config
 import locintel
 import movement
 import typology
@@ -416,6 +417,140 @@ def remember(key, r):
         _cache[key] = (time.time(), r)
         for k, _ in sorted(_cache.items(), key=lambda kv: kv[1][0])[:-6]:
             _cache.pop(k, None)
+
+
+# ---------------------------------------------------------------- one line, in detail (a click on a row)
+# Geri, 14 Dec 2026: a row of the interventions or of the lines opens what Business Central holds behind it: the
+# movements of the code (and of its paired code) at the location, by kind and by day (the movement file, already read),
+# the recipes that discharge it with what their sales should have taken out, the documents that brought it in or moved
+# it (receipts, transfers, output, adjustments: read from BC for this item and location only; the recipe and sales
+# entries are one per posted assembly or sale, so they are summed), the last time it came in before the period and
+# where else it comes in. Business Central is only read.
+KINDS = (("receipt", "Purchase receipts", 1), ("purchase_return", "Returns to the vendor", -1),
+         ("transfer_in", "Transfers in", 1), ("output", "Made here (assembly output)", 1),
+         ("consumption", "Discharged by recipes", -1), ("sale", "Sold as it is", -1), ("sale_return", "Sales returns", 1),
+         ("transfer_out", "Transfers out", -1), ("adj_pos", "Adjustments (Positive Adjmt.)", 1), ("adj_neg", "Adjustments (Negative Adjmt.)", -1),
+         ("other", "Other", 1))
+IN_KINDS = {"receipt", "purchase_return", "transfer_in", "output"}
+OUT_KINDS = {"consumption", "sale", "sale_return"}
+DOC_SELECT = ("Entry_No,Entry_Type,Item_No,Posting_Date,Document_No,Document_Type,Quantity,Unit_of_Measure_Code,"
+              "Cost_Amount_Actual,Remaining_Quantity")
+DOC_LIMIT = 400
+_dcache = {}
+
+
+def _odata(v):
+    return str(v).replace("'", "''")
+
+
+def detail(client, company, r, location, item, excluded=None, refresh=False):
+    """r: the held analysis of the period; excluded: negstock.excluded_adjustments (the same as the analysis)."""
+    lines = r.get("lines") or []
+    x = next((l for l in lines if l["location"] == location and l["item"] == item), None)
+    if x is None:
+        raise ValueError(f"{item} at {location} is not among the lines of this period.")
+    pair = (x.get("pair") or {}).get("item") or (x.get("paired_with") or [""])[0]
+    codes = [item] + ([pair] if pair and pair != item else [])
+    a, b = r["from"], r["as_of"]
+    key = (company, a, b, location, tuple(codes))
+    hit = _dcache.get(key)
+    if hit and not refresh and time.time() - hit[0] < 600:
+        return hit[1]
+    excluded = excluded or {}
+    errors = []
+    # by kind and by day, from the movement file (the same numbers as the screen)
+    with movement._lock:
+        rows = movement._db().execute(
+            f"SELECT item, day, kind, SUM(qty), SUM(cost), SUM(n) FROM mv WHERE company=? AND location=? AND day>=? "
+            f"AND day<=? AND item IN ({','.join('?' * len(codes))}) GROUP BY item, day, kind",
+            (company, location, a, b, *codes)).fetchall()
+    flows = {c: {} for c in codes}
+    days = {c: {} for c in codes}
+    for it, day, kind, qty, cost, n in rows:
+        f = flows[it].setdefault(kind, {"qty": 0.0, "cost": 0.0, "n": 0})
+        f["qty"] += qty or 0
+        f["cost"] += cost or 0
+        f["n"] += n or 0
+        d = days[it].setdefault(day, [0.0, 0.0])
+        if kind in IN_KINDS:
+            d[0] += qty or 0
+        elif kind in OUT_KINDS:
+            d[1] -= qty or 0
+    left = {}
+    for c in codes:                                   # the positive adjustments the analysis leaves out
+        ents = [e for e in excluded.get((location, c), []) if a <= e[0] <= b]
+        if ents:
+            q = sum(e[1] for e in ents)
+            left[c] = {"qty": round(q, 3), "docs": sorted({e[3] for e in ents if e[3]})[:20]}
+            if "adj_pos" in flows[c]:
+                flows[c]["adj_pos"]["qty"] -= q
+    # the documents: everything but the recipe and sales entries, for this item and location only
+    docs, more = [], False
+    left_docs = {(c, d) for c in left for d in left[c]["docs"]}
+    try:
+        flt = (f"Location_Code eq '{_odata(location)}' and Posting_Date ge {a} and Posting_Date le {b} "
+               f"and Entry_Type ne 'Assembly Consumption' and Entry_Type ne 'Sale' and ("
+               + " or ".join(f"Item_No eq '{_odata(c)}'" for c in codes) + ")")
+        got = client._get_all(client._url(company, config.E_ILE), {"$filter": flt, "$select": DOC_SELECT},
+                              limit=DOC_LIMIT + 1)
+        more = len(got) > DOC_LIMIT
+        for e in sorted(got[:DOC_LIMIT], key=lambda e: (str(e.get("Posting_Date")), e.get("Entry_No") or 0)):
+            q = float(e.get("Quantity") or 0)
+            docs.append({"entry": e.get("Entry_No"), "item": e.get("Item_No"), "date": str(e.get("Posting_Date"))[:10],
+                         "type": e.get("Entry_Type") or "", "kind": movement.kind_of(e.get("Entry_Type"), q),
+                         "doc": e.get("Document_No") or "", "doc_type": (e.get("Document_Type") or "").strip(),
+                         "qty": round(q, 4), "uom": e.get("Unit_of_Measure_Code") or "",
+                         "cost": round(float(e.get("Cost_Amount_Actual") or 0), 2),
+                         "remaining": round(float(e.get("Remaining_Quantity") or 0), 4),
+                         "left_out": (e.get("Item_No"), e.get("Document_No")) in left_docs})
+    except Exception as exc:                                                    # noqa: BLE001
+        errors.append(f"The documents could not be read from Business Central: {str(exc)[:200]}")
+    # the last time each code came in here in the year before the period (the ledger is a query: no ordering in BC)
+    last_in = {}
+    y0 = (date.fromisoformat(a) - timedelta(days=365)).isoformat()
+    for c in codes:
+        try:
+            flt = (f"Location_Code eq '{_odata(location)}' and Item_No eq '{_odata(c)}' and Posting_Date ge {y0} "
+                   f"and Posting_Date lt {a} and Quantity gt 0 and (Entry_Type eq 'Purchase' or Entry_Type eq 'Transfer' "
+                   f"or Entry_Type eq 'Assembly Output')")
+            got = client._get_all(client._url(company, config.E_ILE), {"$filter": flt, "$select": DOC_SELECT}, limit=2000)
+            if got:
+                e = max(got, key=lambda e: (str(e.get("Posting_Date")), e.get("Entry_No") or 0))
+                last_in[c] = {"date": str(e.get("Posting_Date"))[:10], "type": e.get("Entry_Type") or "",
+                              "doc": e.get("Document_No") or "", "qty": round(float(e.get("Quantity") or 0), 4),
+                              "times": len(got), "total": round(sum(float(g.get("Quantity") or 0) for g in got), 3)}
+            else:
+                last_in[c] = None
+        except Exception as exc:                                                # noqa: BLE001
+            errors.append(f"The receipts of {c} before the period could not be read: {str(exc)[:160]}")
+    out = []
+    for c in codes:
+        ln = x if c == item else next((l for l in lines if l["location"] == location and l["item"] == c), None) or {}
+        f = flows[c]
+        recipes = []
+        for rc in ln.get("recipes") or []:
+            same = not rc.get("unit") or rc["unit"] == ln.get("unit")
+            recipes.append(dict(rc, expected=round(rc["per"] * rc["sold"], 3) if same and rc.get("per") is not None else None))
+        out.append({"item": c, "desc": ln.get("desc") or "", "unit": ln.get("unit") or "", "status": ln.get("status") or "",
+                    "note": ln.get("note") or "", "action": ln.get("action") or "", "value": ln.get("value"),
+                    "unit_cost": ln.get("unit_cost"), "opening": ln.get("opening"), "closing": ln.get("closing"),
+                    "ratio": ln.get("ratio"), "cover": ln.get("cover"), "in_recipes": ln.get("in_recipes", 0),
+                    "flows": [{"kind": k, "label": lbl, "qty": round(f[k]["qty"], 3), "cost": round(f[k]["cost"], 2),
+                               "entries": f[k]["n"]} for k, lbl, _sg in KINDS if k in f and abs(f[k]["qty"]) > TOL],
+                    "left_out": left.get(c),
+                    "days": [[d, round(v[0], 3), round(v[1], 3)] for d, v in sorted(days[c].items())],
+                    "recipes": recipes, "last_in": last_in.get(c),
+                    "elsewhere": sorted(([l["location"], round(l["received"] + l["made"], 3)] for l in lines
+                                         if l["item"] == c and l["location"] != location and l["received"] + l["made"] > TOL),
+                                        key=lambda v: -v[1])[:8]})
+    res = {"company": company, "location": location, "item": item, "pair": pair if len(codes) > 1 else "",
+           "from": a, "as_of": b, "period": r.get("period"), "codes": out, "docs": docs, "docs_more": more,
+           "errors": errors, "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    if not errors:
+        _dcache[key] = (time.time(), res)
+        for k, _ in sorted(_dcache.items(), key=lambda kv: kv[1][0])[:-50]:
+            _dcache.pop(k, None)
+    return res
 
 
 def held(key):
