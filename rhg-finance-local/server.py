@@ -4204,8 +4204,16 @@ class Handler(BaseHTTPRequestHandler):
                                else movement.public(movement.cut(r, self._allowed)))
                     return
                 r = movement.held(company, q.get("as_of") or "", days)
-                if not r or r.get("available") is False:
-                    self._send(409, {"error": "Read the movement report first."})
+                if not r:
+                    # no longer held (a restart, or other companies and dates read since): read it again; the page waits
+                    r = movement.request(client, company, q.get("as_of"), days)
+                    if r.get("pending"):
+                        self._send(200, {"pending": True, "progress": r.get("progress"), "note": r.get("note")}
+                                   if url.path == "/api/movement/rows" else
+                                   {"error": "Movement & dead stock is being read again; export it in a few minutes."})
+                        return
+                if r.get("available") is False:
+                    self._send(409, {"error": r.get("error") or "Movement & dead stock could not be read."})
                     return
                 r = movement.cut(r, self._allowed)               # a person limited to some locations: theirs only
                 if url.path == "/api/movement/rows":

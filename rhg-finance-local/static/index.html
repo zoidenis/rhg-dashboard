@@ -9361,7 +9361,7 @@ function renderItemMaster(){
 let mvData = null, mvTimer = null;
 const MV_CLASSES = ["ACTIVE","MONITOR","SLOW MOVING","NON-MOVING","DEAD STOCK","NEW ITEM","SEASONAL","NEGATIVE"];
 const MV_PILL = {ACTIVE:"ok", MONITOR:"info", "SLOW MOVING":"warning", "NON-MOVING":"warning", "DEAD STOCK":"critical", "NEW ITEM":"info", SEASONAL:"info", NEGATIVE:"critical"};
-const mvQs = extra => { const p = new URLSearchParams({company: $("company").value || "", days: $("mvDays").value});
+const mvQs = extra => { const p = new URLSearchParams({company: $("company").value || "", days: mvData && mvData.history_days ? mvData.history_days : $("mvDays").value});
   if (mvData && mvData.as_of) p.set("as_of", mvData.as_of); else if ($("mvAsOf").value) p.set("as_of", $("mvAsOf").value);
   Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v)); return p.toString(); };
 async function loadMovement(refresh){
@@ -9567,7 +9567,19 @@ document.addEventListener("click", e => {
 const MV_COL = {ACTIVE: "var(--ch-0)", "NEW ITEM": "var(--ch-0)", MONITOR: "var(--ch-3)", "SLOW MOVING": "var(--ch-1)", "NON-MOVING": "var(--ch-2)", "DEAD STOCK": "var(--up)", SEASONAL: "var(--ch-4)", NEGATIVE: "var(--ch-4)"};
 const MV_LG = () => MV_CLASSES.filter(c => c !== "NEW ITEM").map(c => [MV_COL[c], c.charAt(0) + c.slice(1).toLowerCase()]);
 const mvRowObj = (j, r) => Object.fromEntries(j.cols.map((c, i) => [c, r[i]]));
-async function mvRowsOf(extra){ const j = await readJSON(await fetch("/api/movement/rows?" + mvQs(extra))); if (j.error) throw new Error(j.error); return j; }
+// the rows of the held report; when the server no longer holds it (a restart, or another company or date read since)
+// it reads it again: wait for it (wait), or say so at once (the item card then shows the item cards instead)
+async function mvRowsOf(extra, wait = true){
+  for (let i = 0; ; i++) {
+    const j = await readJSON(await fetch("/api/movement/rows?" + mvQs(extra)));
+    if (j.pending) {
+      if (!wait || i >= 40) { const e = new Error("Movement & dead stock is being read again from Business Central."); e.pending = true; throw e; }
+      await new Promise(r => setTimeout(r, 3000)); continue;
+    }
+    if (j.error) throw new Error(j.error);
+    return j;
+  }
+}
 const MV_HEAD = [["Location"], ["Item"], ["On hand", 1], ["Value", 1], ["Used 30d", 1], ["Last use"], ["Days without use", 1], ["Class"]];
 const mvListRow = (j, r) => { const x = mvRowObj(j, r);
   return {cells: [esc(x.location), `<b>${esc(x.item)}</b> ${esc(j.names[x.item] || "")}`, fmt(x.qty, 2), fmt(x.value), fmt(x.c30, 1), `<span class="meta">${esc(x.last_consumption || "–")}</span>`,
@@ -9580,9 +9592,10 @@ async function itemPop(no){
     el.innerHTML = `<p class="meta">${fcSp("Reading…")}</p>`;
     const pop = el.closest(".pl-pop");
     try {
-      let html = "";
-      if (mvData) {
-        const j = await mvRowsOf({q: no, limit: 500}), rows = j.rows.filter(r => mvRowObj(j, r).item === no).map(r => mvRowObj(j, r));
+      let html = "", mvj = null, mvNote = "";
+      if (mvData) { try { mvj = await mvRowsOf({q: no, limit: 500}, false); } catch (e) { mvNote = e.message; } }
+      if (mvj) {
+        const j = mvj, rows = j.rows.filter(r => mvRowObj(j, r).item === no).map(r => mvRowObj(j, r));
         const name = j.names[no] || ""; if (name) pop.querySelector("h2").textContent = `${no} · ${name}`;
         pop.querySelector(".sub").textContent = `${(rows[0] || {}).category || ""} · as of ${mvData.as_of} · ${mvData.history_days} days of history`;
         // use at every location, those holding none now included (j.use), else the locations with stock
@@ -9609,7 +9622,7 @@ async function itemPop(no){
         const L = Object.entries(r.locations).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
         html += Pulse.tiles([{l: "On hand", v: isFmtQ(r.qty), s: r.unit}, {l: "Value", v: fmt(r.value), s: "quantity × unit cost"}, {l: "Unit cost", v: fmt(r.unit_cost, 2)}, {l: "Blocked", v: r.blocked ? "yes" : "no", cls: r.blocked ? "up" : ""}]);
         html += Pulse.panel("By location", Pulse.bars(L.map(([c, q]) => ({key: c, segs: [[Math.abs(q), q < 0 ? "var(--up)" : "var(--ch-0)", q < 0 ? "below zero" : "on hand"]], text: isFmtQ(q)})), [["var(--ch-0)", "on hand"], ["var(--up)", "below zero"]], {none: "No stock of it."}));
-        html += `<p class="meta" style="margin:10px 0 0">${fcSp("Read Inventory → Movement & dead stock for its use and days without use.")}</p>`;
+        html += `<p class="meta" style="margin:10px 0 0">${mvNote ? esc(mvNote) + " " + fcSp("Open the item again in a few minutes for its use and days without use.") : fcSp("Read Inventory → Movement & dead stock for its use and days without use.")}</p>`;
       }
       try { html += await skItemPanel(no); } catch (e) { html += `<p class="meta">${esc("SKU min / max: " + e.message)}</p>`; }
       if (rc) html += Pulse.panel("Recipe", `<p style="margin:0">${rcPill(rc.status)} <span class="meta">${esc(rc.policy)} · ${esc(rc.category)}</span></p>`
