@@ -36,6 +36,7 @@ import ctlmail
 import kartloc
 import supstock
 import skuplan
+import transfers
 import recipeuse
 import menueng
 import menucost
@@ -2378,7 +2379,7 @@ def report_catalog():
 # ---------------------------------------------------------------- access scope (access.py)
 # downloads: the export action of the role (Admin → Roles & permissions → Actions)
 EXPORT_PATHS = {"/api/inventory/items/xlsx", "/api/billyrec/xlsx", "/api/sales/prices/xlsx", "/api/sales/menu/xlsx", "/api/sales/channel-profit/xlsx", "/api/inventory/sku/xlsx", "/api/movement/xlsx", "/api/fiscal/xlsx", "/api/typology/xlsx",
-                "/api/discharge/xlsx", "/api/stockcount/xlsx", "/api/shrinkage/xlsx", "/api/sales/stockstop/xlsx",
+                "/api/discharge/xlsx", "/api/inventory/transfers/xlsx", "/api/stockcount/xlsx", "/api/shrinkage/xlsx", "/api/sales/stockstop/xlsx",
                 "/api/recipes/xlsx", "/api/supplier-stock/statement"}
 # Asked by anyone signed in, whatever their scope.
 ACCESS_FREE = {"/api/session", "/api/logout", "/api/password", "/api/health", "/api/simphony/status", "/api/users",
@@ -2389,7 +2390,8 @@ ACCESS_FREE = {"/api/session", "/api/logout", "/api/password", "/api/health", "/
 # whole company and is refused to them.
 ACCESS_LOCATION_PATHS = {"/api/finance/locations", "/api/cash/locations", "/api/kartela/locations",
                          "/api/inventory/locations", "/api/inventory/sku", "/api/inventory/sku/location",
-                         "/api/inventory/sku/xlsx", "/api/inventory/items", "/api/inventory/items/xlsx", "/api/today/locations", "/api/assets/locations", "/api/locations",
+                         "/api/inventory/sku/xlsx", "/api/inventory/sku/item", "/api/inventory/transfers", "/api/inventory/transfers/xlsx",
+                         "/api/inventory/items", "/api/inventory/items/xlsx", "/api/today/locations", "/api/assets/locations", "/api/locations",
                          "/api/locations/registry",
                          "/api/sales", "/api/sales/channels", "/api/sales/prices",
                          "/api/sales/prices/xlsx", "/api/sales/menu", "/api/sales/menu/xlsx", "/api/sales/pricesim",
@@ -2424,7 +2426,8 @@ LOCATION_CUTS = {
     "/api/sales/stockstop": lambda b, A: salestop.cut(b, A), "/api/sales/stockstop/xlsx": lambda b, A: salestop.cut(b, A),
     "/api/executive": lambda b, A: executive.cut(b, A),
     "/api/billyrec": lambda b, A: billyrec.cut(b, A), "/api/receipts": lambda b, A: rcpt.cut(b, A)}
-SELF_CUT = {"/api/movement", "/api/movement/rows", "/api/movement/xlsx", "/api/typology", "/api/typology/xlsx", "/api/typology/family",
+SELF_CUT = {"/api/discharge/detail", "/api/inventory/transfers", "/api/inventory/transfers/xlsx", "/api/inventory/sku/item",
+            "/api/movement", "/api/movement/rows", "/api/movement/xlsx", "/api/typology", "/api/typology/xlsx", "/api/typology/family",
             "/api/stockcount", "/api/stockcount/xlsx", "/api/shrinkage", "/api/shrinkage/xlsx", "/api/shrinkage/overview",
             "/api/shrinkage/config", "/api/shrinkage/count", "/api/shrinkage/waste", "/api/sevenrooms",
             "/api/sevenrooms/xlsx", "/api/billyrec/rows", "/api/billyrec/xlsx", "/api/people", "/api/opsexec"}
@@ -2706,6 +2709,8 @@ class Handler(BaseHTTPRequestHandler):
             self._scope_filter = lambda b: recipeuse.cut(b, self._allowed)
         elif path == "/api/discharge/detail":                       # one line of one location: the handler checks it
             self._scope_filter = None
+        elif path in ("/api/inventory/transfers", "/api/inventory/transfers/xlsx", "/api/inventory/sku/item"):
+            self._scope_filter = None                                   # cut by the handler (self._allowed)
         elif path in ("/api/movement", "/api/movement/rows", "/api/movement/xlsx", "/api/typology", "/api/typology/xlsx",
                       "/api/typology/family",
                       "/api/stockcount", "/api/stockcount/xlsx", "/api/shrinkage", "/api/shrinkage/xlsx",
@@ -4249,6 +4254,71 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 store.audit("export", "Item cards · stock by location", user["username"], {},
                             {"location": q.get("location") or "all", "date": as_of.isoformat()}, company)
+            elif url.path in ("/api/inventory/transfers", "/api/inventory/transfers/xlsx", "/api/inventory/sku/item"):
+                # Inventory → Transfer suggestions (Geri, 14 Dec 2026), and an item's min and max at every location
+                if not auth.can(user, "finance.inventory.view"):
+                    self._send(403, {"error": "Your role does not include Inventory."})
+                    return
+                company = q.get("company") or config.BC_COMPANY
+                A = getattr(self, "_allowed", None)
+                if url.path == "/api/inventory/sku/item":
+                    sk = skuplan.held(company)
+                    if not sk:
+                        r = skuplan.request(client, company)
+                        self._send(200, {"pending": True, "stage": r.get("stage") or "", "error": r.get("error")})
+                        return
+                    try:
+                        days = int(q.get("days") or 90)
+                    except ValueError:
+                        days = 90
+                    mv = movement.held(company, (q.get("as_of") or "")[:10], days) or {}
+                    rows = transfers.item_min_max(sk, mv, q.get("item") or "")
+                    held_t = transfers.held(company) or {}
+                    moves = [x for x in held_t.get("lines") or [] if x["item"] == (q.get("item") or "")]
+                    if A is not None:
+                        U = {str(a).upper() for a in A}
+                        rows = [x for x in rows if x["location"].upper() in U]
+                        moves = [x for x in moves if x["from"].upper() in U or x["to"].upper() in U]
+                    self._send(200, {"item": q.get("item") or "", "rows": rows, "transfers": moves,
+                                     "window": sk.get("window"), "cards_read_at": sk.get("cards_read_at")})
+                    return
+                if url.path.endswith("/xlsx"):
+                    r = transfers.held(company)
+                    if not r:
+                        self._send(409, {"error": "Read Transfer suggestions first."})
+                        return
+                    body = transfers.render_xlsx(transfers.cut(r, A))
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    self.send_header("Content-Disposition", f'attachment; filename="RHG_{company.replace(" ", "_")}_'
+                                     f'transfer_suggestions_{r["as_of"]}.xlsx"')
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    store.audit("export", "Transfer suggestions", user["username"], {}, {}, company)
+                    return
+                refresh = q.get("refresh") == "1"
+                sk = skuplan.request(client, company, refresh)
+                if sk.get("available") is False:
+                    self._send(200, {"available": False, "error": "SKU planning could not be read: " + (sk.get("error") or "")})
+                    return
+                mv = movement.request(client, company, None, 90, refresh)
+                if mv.get("available") is False:
+                    self._send(200, {"available": False, "error": mv.get("error") or "Movement & dead stock could not be read."})
+                    return
+                if sk.get("pending") or mv.get("pending"):
+                    stage = (f"SKU planning: {sk.get('stage') or ''}" if sk.get("pending") else
+                             f"Movement & dead stock: {(mv.get('progress') or {}).get('stage') or ''}")
+                    self._send(200, {"pending": True, "stage": stage})
+                    return
+                full = skuplan.held(company)
+                if not full:
+                    self._send(200, {"pending": True, "stage": "SKU planning"})
+                    return
+                r = transfers.build(company, full, mv, store.get_settings())
+                transfers.remember(company, r)
+                self._send(200, transfers.cut(r, A))
             elif url.path in ("/api/inventory/sku", "/api/inventory/sku/location", "/api/inventory/sku/xlsx"):
                 if not auth.can(user, "finance.inventory.view"):
                     self._send(403, {"error": "Your role does not include Inventory."})

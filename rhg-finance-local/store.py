@@ -98,6 +98,8 @@ DEFAULT_SETTINGS = {
                   # limit, or above the high ratio with the stock run down, is a recipe signal when worth min_value
                   "discharge_low_ratio": "0.5", "discharge_high_ratio": "1.5", "discharge_cover_days": "30",
                   "discharge_min_value": "1000",
+                  # transfer suggestions: a line worth less than this (at item unit cost) is not suggested
+                  "transfer_min_value": "1000",
                   # menu engineering: the popularity line (% of an equal share), the portion cost target (% of the
                   # net price) and the item discount share that is flagged
                   "menu_popularity_pct": "70", "menu_cost_target_pct": "32", "menu_discount_pct": "15",

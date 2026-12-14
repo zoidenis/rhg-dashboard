@@ -253,6 +253,15 @@ td.num,th.num{text-align:right}
 .dc-st{display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;color:var(--sub);background:var(--bg)}
 .dc-st.not_received,.dc-st.over{color:var(--up);background:var(--up-bg)}.dc-st.not_used,.dc-st.under{color:var(--warn);background:var(--warn-bg)}
 .dc-st.ok{color:var(--down);background:var(--down-bg)}
+.tr-route{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer;background:var(--card)}
+.tr-route:hover,.tr-route:focus-visible{border-color:var(--accent);outline:none}.tr-route.on{border-color:var(--rhg-primary,#0c475e);background:var(--bg)}
+.tr-route .ar{color:var(--sub)}.tr-route .v{margin-left:auto;font-weight:700;white-space:nowrap}.tr-route .meta{white-space:nowrap}
+.tr-routes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px}
+.tr-n{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.tr-n.below_min{background:var(--up-bg);color:var(--up)}.tr-n.room{background:var(--bg);color:var(--sub)}
+.tr-k{font-size:11.5px;color:var(--sub)}
+.sk-band{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px}
+.sk-band.below{background:var(--up-bg);color:var(--up)}.sk-band.above{background:var(--warn-bg);color:var(--warn)}.sk-band.in{background:var(--down-bg);color:var(--down)}
 /* exceptions register */
 .rg-st{display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;color:var(--sub);background:var(--bg)}
 .rg-st.s-open{color:var(--warn);background:var(--warn-bg)}.rg-st.s-progress{color:var(--ink);background:var(--bg)}
@@ -1052,6 +1061,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
     <button data-view="itemmaster" data-parent="inventory" style="display:none">Item cards</button>
     <button data-view="movement" data-parent="inventory" style="display:none">Movement &amp; dead stock</button>
     <button data-view="discharge" data-parent="inventory" style="display:none">Received vs discharged</button>
+    <button data-view="transfers" data-parent="inventory" style="display:none">Transfer suggestions</button>
     <button data-view="stockcount" data-parent="inventory" style="display:none">Stock count analysis</button>
     <button data-view="shrinkage" data-parent="inventory" style="display:none">Shrinkage KPIs</button>
     <button data-view="stockwc" data-parent="inventory" style="display:none">Stock &amp; working capital</button>
@@ -1556,7 +1566,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
   </section>
 
   <section class="view" id="v-inventory">
-    <div class="ov-tabs" id="invTabs" role="tablist"><button data-t="overview" class="on" role="tab" aria-selected="true">Overview</button><button data-t="loc" role="tab" aria-selected="false">Location intelligence</button><button data-t="sku" role="tab" aria-selected="false">SKU planning</button><button data-t="typology" role="tab" aria-selected="false">Typology &amp; turnover</button><button data-t="recipes" role="tab" aria-selected="false">Recipe integrity</button><button data-t="discharge" role="tab" aria-selected="false">Received vs discharged</button><button data-t="itemmaster" role="tab" aria-selected="false">Item cards</button><button data-t="movement" role="tab" aria-selected="false">Movement &amp; dead stock</button><button data-t="stockcount" role="tab" aria-selected="false">Stock count analysis</button><button data-t="shrinkage" role="tab" aria-selected="false">Shrinkage KPIs</button><button data-t="stockwc" role="tab" aria-selected="false">Stock &amp; working capital</button><button data-t="invcharts" role="tab" aria-selected="false">Inventory charts</button></div>
+    <div class="ov-tabs" id="invTabs" role="tablist"><button data-t="overview" class="on" role="tab" aria-selected="true">Overview</button><button data-t="loc" role="tab" aria-selected="false">Location intelligence</button><button data-t="sku" role="tab" aria-selected="false">SKU planning</button><button data-t="transfers" role="tab" aria-selected="false">Transfer suggestions</button><button data-t="typology" role="tab" aria-selected="false">Typology &amp; turnover</button><button data-t="recipes" role="tab" aria-selected="false">Recipe integrity</button><button data-t="discharge" role="tab" aria-selected="false">Received vs discharged</button><button data-t="itemmaster" role="tab" aria-selected="false">Item cards</button><button data-t="movement" role="tab" aria-selected="false">Movement &amp; dead stock</button><button data-t="stockcount" role="tab" aria-selected="false">Stock count analysis</button><button data-t="shrinkage" role="tab" aria-selected="false">Shrinkage KPIs</button><button data-t="stockwc" role="tab" aria-selected="false">Stock &amp; working capital</button><button data-t="invcharts" role="tab" aria-selected="false">Inventory charts</button></div>
     <div id="ilView" style="display:none">
       <div class="card">
         <div class="card-head"><div><h2>Location intelligence</h2>
@@ -1679,6 +1689,32 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
       <div class="scroll"><table id="dcComp"></table></div></div>
     <div class="card"><details><summary style="cursor:pointer;font-size:16px;font-weight:600">How these figures are built</summary>
       <div class="hint" id="dcDefs" style="margin-top:12px;line-height:1.55"></div></details></div>
+  </section>
+
+  <section class="view" id="v-transfers">
+    <!-- Transfer suggestions (Geri, 14 Dec 2026): stock above the maximum or not moving at one location, to a location of the
+         same company that uses it and is short of it; min/max of the SKU card, else SKU planning's (transfers.py) -->
+    <div class="card">
+      <div class="card-head"><div><h2>Transfer suggestions</h2>
+        <p class="hint" id="trNote">Stock one location holds above its maximum, or does not use and is not moving, sent to a location of the company that uses the item and is below its minimum. Min and max of the SKU card in Business Central, else SKU planning's recommendation (Pulse). Business Central is only read: the transfer order is made in BC.</p></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <select id="trFrom" aria-label="From"><option value="">From every location</option></select>
+          <select id="trTo" aria-label="To"><option value="">To every location</option></select>
+          <select id="trNeed" aria-label="Need"><option value="">Every need</option><option value="below_min">Below the minimum</option><option value="room">Room below the maximum</option></select>
+          <button class="mini dark" id="trRead">Read again</button><button class="mini exp" id="trXlsx">Export ▾</button></div></div>
+      <div class="kpis" id="trKpis" style="margin-top:14px"></div>
+      <p class="meta" id="trStatus"></p>
+    </div>
+    <div class="card"><div class="card-head"><div><h2>Routes</h2><p class="hint">From → to, the value to move. Click a route to see only its lines; click it again for all.</p></div></div>
+      <div id="trRoutes"></div></div>
+    <div class="card"><div class="card-head"><div><h2>What to move</h2><p class="hint" id="trLinesNote"></p></div>
+        <div class="filters" style="margin:0"><label>Item<input id="trQ" placeholder="number or name"></label></div></div>
+      <div class="scroll"><table id="trLines"></table></div><p class="meta" id="trMore"></p></div>
+    <div class="card"><div class="card-head"><div><h2>Not moving, no location short of it</h2>
+      <p class="hint">Stock a location does not use, Non-moving or Dead stock, where the locations that use the item hold enough: hold it, use it in a recipe or sell it.</p></div></div>
+      <div class="scroll"><table id="trStuck"></table></div></div>
+    <div class="card"><details><summary style="cursor:pointer;font-size:16px;font-weight:600">How these suggestions are made</summary>
+      <div class="hint" id="trDefs" style="margin-top:12px;line-height:1.55"></div></details></div>
   </section>
 
   <section class="view" id="v-stockcount">
@@ -3387,6 +3423,7 @@ function params(){
 // each read and export of these addresses carries them, and the server cuts the answer to their places, as it does for a
 // person limited to some locations. Named without "/api/" (nginx rewrites that prefix in this page).
 const DEPT_API = new Set(["finance/locations", "cash/locations", "kartela/locations", "inventory/locations", "inventory/sku",
+  "inventory/transfers", "inventory/transfers/xlsx", "inventory/sku/item", "discharge/detail",
   "today/locations", "assets/locations", "locations", "transit", "discharge", "discharge/xlsx", "movement", "movement/rows",
   "movement/xlsx", "typology", "typology/xlsx", "stockcount", "stockcount/xlsx", "shrinkage", "shrinkage/xlsx",
   "shrinkage/overview", "shrinkage/config", "sales/stockstop", "sales/stockstop/xlsx", "sevenrooms", "sevenrooms/xlsx",
@@ -4761,6 +4798,7 @@ function renderSettings(){
     <label class="field">SKU planning: local vendors at the warehouse, days between deliveries (2–3 a week)<input id="inv-sklcc" value="${esc((s.inventory||{}).sku_local_cycle_days||"")}" placeholder="3"></label>
     <label class="field">SKU planning: tolerance before a card is off (%)<input id="inv-sktol" value="${esc((s.inventory||{}).sku_tolerance_pct||"")}" placeholder="50"></label>
     <label class="field">SKU planning: fewest days of use worth planning<input id="inv-skmin" value="${esc((s.inventory||{}).sku_min_use_days||"")}" placeholder="5"></label>
+    <label class="field">Transfer suggestions: least value of a line<input id="inv-trmin" value="${esc((s.inventory||{}).transfer_min_value||"")}" placeholder="1000"></label>
     <label class="field">Received vs discharged: low ratio (discharged / in)<input id="inv-dclow" value="${esc((s.inventory||{}).discharge_low_ratio||"")}" placeholder="0.5"></label>
     <label class="field">Received vs discharged: high ratio (discharged / in)<input id="inv-dchigh" value="${esc((s.inventory||{}).discharge_high_ratio||"")}" placeholder="1.5"></label>
     <label class="field">Received vs discharged: days of cover above which a low ratio counts<input id="inv-dccov" value="${esc((s.inventory||{}).discharge_cover_days||"")}" placeholder="30"></label>
@@ -4802,7 +4840,7 @@ $("saveSettings").onclick = async ()=>{
                    sku_local_lead_days:$("inv-sklcl").value, sku_local_cycle_days:$("inv-sklcc").value, sku_min_qty:$("inv-skminq").value,
                    sku_tolerance_pct:$("inv-sktol").value, sku_min_use_days:$("inv-skmin").value,
                    discharge_low_ratio:$("inv-dclow").value, discharge_high_ratio:$("inv-dchigh").value,
-                   discharge_cover_days:$("inv-dccov").value, discharge_min_value:$("inv-dcmin").value,
+                   discharge_cover_days:$("inv-dccov").value, discharge_min_value:$("inv-dcmin").value, transfer_min_value:$("inv-trmin").value,
                    menu_popularity_pct:$("inv-mepop").value, menu_cost_target_pct:$("inv-metg").value,
                    menu_discount_pct:$("inv-medc").value, menu_margin_method:$("inv-memg").value},
         group:{reporting_currency:$("gr-cur").value, currencies:$("gr-map").value,
@@ -9573,6 +9611,7 @@ async function itemPop(no){
         html += Pulse.panel("By location", Pulse.bars(L.map(([c, q]) => ({key: c, segs: [[Math.abs(q), q < 0 ? "var(--up)" : "var(--ch-0)", q < 0 ? "below zero" : "on hand"]], text: isFmtQ(q)})), [["var(--ch-0)", "on hand"], ["var(--up)", "below zero"]], {none: "No stock of it."}));
         html += `<p class="meta" style="margin:10px 0 0">${fcSp("Read Inventory → Movement & dead stock for its use and days without use.")}</p>`;
       }
+      try { html += await skItemPanel(no); } catch (e) { html += `<p class="meta">${esc("SKU min / max: " + e.message)}</p>`; }
       if (rc) html += Pulse.panel("Recipe", `<p style="margin:0">${rcPill(rc.status)} <span class="meta">${esc(rc.policy)} · ${esc(rc.category)}</span></p>`
         + `<p class="hint" style="margin:6px 0 0">${esc((rc.issues || []).join("; ") || rc.why || "")}</p><p class="meta" style="margin:4px 0 0">${fcSp(`Sold ${fmt(rc.qty_sold)} units in the period`)}</p>`);
       el.innerHTML = html;
@@ -12622,6 +12661,91 @@ function dcLineHtml(j){
 }
 const movement_kind = t => ({"Purchase": "receipt", "Transfer": "transfer_in", "Assembly Output": "output"})[t] || "other";
 function dcWeek(d){ const t = new Date(d + "T00:00:00"), w = (t.getDay() + 6) % 7; t.setDate(t.getDate() - w); return rcIso(t); }
+// ---------- Inventory → Transfer suggestions (Geri, 14 Dec 2026, transfers.py) ----------
+let trData = null, trTimer = null, trRoute = "";
+const TR_KIND = {surplus: "Above its maximum", non_moving: "Non-moving", dead: "Dead stock"};
+const TR_NEED = {below_min: "Below its minimum", room: "Room below its maximum"};
+async function loadTr(refresh){
+  clearTimeout(trTimer);
+  $("trStatus").textContent = "Reading…";
+  try {
+    const p = new URLSearchParams({company: $("company").value || ""});
+    const j = await readJSON(await fetch("/api/inventory/transfers?" + p + (refresh ? "&refresh=1" : "")));
+    if (j.error) throw new Error(j.error);
+    if (j.pending) { $("trStatus").textContent = `Reading the SKU cards and the stock from Business Central… ${j.stage || ""}`; trTimer = setTimeout(() => loadTr(false), 5000); return; }
+    trData = j;
+    const opt = (id, first, codes) => { const keep = $(id).value; $(id).innerHTML = `<option value="">${first}</option>` + codes.map(c => `<option value="${esc(c)}" data-no-i18n>${esc(j.names[c] || c)}</option>`).join(""); $(id).value = codes.includes(keep) ? keep : ""; };
+    opt("trFrom", "From every location", [...new Set(j.lines.map(x => x.from))].sort());
+    opt("trTo", "To every location", [...new Set(j.lines.map(x => x.to))].sort());
+    renderTr();
+  } catch (e) { $("trStatus").textContent = "Could not read: " + e.message; }
+}
+function trLines(){
+  const f = $("trFrom").value, t = $("trTo").value, n = $("trNeed").value, q = ($("trQ").value || "").trim().toLowerCase();
+  return trData.lines.filter(x => (!f || x.from === f) && (!t || x.to === t) && (!n || x.need === n) && (!trRoute || `${x.from}>${x.to}` === trRoute)
+    && (!q || x.item.toLowerCase().includes(q) || (x.desc || "").toLowerCase().includes(q)));
+}
+function renderTr(){
+  const d = trData, T = d.totals, card = (l, v, s, c) => `<div class="card kpi"><div class="l">${l}</div><div class="v ${c || ""}">${v}</div><div class="s">${s}</div></div>`;
+  $("trKpis").innerHTML = card("Lines to move", fmt(T.lines), `${fmt(T.items)} items · ${fmt(d.routes.length)} routes`)
+    + card("Value to move", dcM(T.value), "at item unit cost")
+    + card("Below the minimum", fmt(T.below_min), "lines that bring a location back to its stock", T.below_min ? "up" : "")
+    + card("Stock not moving placed", dcM(T.from_stuck), "of the value, from Non-moving or Dead stock", T.from_stuck ? "down" : "")
+    + card("Not moving, nobody short", dcM(d.stuck_total[1]), `${fmt(d.stuck_total[0])} lines below`, d.stuck_total[0] ? "warn" : "");
+  $("trStatus").textContent = `${d.company} · stock as of ${d.as_of} · use of ${d.window ? d.window.days + " days" : "the SKU window"} (${d.window ? d.window.from + " to " + d.window.to : ""}) · lines from ${fmt(d.settings.min_value)} · left out: ${d.distribution.join(", ")} and the fresh families`;
+  const f = $("trFrom").value, t = $("trTo").value;
+  const R = d.routes.filter(r => (!f || r.from === f) && (!t || r.to === t));
+  $("trRoutes").innerHTML = R.length ? `<div class="tr-routes">${R.map(r => { const k = `${r.from}>${r.to}`;
+      return `<div class="tr-route${trRoute === k ? " on" : ""}" role="button" tabindex="0" data-trr="${esc(k)}" aria-pressed="${trRoute === k}"><b data-no-i18n>${esc(r.from_name)}</b><span class="ar">→</span><b data-no-i18n>${esc(r.to_name)}</b>
+        <span class="meta">${fmt(r.lines)} lines${r.below_min ? ` · ${fmt(r.below_min)} below min` : ""}</span><span class="v">${dcM(r.value)}</span></div>`; }).join("")}</div>`
+    : `<p class="hint">${fcSp("Nothing to move: every location that uses an item holds at least its minimum, or no other location has it to give.")}</p>`;
+  $("trRoutes").querySelectorAll("[data-trr]").forEach(el => { const go = () => { trRoute = trRoute === el.dataset.trr ? "" : el.dataset.trr; renderTr(); };
+    el.onclick = go; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
+  const L = trLines(), u = x => esc((x.uom || "").toLowerCase()), src = s => `<span class="meta">${esc(s)}</span>`;
+  $("trLinesNote").textContent = `${fmt(L.length)} lines · ${dcM(L.reduce((a, x) => a + x.value, 0))} · click a line for the item card (stock, use and min / max at every location)`;
+  $("trLines").innerHTML = L.length ? `<tr><th>From → to</th><th>Item</th><th class="num">Move</th><th class="num">Value</th><th>From: why it can go</th><th>To: why it is needed</th></tr>` +
+    L.slice(0, 400).map(x => `<tr data-pulse="item|${esc(x.item)}" tabindex="0" style="cursor:pointer">
+      <td><b data-no-i18n>${esc(x.from)}</b> → <b data-no-i18n>${esc(x.to)}</b></td>
+      <td class="it"><b>${esc(x.item)}</b> ${esc(x.desc)}<div class="meta">${esc(x.family || "")}</div></td>
+      <td class="num"><b>${dcQ(x.qty)}</b> <span class="meta">${u(x)}</span></td><td class="num">${dcM(x.value)}</td>
+      <td><span class="tr-k">${esc(TR_KIND[x.kind])}</span><div class="meta">${x.kind === "surplus"
+        ? esc(`holds ${dcQ(x.from_holds)}, max ${dcQ(x.from_max)}`) + " " + src(x.from_src) + esc(` · uses ${dcQ(x.from_use)}/day`)
+        : esc(`holds ${dcQ(x.from_holds)} · ${x.from_days_without == null ? "no use in the history" : x.from_days_without + " days without use"}`)}</div></td>
+      <td><span class="tr-n ${x.need}">${esc(TR_NEED[x.need])}</span><div class="meta">${esc(`holds ${dcQ(x.to_holds)}, min ${dcQ(x.to_min)} – max ${dcQ(x.to_max)}`)} ${src(x.to_src)}${esc(` · uses ${dcQ(x.to_use)}/day · cover ${x.to_cover_before == null ? "–" : fmt(x.to_cover_before, 1)} → ${x.to_cover_after == null ? "–" : fmt(x.to_cover_after, 1)} days`)}</div></td></tr>`).join("")
+    : `<tr><td class="meta">${fcSp("No line for these filters.")}</td></tr>`;
+  $("trMore").textContent = L.length > 400 ? `${fmt(L.length - 400)} more lines in the Excel file.` : "";
+  const st = d.stuck.filter(x => (!f || x.loc === f));
+  $("trStuck").innerHTML = st.length ? `<tr><th>Location</th><th>Item</th><th class="num">Holds</th><th class="num">Value</th><th>Class</th><th>Used at (holds, max)</th></tr>` +
+    st.slice(0, 100).map(x => `<tr data-pulse="item|${esc(x.item)}" tabindex="0" style="cursor:pointer"><td data-no-i18n>${esc(x.loc)}</td><td class="it"><b>${esc(x.item)}</b> ${esc(x.desc)}</td>
+      <td class="num">${dcQ(x.qty)} <span class="meta">${u(x)}</span></td><td class="num">${dcM(x.value)}</td><td>${esc(x.class)}<div class="meta">${esc(x.days_without == null ? "no use in the history" : x.days_without + " days without use")}</div></td>
+      <td class="meta">${esc(x.users.map(v => `${v.loc} ${dcQ(v.use)}/day (${dcQ(v.holds)}, max ${dcQ(v.max)})`).join(" · "))}</td></tr>`).join("")
+    : `<tr><td class="meta">${fcSp("None.")}</td></tr>`;
+  $("trDefs").innerHTML = Object.values(d.definitions).map(t => `<p style="margin:0 0 8px">${esc(t)}</p>`).join("");
+}
+$("trRead").onclick = () => { trData = null; loadTr(true); };
+["trFrom", "trTo", "trNeed"].forEach(id => $(id).onchange = () => { trRoute = ""; trData && renderTr(); });
+$("trQ").oninput = () => trData && renderTr();
+$("trXlsx").onclick = () => { if (trData) exportGo("/api/inventory/transfers/xlsx?" + new URLSearchParams({company: $("company").value || ""})); };
+$("company").addEventListener("change", () => { trData = null; trRoute = ""; if ($("v-transfers").classList.contains("on")) loadTr(false); });
+// the item card's min and max at every location (SKU card, else SKU planning), and the transfers suggested for it
+async function skItemPanel(no){
+  const q = new URLSearchParams({company: $("company").value || "", item: no});
+  if (mvData) { q.set("as_of", mvData.as_of); q.set("days", mvData.history_days); }
+  const j = await readJSON(await fetch("/api/inventory/sku/item?" + q));
+  if (j.error) throw new Error(j.error);
+  if (j.pending) return Pulse.panel("SKU min / max", `<p class="meta">${fcSp("Reading the SKU cards from Business Central; open the item again in a minute.")}</p>`);
+  const band = {below: "Below min", above: "Above max", in: "In the band", nouse: "Not used here"};
+  let h = Pulse.panel("SKU min / max", Pulse.list([["Location"], ["Holds", 1], ["Min", 1], ["Max", 1], ["From"], ["Use / day", 1], ["Stock"], ["Supplied"]],
+    j.rows.map(x => x.band === "nouse" ? {cells: [`<b data-no-i18n>${esc(x.location)}</b>`, fmt(x.holds, 2), "–", "–", `<span class="meta">${esc(`${x.class || ""}${x.days_without != null ? ` · ${x.days_without} days without use` : ""}`)}</span>`, "0", `<span class="sk-band above">${esc(band.nouse)}</span>`, ""]} : ({cells: [`<b data-no-i18n>${esc(x.location)}</b>`, x.holds == null ? "–" : fmt(x.holds, 2), fmt(x.min, 2), fmt(x.max, 2),
+      x.src === "card" ? `${fcSp("SKU card")}${x.pulse_max != null ? ` <span class="meta">${esc(`Pulse ${fmt(x.pulse_min, 2)} – ${fmt(x.pulse_max, 2)}`)}</span>` : ""}` : `Pulse <span class="meta">${fcSp(x.card_min == null ? "no SKU card" : "the card is empty")}</span>`,
+      fmt(x.use, 2), x.band ? `<span class="sk-band ${x.band}">${esc(band[x.band])}</span>` : "–",
+      `<span class="meta">${esc(x.repl || "")}${x.from ? " from " + esc(x.from) : ""}</span>`]})), {none: "No location plans it: no use in the window and no SKU card."}),
+    esc(j.window ? `use of ${j.window.days} days to ${j.window.to}` : ""));
+  if (j.transfers.length) h += Pulse.panel("Transfers suggested", Pulse.list([["From → to"], ["Move", 1], ["Value", 1], ["Why"]],
+    j.transfers.map(x => ({cells: [`<b data-no-i18n>${esc(x.from)}</b> → <b data-no-i18n>${esc(x.to)}</b>`, `${dcQ(x.qty)} <span class="meta">${esc((x.uom || "").toLowerCase())}</span>`, dcM(x.value),
+      `${esc(TR_KIND[x.kind])} → <span class="tr-n ${x.need}">${esc(TR_NEED[x.need])}</span>`]}))), "Inventory → Transfer suggestions");
+  return h;
+}
 const dcFlag = x => x.not_received + x.not_used + x.over + x.under;
 function dcGroups(list){
   const by = {}, out = [];
@@ -13377,6 +13501,7 @@ document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
   if(b.dataset.view==="invcharts") { if (!mvData) loadMovement(false); else renderInvCharts(); }
   if(b.dataset.view==="typology" && !tyData) loadTypology(false);
   if(b.dataset.view==="discharge" && !dcData) loadDischarge(false);
+  if(b.dataset.view==="transfers" && (!trData || trData.company !== ($("company").value || trData.company))) loadTr(false);
   if(b.dataset.view==="stockcount") loadCn(false);
   if(b.dataset.view==="shrinkage" && (!shData || shData.company !== ($("company").value || shData.company))) loadSh(false);
   if(b.dataset.view==="register") loadRegister();
@@ -13706,7 +13831,7 @@ function ilBar(L, cls){
 // Inventory is one screen with tabs: Overview and Location intelligence on the inventory view, then
 // Typology & turnover, Recipe integrity, Item cards and Movement & dead stock, which stay views
 // of their own (their addresses and loading do not change) with the same tab bar on top.
-var INV_TABS = new Set(["typology", "recipes", "discharge", "itemmaster", "movement", "stockcount", "shrinkage", "stockwc", "invcharts"]);
+var INV_TABS = new Set(["typology", "recipes", "discharge", "transfers", "itemmaster", "movement", "stockcount", "shrinkage", "stockwc", "invcharts"]);
 // the embedded Purchasing screen: loaded when the tab opens (again when the company changes), sized to its content
 var swCompany = null, swTimer = null;
 function swShow(){

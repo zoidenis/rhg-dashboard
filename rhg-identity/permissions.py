@@ -313,6 +313,8 @@ ADDED_SCREENS = {"platform.s.executive.audit": "platform.s.executive.budget",
                  "purchasing.s.live.carried": "purchasing.s.live", "purchasing.s.live.poreco": "purchasing.s.live",
                  "purchasing.s.purchasers": "purchasing.s.users", "finance.s.sales.prices": "finance.s.sales.main",
                  "finance.s.inventory.discharge": "finance.s.inventory.recipes",
+                 # Inventory → Transfer suggestions (14 Dec 2026): whoever reads SKU planning
+                 "finance.s.inventory.transfers": "finance.s.inventory.sku",
                  "finance.s.sales.menu": "finance.s.sales.prices",
                  "finance.s.sales.chanprofit": "finance.s.sales.main",
                  # Control → Simphony ↔ Billy: whoever reads Simphony ↔ BC

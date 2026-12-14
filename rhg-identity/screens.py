@@ -86,6 +86,8 @@ FINANCE = [
         ("overview", "Overview", "company", ["finance.inventory.view"]),
         ("loc", "Location intelligence", "location", ["finance.inventory.view"]),
         ("sku", "SKU planning", "location", ["finance.inventory.view"]),
+        # stock above the maximum or not moving, to a location short of it (Geri, 14 Dec 2026)
+        ("transfers", "Transfer suggestions", "location", ["finance.inventory.view"]),
         ("typology", "Typology & turnover", "location", ["finance.inventory.view"]),
         ("recipes", "Recipe integrity", "company", ["finance.inventory.view"]),
         ("discharge", "Received vs discharged", "location", ["finance.inventory.view"]),
