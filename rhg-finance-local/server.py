@@ -2391,7 +2391,7 @@ ACCESS_FREE = {"/api/session", "/api/logout", "/api/password", "/api/health", "/
 ACCESS_LOCATION_PATHS = {"/api/finance/locations", "/api/cash/locations", "/api/kartela/locations",
                          "/api/inventory/locations", "/api/inventory/sku", "/api/inventory/sku/location",
                          "/api/inventory/sku/xlsx", "/api/inventory/sku/item", "/api/inventory/transfers", "/api/inventory/transfers/xlsx",
-                         "/api/recipes/bom",
+                         "/api/recipes/bom", "/api/recipes", "/api/recipes/xlsx",
                          "/api/inventory/items", "/api/inventory/items/xlsx", "/api/today/locations", "/api/assets/locations", "/api/locations",
                          "/api/locations/registry",
                          "/api/sales", "/api/sales/channels", "/api/sales/prices",
@@ -2424,6 +2424,7 @@ DEPT_SELF = {"/api/sales", "/api/sales/channels", "/api/sales/prices", "/api/sal
              "/api/inventory/items", "/api/inventory/items/xlsx", "/api/inventory/sku/location", "/api/inventory/sku/xlsx"}
 LOCATION_CUTS = {
     "/api/discharge": lambda b, A: recipeuse.cut(b, A), "/api/discharge/xlsx": lambda b, A: recipeuse.cut(b, A),
+    "/api/recipes": lambda b, A: recipes.cut(b, A), "/api/recipes/xlsx": lambda b, A: recipes.cut(b, A),
     "/api/sales/stockstop": lambda b, A: salestop.cut(b, A), "/api/sales/stockstop/xlsx": lambda b, A: salestop.cut(b, A),
     "/api/executive": lambda b, A: executive.cut(b, A),
     "/api/billyrec": lambda b, A: billyrec.cut(b, A), "/api/receipts": lambda b, A: rcpt.cut(b, A)}
@@ -2710,6 +2711,8 @@ class Handler(BaseHTTPRequestHandler):
             self._scope_filter = lambda b: access.filter_payload(b, user, company, scope_expand, ("all_locations",), False)
         elif path in ("/api/discharge", "/api/discharge/xlsx"):     # its lines, interventions and squares; no company view
             self._scope_filter = lambda b: recipeuse.cut(b, self._allowed)
+        elif path in ("/api/recipes", "/api/recipes/xlsx"):        # Recipe integrity: their locations' items (14 Dec 2026)
+            self._scope_filter = lambda b: recipes.cut(b, self._allowed)
         elif path == "/api/discharge/detail":                       # one line of one location: the handler checks it
             self._scope_filter = None
         elif path in ("/api/inventory/transfers", "/api/inventory/transfers/xlsx", "/api/inventory/sku/item", "/api/recipes/bom"):
@@ -4546,7 +4549,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif r.get("pending") or r.get("available") is False:
                     self._send(409, {"error": "The report is still being read; try again in a moment."})
                 else:
-                    body = recipes.render_xlsx(r)
+                    body = recipes.render_xlsx(recipes.cut(r, getattr(self, "_allowed", None)))
                     self.send_response(200)
                     self.send_header("Content-Type",
                                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

@@ -89,7 +89,7 @@ FINANCE = [
         # stock above the maximum or not moving, to a location short of it (Geri, 14 Dec 2026)
         ("transfers", "Transfer suggestions", "location", ["finance.inventory.view"]),
         ("typology", "Typology & turnover", "location", ["finance.inventory.view"]),
-        ("recipes", "Recipe integrity", "company", ["finance.inventory.view"]),
+        ("recipes", "Recipe integrity", "location", ["finance.inventory.view"]),   # cut to their locations (14 Dec 2026)
         ("discharge", "Received vs discharged", "location", ["finance.inventory.view"]),
         # Item cards: stock by location (every warehouse, for everyone holding it) and the card checks (company)
         ("itemmaster", "Item cards", "location", ["finance.inventory.view"]),

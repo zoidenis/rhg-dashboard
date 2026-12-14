@@ -435,6 +435,50 @@ def analyse(m, sold, settings, period):
     }
 
 
+def cut(r, allowed):
+    """Recipe integrity for a person limited to some locations (Geri, 14 Dec 2026: a restaurant manager of SALT given the
+    screen saw nothing, it was a company screen): the coverage of their locations, the items sold there (their quantities
+    there), the key figures again from those. The item master checks stay: they are of the item cards, one for every
+    location."""
+    if allowed is None or not isinstance(r, dict) or "coverage" not in r:
+        return r
+    A = {str(a).strip().upper() for a in allowed}
+    cov = [c for c in r["coverage"] if str(c.get("location") or "").strip().upper() in A]
+    here = {}                                           # item -> [qty, entries, last, locations] at their locations
+    for c in cov:
+        for it, _st, q, n, last in c.get("rows") or []:
+            h = here.setdefault(it, [0.0, 0, "", []])
+            h[0] += q or 0
+            h[1] += n or 0
+            h[2] = max(h[2], last or "")
+            h[3].append(c["location"])
+
+    def mine(lst):
+        out = []
+        for i in lst or []:
+            h = here.get(i["item"])
+            if h:
+                out.append(dict(i, qty_sold=round(h[0], 2), sale_entries=h[1], last_sale=h[2], locations=sorted(h[3])))
+        return sorted(out, key=lambda i: (-i["qty_sold"], i["item"]))
+    missing, incomplete, review = mine(r.get("missing")), mine(r.get("incomplete")), mine(r.get("review"))
+    st_of = {}
+    for c in cov:
+        for it, st, *_ in c.get("rows") or []:
+            st_of[it] = st
+    tot = {s: sum(1 for v in st_of.values() if v == s) for s in STATUSES}
+    req = sum(tot[s] for s in ("VALID", "MISSING", "INCOMPLETE", "INACTIVE"))
+    k = dict(r.get("kpis") or {})
+    k.update({"sold_items": len(st_of), "required": req, **{s.lower().replace(" ", "_"): tot[s] for s in STATUSES},
+              "coverage": round(tot["VALID"] / req * 100, 1) if req else None,
+              "missing_sold_qty": round(sum(i["qty_sold"] for i in missing), 0),
+              "missing_sale_entries": sum(i["sale_entries"] for i in missing),
+              "incomplete_sold_qty": round(sum(i["qty_sold"] for i in incomplete), 0),
+              "ato_without_bom": sum(1 for i in missing if i.get("policy") == "Assemble-to-Order")})
+    names = {it: n for it, n in (r.get("names") or {}).items() if it in here}
+    return dict(r, coverage=cov, missing=missing, incomplete=incomplete, review=review, kpis=k, names=names,
+                cut=True)
+
+
 # ---------------------------------------------------------------- the request
 # ---------------------------------------------------------------- one recipe, line by line
 # Geri, 14 Dec 2026: an item of Recipe integrity (or any item card) opens its Assembly BOM as Business Central holds it:

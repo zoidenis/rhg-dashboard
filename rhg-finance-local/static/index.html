@@ -3425,7 +3425,7 @@ function params(){
 // each read and export of these addresses carries them, and the server cuts the answer to their places, as it does for a
 // person limited to some locations. Named without "/api/" (nginx rewrites that prefix in this page).
 const DEPT_API = new Set(["finance/locations", "cash/locations", "kartela/locations", "inventory/locations", "inventory/sku",
-  "inventory/transfers", "inventory/transfers/xlsx", "inventory/sku/item", "discharge/detail",
+  "inventory/transfers", "inventory/transfers/xlsx", "inventory/sku/item", "discharge/detail", "recipes", "recipes/xlsx",
   "today/locations", "assets/locations", "locations", "transit", "discharge", "discharge/xlsx", "movement", "movement/rows",
   "movement/xlsx", "typology", "typology/xlsx", "stockcount", "stockcount/xlsx", "shrinkage", "shrinkage/xlsx",
   "shrinkage/overview", "shrinkage/config", "sales/stockstop", "sales/stockstop/xlsx", "sevenrooms", "sevenrooms/xlsx",
@@ -9174,7 +9174,7 @@ function renderRecipes(){
     card("Items sold in the period", fmt(k.sold_items), `${fmt(k.not_required)} need no recipe (sold as purchased or POS technical items)`) +
     card("PN items", fmt(k.pn), `category rule: ${esc((d.pn_rule || []).join(", "))} (to confirm)`);
   $("rcStatus").textContent = `${d.period.from} to ${d.period.to} · item cards and recipes read ${d.master_read_at || "–"} · checked ${d.checked_at}${(d.errors || []).length ? " · " + d.errors.join("; ") : ""} · Verified: item cards, BOMs, sales · Derived: status, coverage, recipe cost`;
-  $("rcNote").textContent = `${d.company} · ${d.period.from} to ${d.period.to}`;
+  $("rcNote").textContent = `${d.company} · ${d.period.from} to ${d.period.to}${d.cut ? " · the items sold at your locations" : ""}`;
   const cols = ["VALID","MISSING","INCOMPLETE","INACTIVE","PENDING REVIEW","NOT REQUIRED"];
   const total = {sold_items: 0, required: 0}; cols.forEach(c => total[c] = 0);
   d.coverage.forEach(c => { total.sold_items += c.sold_items; total.required += c.required; cols.forEach(x => total[x] += c[x]); });
