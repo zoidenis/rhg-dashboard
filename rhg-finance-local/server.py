@@ -2702,7 +2702,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/sales":                                    # Sales: their restaurants, totals again
             self._scope_filter = lambda b: sales_cut(b, user, company)
         elif path in ("/api/inventory/items", "/api/inventory/items/xlsx"):
-            self._scope_filter = None           # every warehouse, by decision (Geri, 10 Nov 2026): to ask for transfers
+            # their locations only (Geri, 14 Dec 2026; every warehouse was shown since 10 Nov to ask for transfers, which
+            # Inventory → Transfer suggestions does now)
+            self._scope_filter = lambda b: itemstock.cut(b, self._allowed)
         elif path in ("/api/inventory/sku/location", "/api/inventory/sku/xlsx"):   # one location of the scope
             self._scope_filter = lambda b: access.filter_payload(b, user, company, scope_expand, ("all_locations",), False)
         elif path in ("/api/discharge", "/api/discharge/xlsx"):     # its lines, interventions and squares; no company view
@@ -4251,6 +4253,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not r or not r.get("available"):
                     self._send(409, {"error": "Read the stock first."})
                     return
+                r = itemstock.cut(r, getattr(self, "_allowed", None))      # a person limited to some locations: theirs
                 body = itemstock.render_xlsx(r, {"location": q.get("location") or "", "show": q.get("show") or "stock"})
                 name = f'RHG_{company}_Stock_by_location_{(q.get("location") or "all")}_{as_of.isoformat()}.xlsx'
                 self.send_response(200)
@@ -4466,6 +4469,9 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     self._send(404, {"error": str(exc)})
                     return
+                if A is not None:                                   # where else it comes in: their locations only
+                    U = {str(x).upper() for x in A}
+                    d = dict(d, codes=[dict(c, elsewhere=[e for e in c["elsewhere"] if e[0].upper() in U]) for c in d["codes"]])
                 self._send(200, d)
             elif url.path in ("/api/discharge", "/api/discharge/xlsx"):
                 if not auth.can(user, "finance.inventory.view"):

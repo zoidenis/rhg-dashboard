@@ -9,8 +9,9 @@ Read from Business Central, read-only, the way Movement & dead stock and Stock c
     Recipe integrity (recipes.master, every six hours);
   * value = quantity × the item card's unit cost: an estimate (the posted value is in the value entries and the
     G/L, which Inventory → Overview reconciles).
-A person limited to some locations sees every warehouse here: what the other warehouses hold is what they need to
-ask for a transfer.
+A person limited to some locations sees their locations only (Geri, 14 Dec 2026: a stock manager of VESPER saw every
+warehouse; it was decided on 10 Nov 2026 to show them all, so a transfer could be asked for; that is now Inventory →
+Transfer suggestions): cut().
 """
 import io
 from concurrent.futures import ThreadPoolExecutor
@@ -103,8 +104,26 @@ def build(client, company, as_of, progress=lambda s: None):
                                "value is reconciled in Inventory → Overview.",
                       "no_location": "“(no location)” is stock posted without a location code: the company total "
                                      "minus the sum of the locations.",
-                      "access": "Every warehouse is shown to everyone who opens the screen, so that stock can be "
-                                "asked for from the warehouse that holds it."}}
+                      "access": "Every location of the company."}}
+
+
+def cut(r, allowed):
+    """The answer for a person limited to some locations: their locations and the stock held there only; the item cards
+    stay (an item they hold none of shows nothing on hand). allowed: the location codes of their access."""
+    if allowed is None or not isinstance(r, dict) or not r.get("available") or "items" not in r:
+        return r
+    A = {str(a).strip().upper() for a in allowed}
+    ok = lambda code: str(code or "").strip().upper() in A                  # noqa: E731
+    items = []
+    for row in r["items"]:
+        locs = {k: v for k, v in (row[10] or {}).items() if ok(k)}
+        q = round(sum(locs.values()), 4)
+        items.append(row[:8] + [q, round(q * (row[7] or 0), 2), locs])
+    notes = dict(r.get("notes") or {})
+    notes["access"] = "Your access: the stock of your locations only."
+    notes.pop("no_location", None)
+    return dict(r, items=items, locations=[x for x in r.get("locations") or [] if ok(x.get("code"))], notes=notes,
+                failed=[f for f in r.get("failed") or [] if ok(f.split(":")[0])], cut=True)
 
 
 def request(client, company, as_of, refresh=False):
