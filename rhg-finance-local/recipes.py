@@ -436,6 +436,107 @@ def analyse(m, sold, settings, period):
 
 
 # ---------------------------------------------------------------- the request
+# ---------------------------------------------------------------- one recipe, line by line
+# Geri, 14 Dec 2026: an item of Recipe integrity (or any item card) opens its Assembly BOM as Business Central holds it:
+# every line with its quantity, unit, conversion to the component's base unit, cost and what is wrong with it, the
+# sub-recipes opened below (three levels), and the recipes the item is used in. The checks are those of analyse().
+def bom(m, item, settings=None, depth=3):
+    items, uom = m["items"], {}
+    for it, code, per in m["uom"]:
+        uom[(it, code)] = per
+    lines, used_in = {}, {}
+    for parent, line_no, typ, no, desc, nested, qty, unit in m["bom"]:
+        lines.setdefault(parent, []).append({"line": line_no, "type": typ, "no": no, "desc": desc, "nested": nested,
+                                             "qty": qty, "unit": (unit or "").upper()})
+        if typ == "Item" and no:
+            used_in.setdefault(no, []).append([parent, qty, (unit or "").upper()])
+    pn = _pn_categories(settings or store.get_settings())
+
+    def per_base(no, unit):
+        base = str((items.get(no) or {}).get("Base_Unit_of_Measure") or "").upper()
+        return 1.0 if not unit or unit == base else uom.get((no, unit))
+
+    def card_of(no):
+        c = items.get(no) or {}
+        return {"desc": c.get("Description") or "", "policy": c.get("Assembly_Policy") or "",
+                "repl": c.get("Replenishment_System") or "", "base_unit": str(c.get("Base_Unit_of_Measure") or "").upper(),
+                "category": c.get("Item_Category_Code") or "", "group4": c.get("Item_Category_Group_4") or "",
+                "unit_cost": float(c.get("Unit_Cost") or 0), "blocked": bool(c.get("Blocked")),
+                "pn": str(c.get("Item_Category_Code") or "").upper() in pn, "known": no in items}
+
+    def walk(no, level, stack):
+        bl = sorted(lines.get(no) or [], key=lambda x: x["line"] or 0)
+        out, issues, cost = [], [], 0.0
+        comps = [l for l in bl if l["type"] == "Item"]
+        for l in bl:
+            if l["type"] != "Item":
+                out.append({"line": l["line"], "type": l["type"], "no": l["no"], "desc": l["desc"], "qty": l["qty"],
+                            "unit": l["unit"], "flags": [], "note": "not an item line: consumes no stock"})
+                continue
+            c = items.get(l["no"])
+            k = card_of(l["no"])
+            flags = []
+            if c is None:
+                flags.append("no item number" if not l["no"] else "not in the item list")
+            if l["qty"] <= 0:
+                flags.append("quantity is zero")
+            per = per_base(l["no"], l["unit"]) if c is not None else None
+            if c is not None and (per is None or per <= 0):
+                flags.append(f"unit {l['unit']} has no conversion to {k['base_unit']}")
+                per = None
+            if k["blocked"]:
+                flags.append("component is blocked")
+            if c is not None and k["unit_cost"] <= 0:
+                flags.append("no unit cost")
+            sub = None
+            if [x for x in lines.get(l["no"]) or [] if x["type"] == "Item"]:
+                if l["no"] in stack:
+                    flags.append("circular reference")
+                elif level < depth:
+                    sub = walk(l["no"], level + 1, stack + (l["no"],))
+                    if sub["status"] in ("MISSING", "INCOMPLETE"):
+                        flags.append(f"sub-recipe {sub['status'].lower()}")
+                else:
+                    sub = {"status": "", "lines": [], "more": True}
+            elif (l["nested"] or lines.get(l["no"])) and c is not None and (
+                    k["policy"] == "Assemble-to-Order" or k["pn"] or k["unit_cost"] <= 0):
+                flags.append("sub-recipe missing (made in-house or no cost, and its BOM has no item lines)")
+            qb = l["qty"] * per if per is not None else None
+            lc = qb * k["unit_cost"] if qb is not None else None
+            if lc is None:
+                cost = None
+            elif cost is not None:
+                cost += lc
+            issues += [f"{l['no']}: {f}" for f in flags if f != "no unit cost"]
+            out.append({"line": l["line"], "type": "Item", "no": l["no"], "desc": k["desc"] or l["desc"], "qty": l["qty"],
+                        "unit": l["unit"] or k["base_unit"], "base_unit": k["base_unit"], "per": per,
+                        "qty_base": round(qb, 6) if qb is not None else None, "unit_cost": round(k["unit_cost"], 4),
+                        "cost": round(lc, 2) if lc is not None else None, "flags": flags, "blocked": k["blocked"],
+                        "policy": k["policy"], "sub": sub})
+        if not comps:
+            status = "MISSING"
+            issues = ["no Assembly BOM"] if not bl else ["the Assembly BOM has no item lines"]
+        elif all(x.get("blocked") for x in out if x["type"] == "Item"):
+            status = "INACTIVE"
+        else:
+            status = "INCOMPLETE" if issues else "VALID"
+        if cost is not None:
+            for x in out:
+                if x.get("cost") is not None:
+                    x["share"] = round(x["cost"] / cost * 100, 1) if cost else None
+        return {"status": status, "issues": issues, "lines": out, "cost": round(cost, 2) if cost is not None else None}
+
+    card = card_of(item)
+    tree = walk(item, 1, (item,))
+    if card["blocked"] and tree["status"] != "MISSING":
+        tree["status"] = "INACTIVE"
+        tree["issues"].insert(0, "the item is blocked")
+    return {"item": item, "card": card, "has_bom": bool(lines.get(item)), **tree,
+            "used_in": [{"parent": p, "desc": (items.get(p) or {}).get("Description") or "", "qty": q, "unit": u}
+                        for p, q, u in sorted(used_in.get(item, []))][:40],
+            "used_in_total": len(used_in.get(item, [])), "read_at": m.get("read_at")}
+
+
 def parse_range(date_from, date_to, today=None):
     today = today or date.today()
     if not date_from or not date_to:

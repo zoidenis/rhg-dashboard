@@ -2391,6 +2391,7 @@ ACCESS_FREE = {"/api/session", "/api/logout", "/api/password", "/api/health", "/
 ACCESS_LOCATION_PATHS = {"/api/finance/locations", "/api/cash/locations", "/api/kartela/locations",
                          "/api/inventory/locations", "/api/inventory/sku", "/api/inventory/sku/location",
                          "/api/inventory/sku/xlsx", "/api/inventory/sku/item", "/api/inventory/transfers", "/api/inventory/transfers/xlsx",
+                         "/api/recipes/bom",
                          "/api/inventory/items", "/api/inventory/items/xlsx", "/api/today/locations", "/api/assets/locations", "/api/locations",
                          "/api/locations/registry",
                          "/api/sales", "/api/sales/channels", "/api/sales/prices",
@@ -2426,7 +2427,7 @@ LOCATION_CUTS = {
     "/api/sales/stockstop": lambda b, A: salestop.cut(b, A), "/api/sales/stockstop/xlsx": lambda b, A: salestop.cut(b, A),
     "/api/executive": lambda b, A: executive.cut(b, A),
     "/api/billyrec": lambda b, A: billyrec.cut(b, A), "/api/receipts": lambda b, A: rcpt.cut(b, A)}
-SELF_CUT = {"/api/discharge/detail", "/api/inventory/transfers", "/api/inventory/transfers/xlsx", "/api/inventory/sku/item",
+SELF_CUT = {"/api/recipes/bom", "/api/discharge/detail", "/api/inventory/transfers", "/api/inventory/transfers/xlsx", "/api/inventory/sku/item",
             "/api/movement", "/api/movement/rows", "/api/movement/xlsx", "/api/typology", "/api/typology/xlsx", "/api/typology/family",
             "/api/stockcount", "/api/stockcount/xlsx", "/api/shrinkage", "/api/shrinkage/xlsx", "/api/shrinkage/overview",
             "/api/shrinkage/config", "/api/shrinkage/count", "/api/shrinkage/waste", "/api/sevenrooms",
@@ -2711,7 +2712,7 @@ class Handler(BaseHTTPRequestHandler):
             self._scope_filter = lambda b: recipeuse.cut(b, self._allowed)
         elif path == "/api/discharge/detail":                       # one line of one location: the handler checks it
             self._scope_filter = None
-        elif path in ("/api/inventory/transfers", "/api/inventory/transfers/xlsx", "/api/inventory/sku/item"):
+        elif path in ("/api/inventory/transfers", "/api/inventory/transfers/xlsx", "/api/inventory/sku/item", "/api/recipes/bom"):
             self._scope_filter = None                                   # cut by the handler (self._allowed)
         elif path in ("/api/movement", "/api/movement/rows", "/api/movement/xlsx", "/api/typology", "/api/typology/xlsx",
                       "/api/typology/family",
@@ -4510,6 +4511,25 @@ class Handler(BaseHTTPRequestHandler):
                 r = recipeuse.analyse(company, mv, m, store.get_settings(), period, excluded)
                 recipeuse.remember(key, r)
                 self._send(200, r)
+            elif url.path == "/api/recipes/bom":
+                # one item's Assembly BOM, line by line (Recipe integrity, the item card); a recipe is one for every
+                # location, so a person limited to some locations reads it too
+                if not auth.can(user, "finance.inventory.view"):
+                    self._send(403, {"error": "Your role does not include Inventory."})
+                    return
+                company = q.get("company") or config.BC_COMPANY
+                item = (q.get("item") or "").strip()
+                if not item:
+                    self._send(400, {"error": "Choose an item."})
+                    return
+                m = recipes.master_cached(company)
+                if not m:
+                    try:
+                        m = recipes.master(client, company)
+                    except Exception as exc:                            # noqa: BLE001
+                        self._send(200, {"error": f"The recipes could not be read from Business Central: {str(exc)[:200]}"})
+                        return
+                self._send(200, recipes.bom(m, item, store.get_settings()))
             elif url.path in ("/api/recipes", "/api/recipes/xlsx"):
                 if not auth.can(user, "finance.inventory.view"):
                     self._send(403, {"error": "Your role does not include Inventory."})

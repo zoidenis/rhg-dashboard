@@ -260,6 +260,8 @@ td.num,th.num{text-align:right}
 .tr-n{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap}
 .tr-n.below_min{background:var(--up-bg);color:var(--up)}.tr-n.room{background:var(--bg);color:var(--sub)}
 .tr-k{font-size:11.5px;color:var(--sub)}
+.rb-t td{vertical-align:top}.rb-t tr.rb-bad td{background:var(--up-bg)}.rb-t tr.rb-off td{opacity:.7}.rb-t .up{color:var(--up);font-size:12px}
+.rb-iss{background:var(--up-bg);color:var(--up);border-radius:8px;padding:8px 10px;font-size:12.5px;margin:0 0 6px}
 .sk-band{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px}
 .sk-band.below{background:var(--up-bg);color:var(--up)}.sk-band.above{background:var(--warn-bg);color:var(--warn)}.sk-band.in{background:var(--down-bg);color:var(--down)}
 /* exceptions register */
@@ -9591,6 +9593,8 @@ async function itemPop(no){
   Pulse.pop({title: esc(no), sub: fcSp("Item"), icon: IL_GLYPH.BOX, body: async el => {
     el.innerHTML = `<p class="meta">${fcSp("Reading…")}</p>`;
     const pop = el.closest(".pl-pop");
+    // the recipe, read alongside (Geri, 14 Dec 2026: Recipe integrity opens the recipe line by line)
+    const bomP = fetch("/api/recipes/bom?" + new URLSearchParams({company: $("company").value || "", item: no})).then(readJSON).catch(e => ({error: e.message}));
     try {
       let html = "", mvj = null, mvNote = "";
       if (mvData) { try { mvj = await mvRowsOf({q: no, limit: 500}, false); } catch (e) { mvNote = e.message; } }
@@ -9624,7 +9628,11 @@ async function itemPop(no){
         html += Pulse.panel("By location", Pulse.bars(L.map(([c, q]) => ({key: c, segs: [[Math.abs(q), q < 0 ? "var(--up)" : "var(--ch-0)", q < 0 ? "below zero" : "on hand"]], text: isFmtQ(q)})), [["var(--ch-0)", "on hand"], ["var(--up)", "below zero"]], {none: "No stock of it."}));
         html += `<p class="meta" style="margin:10px 0 0">${mvNote ? esc(mvNote) + " " + fcSp("Open the item again in a few minutes for its use and days without use.") : fcSp("Read Inventory → Movement & dead stock for its use and days without use.")}</p>`;
       }
-      try { html += await skItemPanel(no); } catch (e) { html += `<p class="meta">${esc("SKU min / max: " + e.message)}</p>`; }
+      const B = await bomP, made = B && !B.error && B.card && (B.has_bom || B.card.policy === "Assemble-to-Order" || B.card.repl === "Assembly" || B.card.pn);
+      if (B && !B.error && B.card && B.card.desc && !pop.querySelector("h2").textContent.includes("·")) pop.querySelector("h2").textContent = `${no} · ${B.card.desc}`;
+      try { html += await skItemPanel(no, B); } catch (e) { html += `<p class="meta">${esc("SKU min / max: " + e.message)}</p>`; }
+      if (made) { el.innerHTML = rcBomHtml(B, rc) + html; return; }
+      if (B && B.error) html += `<p class="meta">${esc("Recipe: " + B.error)}</p>`;
       if (rc) html += Pulse.panel("Recipe", `<p style="margin:0">${rcPill(rc.status)} <span class="meta">${esc(rc.policy)} · ${esc(rc.category)}</span></p>`
         + `<p class="hint" style="margin:6px 0 0">${esc((rc.issues || []).join("; ") || rc.why || "")}</p><p class="meta" style="margin:4px 0 0">${fcSp(`Sold ${fmt(rc.qty_sold)} units in the period`)}</p>`);
       el.innerHTML = html;
@@ -12741,13 +12749,40 @@ $("trQ").oninput = () => trData && renderTr();
 $("trXlsx").onclick = () => { if (trData) exportGo("/api/inventory/transfers/xlsx?" + new URLSearchParams({company: $("company").value || ""})); };
 $("company").addEventListener("change", () => { trData = null; trRoute = ""; if ($("v-transfers").classList.contains("on")) loadTr(false); });
 // the item card's min and max at every location (SKU card, else SKU planning), and the transfers suggested for it
-async function skItemPanel(no){
+// one recipe line by line (recipes.bom): the components, their quantity and unit, the conversion to the component's base
+// unit, the cost and what is wrong; sub-recipes under their line; where the item is used
+function rcBomHtml(B, rc){
+  const c = B.card, cur = (data && data.meta && data.meta.currency) || "", q = v => v == null ? "–" : (+v).toLocaleString("en-US", {maximumFractionDigits: 4});
+  const rows = [], walk = (lines, lvl, parentUnit) => lines.forEach(x => {
+    const pad = `padding-left:${8 + lvl * 18}px`, sub = x.sub;
+    if (x.type !== "Item") { rows.push(`<tr class="rb-off"><td style="${pad}">${lvl ? "↳ " : ""}<span class="meta">${esc(x.type || "–")}</span> ${esc(x.no || "")} ${esc(x.desc || "")}</td><td class="num">${q(x.qty)}</td><td>${esc((x.unit || "").toLowerCase())}</td><td colspan="4" class="meta">${esc(x.note)}</td><td></td></tr>`); return; }
+    const conv = x.per == null ? "" : x.per === 1 ? "" : `<div class="meta">${esc(`1 ${x.unit} = ${q(x.per)} ${x.base_unit}`)}</div>`;
+    rows.push(`<tr data-pulse="item|${esc(x.no)}" tabindex="0" style="cursor:pointer" class="${x.flags.length ? "rb-bad" : ""}">
+      <td style="${pad}">${lvl ? "↳ " : ""}<b>${esc(x.no)}</b> ${esc(x.desc)}${x.policy === "Assemble-to-Order" ? ` <span class="meta">${fcSp("made when sold")}</span>` : ""}${sub ? ` <span class="meta">${fcSp("sub-recipe")}${sub.status ? " " + esc(sub.status.toLowerCase()) : ""}</span>` : ""}</td>
+      <td class="num">${q(x.qty)}</td><td>${esc((x.unit || "").toLowerCase())}${conv}</td><td class="num">${x.qty_base == null ? "–" : q(x.qty_base)} <span class="meta">${esc((x.base_unit || "").toLowerCase())}</span></td>
+      <td class="num">${x.unit_cost ? fmt(x.unit_cost, 2) : "–"}</td><td class="num">${x.cost == null ? "–" : fmt(x.cost, 2)}</td><td class="num">${x.share == null ? "" : fmt(x.share, 1) + "%"}</td>
+      <td>${x.flags.map(f => `<div class="up">${esc(f)}</div>`).join("")}</td></tr>`);
+    if (sub && sub.lines && sub.lines.length) walk(sub.lines, lvl + 1);
+    else if (sub && sub.more) rows.push(`<tr><td style="padding-left:${8 + (lvl + 1) * 18}px" colspan="8" class="meta">${fcSp("Deeper levels: open the component.")}</td></tr>`);
+  });
+  walk(B.lines, 0);
+  const head = `<p style="margin:0 0 8px">${rcPill(B.status)} <span class="meta">${esc([c.policy || "no assembly policy", c.repl ? "replenished by " + c.repl : "", c.category, c.base_unit ? "per 1 " + c.base_unit.toLowerCase() : ""].filter(Boolean).join(" · "))}</span></p>`
+    + (B.issues.length ? `<div class="rb-iss">${B.issues.map(i => `<div>${esc(i)}</div>`).join("")}</div>` : "")
+    + `<p class="meta" style="margin:6px 0 10px">${esc(`Recipe cost ${B.cost == null ? "– (a line has no unit or conversion)" : fmt(B.cost, 2)} ${cur}`)}${c.unit_cost ? esc(` · item unit cost ${fmt(c.unit_cost, 2)}`) : ""}${rc ? esc(` · sold ${fmt(rc.qty_sold)} in the period`) : ""}</p>`;
+  const table = B.lines.length ? `<div class="scroll"><table class="rb-t" data-nosort><tr><th>Component</th><th class="num">Quantity per</th><th>Unit</th><th class="num">In base unit</th><th class="num">Unit cost</th><th class="num">Cost</th><th class="num">Share</th><th>Problem</th></tr>${rows.join("")}</table></div>`
+    : `<p class="meta">${fcSp(B.has_bom ? "The Assembly BOM has no lines." : "No Assembly BOM in Business Central.")}</p>`;
+  const used = B.used_in_total ? `<p class="meta" style="margin:10px 0 0">${esc(`Used in ${B.used_in_total} recipe${B.used_in_total > 1 ? "s" : ""}: `)}${B.used_in.slice(0, 12).map(u => `<a href="#" data-pulse="item|${esc(u.parent)}">${esc(u.parent)}</a> ${esc(u.desc)} <span>(${esc(q(u.qty))} ${esc((u.unit || "").toLowerCase())})</span>`).join(" · ")}${B.used_in_total > 12 ? " …" : ""}</p>` : "";
+  return Pulse.panel("Recipe (Assembly BOM)", head + table + used, esc(`as Business Central holds it · read ${String(B.read_at || "").replace("T", " ").slice(0, 16)} · click a component for its card`));
+}
+async function skItemPanel(no, B){
   const q = new URLSearchParams({company: $("company").value || "", item: no});
   if (mvData) { q.set("as_of", mvData.as_of); q.set("days", mvData.history_days); }
   const j = await readJSON(await fetch("/api/inventory/sku/item?" + q));
   if (j.error) throw new Error(j.error);
   if (j.pending) return Pulse.panel("SKU min / max", `<p class="meta">${fcSp("Reading the SKU cards from Business Central; open the item again in a minute.")}</p>`);
   const band = {below: "Below min", above: "Above max", in: "In the band", nouse: "Not used here"};
+  if (!j.rows.length && B && B.card && B.card.policy === "Assemble-to-Order")
+    return Pulse.panel("SKU min / max", `<p class="meta">${fcSp("Made when sold (Assemble-to-Order): it is not stocked, so it has no min / max. Its components are: open them from the recipe above.")}</p>`);
   let h = Pulse.panel("SKU min / max", Pulse.list([["Location"], ["Holds", 1], ["Min", 1], ["Max", 1], ["From"], ["Use / day", 1], ["Stock"], ["Supplied"]],
     j.rows.map(x => x.band === "nouse" ? {cells: [`<b data-no-i18n>${esc(x.location)}</b>`, fmt(x.holds, 2), "–", "–", `<span class="meta">${esc(`${x.class || ""}${x.days_without != null ? ` · ${x.days_without} days without use` : ""}`)}</span>`, "0", `<span class="sk-band above">${esc(band.nouse)}</span>`, ""]} : ({cells: [`<b data-no-i18n>${esc(x.location)}</b>`, x.holds == null ? "–" : fmt(x.holds, 2), fmt(x.min, 2), fmt(x.max, 2),
       x.src === "card" ? `${fcSp("SKU card")}${x.pulse_max != null ? ` <span class="meta">${esc(`Pulse ${fmt(x.pulse_min, 2)} – ${fmt(x.pulse_max, 2)}`)}</span>` : ""}` : `Pulse <span class="meta">${fcSp(x.card_min == null ? "no SKU card" : "the card is empty")}</span>`,
