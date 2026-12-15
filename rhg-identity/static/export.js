@@ -172,7 +172,10 @@
       bs[(i + (ev.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); ev.preventDefault();
     }
   }, true);
-  window.addEventListener("resize", close);
+  // only a change of width moves the button: a page embedded in Controls changes its height as it is sized to its
+  // content, and the menu closed as soon as it opened (Geri, 15 Dec 2026)
+  let lastW = window.innerWidth;
+  window.addEventListener("resize", () => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; close(); } });
   document.addEventListener("scroll", ev => { if (menu && Date.now() - openedAt > 300 && !menu.contains(ev.target)) close(); }, true);
 
   // ---------------------------------------------------------------- who may

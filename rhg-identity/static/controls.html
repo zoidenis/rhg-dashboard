@@ -286,7 +286,14 @@ function openFrame(again){
   // sized to its content, as long as it is open (same site, same sign-in)
   frameTimer = setInterval(() => {
     if (!f.isConnected) { clearInterval(frameTimer); return; }
-    try { const h = f.contentDocument.documentElement.scrollHeight; if (h) f.style.height = Math.max(720, h + 16) + "px"; } catch (e) { /* not reachable yet */ }
+    // the bottom of what the screen shows (the page is at least as tall as its frame, so its scrollHeight grew the frame by
+    // 16 px every tick, without end, and each resize closed the Export menu: 15 Dec 2026)
+    try {
+      const d = f.contentDocument, m = d && (d.querySelector("main") || d.body); if (!m) return;
+      let h = 0; for (const el of m.children) { const r = el.getBoundingClientRect(); if (r.height) h = Math.max(h, r.bottom); }
+      const want = Math.max(720, Math.ceil(h + (d.defaultView.scrollY || 0) + 24)), cur = parseFloat(f.style.height) || 0;
+      if (h && Math.abs(want - cur) > 4) f.style.height = want + "px";
+    } catch (e) { /* not reachable yet */ }
   }, 800);
 }
 $("reload").onclick = () => { if (tab) openFrame(true); else loadOverview(); };

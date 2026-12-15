@@ -9022,7 +9022,10 @@ function exportGo(url){ if (exportMode === "capture") { exportCaptured = {url}; 
     if (ev.key === "Escape") { const o = owner; close(); if (o) o.focus(); ev.stopPropagation(); }
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { const bs = [...menu.querySelectorAll("button")], i = bs.indexOf(document.activeElement); bs[(i + (ev.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); ev.preventDefault(); }
   }, true);
-  window.addEventListener("resize", close);
+  // only a change of width moves the button: a page embedded in Controls changes its height as it is sized to its
+  // content, and the menu closed as soon as it opened (Geri, 15 Dec 2026)
+  let lastW = window.innerWidth;
+  window.addEventListener("resize", () => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; close(); } });
   document.addEventListener("scroll", ev => { if (menu && Date.now() - openedAt > 300 && !menu.contains(ev.target)) close(); }, true);
 })();
 // one table as an Excel file (xlsxtable.py), or a PDF of it: the screen sends the rows it shows, numbers unformatted
@@ -13899,7 +13902,12 @@ function swShow(){
   clearInterval(swTimer);
   swTimer = setInterval(() => {
     if (!$("v-stockwc").classList.contains("on")) { clearInterval(swTimer); return; }
-    try { const h = $("swFrame").contentDocument.documentElement.scrollHeight; if (h) $("swFrame").style.height = Math.max(600, h + 10) + "px"; } catch (e) { /* not reachable yet */ }
+    try {                                   // the bottom of what it shows, not its scrollHeight (that grew the frame without end)
+      const fr = $("swFrame"), d = fr.contentDocument, m = d && (d.querySelector("main") || d.body); if (!m) return;
+      let h = 0; for (const el of m.children) { const r = el.getBoundingClientRect(); if (r.height) h = Math.max(h, r.bottom); }
+      const want = Math.max(600, Math.ceil(h + (d.defaultView.scrollY || 0) + 16)), cur = parseFloat(fr.style.height) || 0;
+      if (h && Math.abs(want - cur) > 4) fr.style.height = want + "px";
+    } catch (e) { /* not reachable yet */ }
   }, 800);
 }
 function invTabsSync(view){
