@@ -577,7 +577,7 @@ def bom(m, item, settings=None, depth=3):
         tree["issues"].insert(0, "the item is blocked")
     return {"item": item, "card": card, "has_bom": bool(lines.get(item)), **tree,
             "used_in": [{"parent": p, "desc": (items.get(p) or {}).get("Description") or "", "qty": q, "unit": u}
-                        for p, q, u in sorted(used_in.get(item, []))][:40],
+                        for p, q, u in sorted(used_in.get(item, []))][:1000],
             "used_in_total": len(used_in.get(item, [])), "read_at": m.get("read_at")}
 
 

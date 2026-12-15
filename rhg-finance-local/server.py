@@ -4469,7 +4469,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 try:
                     d = recipeuse.detail(client, company, r, location, item,
-                                         discharge_excluded(company, r["as_of"]), q.get("refresh") == "1")
+                                         discharge_excluded(company, r["as_of"]), q.get("refresh") == "1",
+                                         recipes.master_cached(company))
                 except ValueError as exc:
                     self._send(404, {"error": str(exc)})
                     return

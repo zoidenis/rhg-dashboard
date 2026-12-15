@@ -694,7 +694,7 @@ tr.ps-chg td{background:color-mix(in srgb,var(--accent) 6%,transparent)} tr.ps-c
 #meItems td.w,#meActs td.w{white-space:normal;min-width:220px;max-width:420px}
 .dc-c-not_received{background:var(--up)}.dc-c-over{background:var(--up);opacity:.5}.dc-c-not_used{background:var(--warn)}
 .dc-c-under{background:var(--warn);opacity:.5}.dc-c-from_stock{background:var(--prev)}.dc-c-ok{background:var(--down)}
-.dc-dhead{margin:0 0 12px}.dc-dhead b{font-weight:600}
+.dc-dhead{margin:0 0 12px}.dc-rq{width:100%;max-width:320px;box-sizing:border-box;margin:0 0 8px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;background:var(--card);color:var(--ink)}.dc-dhead b{font-weight:600}
 .dc-pair{font-size:11.5px;color:var(--sub)}
 #dcActs td.w,#dcLines td.w{white-space:normal;min-width:260px;max-width:460px}#dcActs td.it,#dcLines td.it{white-space:normal;min-width:180px}
 .ty-st.count{color:var(--up);background:var(--card);border:1px solid var(--up)}
@@ -12620,6 +12620,10 @@ function dcLinePop(loc, item, refresh){
       const j = await readJSON(await fetch("/api/discharge/detail?" + q + (refresh ? "&refresh=1" : "")));
       if (j.error) throw new Error(j.error);
       el.innerHTML = dcLineHtml(j);
+      el.querySelectorAll("[data-dcrq]").forEach(inp => inp.oninput = () => {
+        const t = inp.value.trim().toLowerCase(), box = el.querySelector(`[data-dcrl="${inp.dataset.dcrq}"]`);
+        box.querySelectorAll("tr[data-pulse]").forEach(tr => tr.style.display = !t || tr.textContent.toLowerCase().includes(t) ? "" : "none");
+      });
       const again = el.querySelector("[data-dcagain]"); if (again) again.onclick = ev => { ev.preventDefault(); dcLinePop(loc, item, true); };
     } catch (e) { el.innerHTML = `<p class="meta">${esc("Could not read: " + e.message)}</p>`; }
   }});
@@ -12656,13 +12660,18 @@ function dcLineHtml(j){
     }
     h += Pulse.panel(`${c.item} by ${wk ? "week" : "day"}`, Pulse.cols(pts, [["var(--ch-1)", "discharged"], ["var(--ink)", "came in (dashed)"]], {h: 130, maxLabel: m => dcQ(m)}), esc((c.unit || "").toLowerCase()));
   });
-  // the recipes that discharge it: what their sales here should have taken out
-  C.forEach(c => {
+  // the recipes that discharge it: every one it is in (15 Dec 2026: only the six most sold here were shown, so a recipe
+  // not sold at the location, e.g. 1011002 at SALT, could not be checked), those sold here first; a find box over them
+  const qp = v => v == null ? "–" : (+v).toLocaleString("en-US", {maximumFractionDigits: 4});
+  C.forEach((c, ci) => {
     if (!c.recipes.length) { if (c.status === "not_used" || c.in_recipes === 0) h += Pulse.panel(`Recipes with ${c.item}`, `<p class="meta">${fcSp("In no recipe.")}</p>`); return; }
-    h += Pulse.panel(`Recipes with ${c.item}`, Pulse.list([["Recipe"], ["Sold here", 1], ["Quantity per", 1], ["Should have discharged", 1], ["Note"]],
-      c.recipes.map(r => ({cells: [`<b>${esc(r.parent)}</b> ${esc(r.desc)}`, dcQ(r.sold), `${dcQ(r.per)} <span class="meta">${esc((r.unit || "").toLowerCase())}</span>`,
-        r.expected == null ? "–" : dcQ(r.expected), r.no_conversion ? `<span class="up">${esc(`No conversion of ${r.unit}`)}</span>` : r.sold ? "" : `<span class="meta">${fcSp("Not sold here")}</span>`]}))),
-      c.in_recipes > c.recipes.length ? esc(`the ${c.recipes.length} most sold of ${c.in_recipes}`) : `${fmt(c.in_recipes)} recipes`);
+    const here = c.recipes.filter(r => r.sold > 0).length;
+    h += Pulse.panel(`Recipes with ${c.item}`, (c.recipes.length > 8 ? `<input type="search" class="dc-rq" data-dcrq="${ci}" placeholder="${esc("Find a recipe: number or name")}" aria-label="Find a recipe">` : "")
+      + `<div data-dcrl="${ci}">` + Pulse.list([["Recipe"], ["Sold here", 1], ["Quantity per", 1], ["Should have discharged", 1], ["Note"]],
+      c.recipes.map(r => ({open: `item|${r.parent}`, cells: [`<b>${esc(r.parent)}</b> ${esc(r.desc)}`, r.sold ? dcQ(r.sold) : `<span class="meta">0</span>`, `${qp(r.per)} <span class="meta">${esc((r.unit || "").toLowerCase())}</span>`,
+        r.expected == null ? "–" : r.sold ? dcQ(r.expected) : "", [r.no_conversion ? `<span class="up">${esc(`No conversion of ${r.unit}`)}</span>` : "", r.lines > 1 ? `<span class="warn">${esc(`${r.lines} lines in the recipe, summed`)}</span>` : "",
+        r.blocked ? `<span class="meta">${fcSp("recipe item blocked")}</span>` : "", r.sold ? "" : `<span class="meta">${fcSp("Not sold here")}</span>`].filter(Boolean).join(" · ")]})), {max: 360}) + `</div>`,
+      esc(`${fmt(c.recipes.length)} recipes · ${fmt(here)} sold here · click one for its recipe`));
   });
   // the documents, and where it comes from
   const docs = j.docs.map(d => ({cells: [esc(d.date), `<b>${esc(d.item)}</b>`, esc(DC_DOC[d.kind] || d.type) + (/^adj_/.test(d.kind) ? ` <span class="meta">${esc(d.type)}</span>` : "") + (d.left_out ? ` <span class="meta">${fcSp("left out")}</span>` : ""),
@@ -12771,7 +12780,9 @@ function rcBomHtml(B, rc){
     + `<p class="meta" style="margin:6px 0 10px">${esc(`Recipe cost ${B.cost == null ? "– (a line has no unit or conversion)" : fmt(B.cost, 2)} ${cur}`)}${c.unit_cost ? esc(` · item unit cost ${fmt(c.unit_cost, 2)}`) : ""}${rc ? esc(` · sold ${fmt(rc.qty_sold)} in the period`) : ""}</p>`;
   const table = B.lines.length ? `<div class="scroll"><table class="rb-t" data-nosort><tr><th>Component</th><th class="num">Quantity per</th><th>Unit</th><th class="num">In base unit</th><th class="num">Unit cost</th><th class="num">Cost</th><th class="num">Share</th><th>Problem</th></tr>${rows.join("")}</table></div>`
     : `<p class="meta">${fcSp(B.has_bom ? "The Assembly BOM has no lines." : "No Assembly BOM in Business Central.")}</p>`;
-  const used = B.used_in_total ? `<p class="meta" style="margin:10px 0 0">${esc(`Used in ${B.used_in_total} recipe${B.used_in_total > 1 ? "s" : ""}: `)}${B.used_in.slice(0, 12).map(u => `<a href="#" data-pulse="item|${esc(u.parent)}">${esc(u.parent)}</a> ${esc(u.desc)} <span>(${esc(q(u.qty))} ${esc((u.unit || "").toLowerCase())})</span>`).join(" · ")}${B.used_in_total > 12 ? " …" : ""}</p>` : "";
+  // every recipe it is used in (15 Dec 2026: the first twelve only were shown)
+  const used = B.used_in_total ? `<details class="pz-fold" style="margin-top:10px"${B.used_in_total <= 12 ? " open" : ""}><summary>${esc(`Used in ${B.used_in_total} recipe${B.used_in_total > 1 ? "s" : ""}`)}</summary>`
+    + Pulse.list([["Recipe"], ["Quantity per", 1], ["Unit"]], B.used_in.map(u => ({open: `item|${u.parent}`, cells: [`<b>${esc(u.parent)}</b> ${esc(u.desc)}`, q(u.qty), esc((u.unit || "").toLowerCase())]})), {max: 300}) + `</details>` : "";
   return Pulse.panel("Recipe (Assembly BOM)", head + table + used, esc(`as Business Central holds it · read ${String(B.read_at || "").replace("T", " ").slice(0, 16)} · click a component for its card`));
 }
 async function skItemPanel(no, B){

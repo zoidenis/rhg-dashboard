@@ -102,3 +102,24 @@ def test_a_line_outside_the_period_is_refused(monkeypatch, tmp_path):
         assert "not among the lines" in str(e)
     else:
         raise AssertionError("expected a refusal")
+
+
+def test_every_recipe_the_code_is_in_with_its_sales_here(monkeypatch, tmp_path):
+    _setup(monkeypatch, tmp_path, [("SALT", "2026-11-20", "VESPER", "500200002", "sale", -40, -1, 40),
+                                   ("SALT", "2026-11-21", "VESPER", "500200002", "sale_return", 2, 1, 1),
+                                   ("SALT", "2026-11-20", "LIFT", "1011002", "sale", -9, -1, 9)])
+    master = {"items": {"A6436": {"Base_Unit_of_Measure": "LITER"}, "A639": {"Base_Unit_of_Measure": "KG"},
+                        "500200002": {"Description": "Salad"}, "1011002": {"Description": "TRUFFLE TAGLIOLINI"},
+                        "77": {"Description": "Old", "Blocked": True}},
+              "uom": [["A6436", "CL", 0.01]],
+              "bom": [["500200002", 1, "Item", "A6436", "", False, 0.02, "LITER"],
+                      ["1011002", 1, "Item", "A6436", "", False, 2, "CL"],
+                      ["77", 1, "Item", "A6436", "", False, 0.01, "LITER"], ["77", 2, "Item", "A6436", "", False, 0.01, "LITER"],
+                      ["500200002", 2, "Item", "A639", "", False, 0.5, "GR"]]}
+    d = recipeuse.detail(FakeBC([]), "SALT", _r(), "VESPER", "A6436", master=master)
+    rec = {x["parent"]: x for x in d["codes"][0]["recipes"]}
+    assert [x["parent"] for x in d["codes"][0]["recipes"]] == ["500200002", "1011002", "77"]   # sold here first
+    assert rec["500200002"]["sold"] == 38 and rec["500200002"]["expected"] == 0.76
+    assert rec["1011002"]["sold"] == 0 and rec["1011002"]["expected"] == 0.0               # sold at LIFT, not here
+    assert rec["77"]["lines"] == 2 and rec["77"]["per"] == 0.02 and rec["77"]["blocked"] is True
+    assert d["codes"][1]["recipes"][0]["no_conversion"] is True                            # GR of A639: no conversion

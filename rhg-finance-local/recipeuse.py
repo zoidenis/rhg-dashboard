@@ -443,8 +443,10 @@ def _odata(v):
     return str(v).replace("'", "''")
 
 
-def detail(client, company, r, location, item, excluded=None, refresh=False):
-    """r: the held analysis of the period; excluded: negstock.excluded_adjustments (the same as the analysis)."""
+def detail(client, company, r, location, item, excluded=None, refresh=False, master=None):
+    """r: the held analysis of the period; excluded: negstock.excluded_adjustments (the same as the analysis);
+    master: recipes.master, for every recipe the codes are in (Geri, 15 Dec 2026: the lines kept only the six most sold
+    here, so A406 was not seen in 1011002 TRUFFLE TAGLIOLINI, not sold at SALT)."""
     lines = r.get("lines") or []
     x = next((l for l in lines if l["location"] == location and l["item"] == item), None)
     if x is None:
@@ -484,6 +486,38 @@ def detail(client, company, r, location, item, excluded=None, refresh=False):
             left[c] = {"qty": round(q, 3), "docs": sorted({e[3] for e in ents if e[3]})[:20]}
             if "adj_pos" in flows[c]:
                 flows[c]["adj_pos"]["qty"] -= q
+    # every recipe each code is in (one line per recipe, the lines of the same code summed), with what it sold here
+    all_recipes = {}
+    if master and master.get("bom"):
+        items = master.get("items") or {}
+        uom = {(it, code): per for it, code, per in master.get("uom") or []}
+        per_parent = {c: {} for c in codes}
+        for parent, _ln, typ, no, _desc, _nested, qty, unit in master["bom"]:
+            if typ == "Item" and no in per_parent:
+                x = per_parent[no].setdefault(parent, {"per": 0.0, "unit": (unit or "").upper(), "lines": 0})
+                x["per"] += qty or 0
+                x["lines"] += 1
+        parents = sorted({p for v in per_parent.values() for p in v})
+        sold = {}
+        if parents:
+            with movement._lock:
+                for it, q in movement._db().execute(
+                        f"SELECT item, SUM(qty) FROM mv WHERE company=? AND location=? AND day>=? AND day<=? AND "
+                        f"kind IN ('sale', 'sale_return') AND item IN ({','.join('?' * len(parents))}) GROUP BY item",
+                        (company, location, a, b, *parents)).fetchall():
+                    sold[it] = -(q or 0)
+        for c in codes:
+            base = str((items.get(c) or {}).get("Base_Unit_of_Measure") or "").upper()
+            out_c = []
+            for p, x in per_parent[c].items():
+                u = x["unit"] or base
+                conv = 1.0 if u == base else uom.get((c, u))
+                n = round(sold.get(p, 0.0), 2)
+                out_c.append({"parent": p, "desc": (items.get(p) or {}).get("Description") or "", "per": round(x["per"], 6),
+                              "unit": u, "lines": x["lines"], "no_conversion": conv is None, "sold": n,
+                              "blocked": bool((items.get(p) or {}).get("Blocked")),
+                              "expected": round(x["per"] * conv * n, 3) if conv is not None else None})
+            all_recipes[c] = sorted(out_c, key=lambda y: (-y["sold"], y["parent"]))
     # the documents: everything but the recipe and sales entries, for this item and location only
     docs, more = [], False
     left_docs = {(c, d) for c in left for d in left[c]["docs"]}
@@ -527,10 +561,12 @@ def detail(client, company, r, location, item, excluded=None, refresh=False):
     for c in codes:
         ln = x if c == item else next((l for l in lines if l["location"] == location and l["item"] == c), None) or {}
         f = flows[c]
-        recipes = []
-        for rc in ln.get("recipes") or []:
-            same = not rc.get("unit") or rc["unit"] == ln.get("unit")
-            recipes.append(dict(rc, expected=round(rc["per"] * rc["sold"], 3) if same and rc.get("per") is not None else None))
+        recipes = all_recipes.get(c)
+        if recipes is None:                               # no recipe master held: the six of the line
+            recipes = []
+            for rc in ln.get("recipes") or []:
+                same = not rc.get("unit") or rc["unit"] == ln.get("unit")
+                recipes.append(dict(rc, expected=round(rc["per"] * rc["sold"], 3) if same and rc.get("per") is not None else None))
         out.append({"item": c, "desc": ln.get("desc") or "", "unit": ln.get("unit") or "", "status": ln.get("status") or "",
                     "note": ln.get("note") or "", "action": ln.get("action") or "", "value": ln.get("value"),
                     "unit_cost": ln.get("unit_cost"), "opening": ln.get("opening"), "closing": ln.get("closing"),
