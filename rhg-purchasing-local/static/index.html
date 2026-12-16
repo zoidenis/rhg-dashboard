@@ -2765,7 +2765,7 @@ function renderPOs(){
 }
 
 // ---------- Prices & contracts → Item history (/api/items/history, itemhist.py) ----------
-var ihData = null, ihKey = "", ihTimer = null, ihDeb = null, ihWant = null;
+var ihData = null, ihKey = "", ihTimer = null, ihDeb = null, ihWant = null, ihRetry = 0;
 function ihQs(extra){
   const p = new URLSearchParams(params());
   [["q", $("ihQ").value.trim()], ["vendor", $("ihVendor").value], ["stream", $("ihStream").value]].forEach(([k, v]) => { if (v) p.set(k, v); });
@@ -2787,9 +2787,19 @@ async function ihLoad(force){
       ihTimer = setTimeout(() => { if (ihQs() === q && $("v-items").classList.contains("on")) ihLoad(false); }, 3000);
       return;
     }
-    ihData = j; ihKey = q; ihOptions(j); ihRender();
+    ihData = j; ihKey = q; ihRetry = 0; ihOptions(j); ihRender();
     if (ihWant) { const w = ihWant; ihWant = null; Pulse.open ? Pulse.open("ih", w) : null; }
-  } catch (e) { $("ihStatus").textContent = "Could not read: " + e.message; }
+  } catch (e) {
+    // the tower restarting or the proxy giving up: ask again on its own, a few times (16 Dec 2026)
+    if (e.transient && ihRetry < 12) {
+      ihRetry++;
+      $("ihStatus").textContent = `Could not read: ${e.message} Asking again (${ihRetry})…`;
+      ihTimer = setTimeout(() => { if (ihQs() === q && $("v-items").classList.contains("on")) ihLoad(false); }, 5000);
+      return;
+    }
+    ihRetry = 0;
+    $("ihStatus").textContent = "Could not read: " + e.message;
+  }
 }
 function ihOptions(j){
   const fill = (id, list, all) => { const sel = $(id), cur = sel.value;

@@ -205,6 +205,50 @@ def daily(company, a, b):
                              (company, a.isoformat(), b.isoformat())).fetchall()
 
 
+def daily_by_item(company, a, b, locations=None, vendor="", item=""):
+    """Yields (item, [(day, location, vendor, cost, qty)]) one item at a time, for Item history: a year and its
+    comparison year are summed item by item, never held whole in memory (a SALT year to date and the same dates
+    last year are some 200,000 rows; read at once they took the tower past its memory, 16 Dec 2026).
+    locations: a set of location codes (upper case) to keep, or None for all; vendor, item: one of each, or all.
+    Reads on its own connection (the file is in WAL mode), so the month loads are not held up meanwhile."""
+    where, args = ["company=?", "day>=?", "day<=?"], [company, a.isoformat(), b.isoformat()]
+    if locations is not None:
+        locs = sorted({str(x).upper() for x in locations})
+        if not locs:
+            return
+        where.append(f"UPPER(location) IN ({','.join('?' * len(locs))})")
+        args += locs
+    if vendor:
+        where.append("vendor=?")
+        args.append(vendor)
+    if item:
+        where.append("item=?")
+        args.append(item)
+    _db()                                                         # the tables exist
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        cur = conn.execute(f"SELECT item, day, location, vendor, SUM(cost), SUM(qty) FROM buys WHERE "
+                           f"{' AND '.join(where)} GROUP BY item, day, location, vendor ORDER BY item", args)
+        group, buys = None, []
+        for it, day, loc, ven, cost, qty in cur:
+            if it != group:
+                if group is not None:
+                    yield group, buys
+                group, buys = it, []
+            buys.append((day, loc or "", ven or "", cost or 0.0, qty or 0.0))
+        if group is not None:
+            yield group, buys
+    finally:
+        conn.close()
+
+
+def version(company):
+    """Changes whenever a month of the company is read again: what Item history keeps is valid while it stays."""
+    with _lock:
+        row = _db().execute("SELECT COUNT(*), MAX(at) FROM loaded WHERE company=?", (company,)).fetchone()
+    return tuple(row or (0, 0))
+
+
 def names(company, kind):
     with _lock:
         return dict(_db().execute("SELECT code, name FROM names WHERE company=? AND kind=?",

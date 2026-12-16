@@ -14,6 +14,7 @@ For each item:
   * comparison = the same figures in the comparison period chosen above.
 Nothing is written to Business Central.
 """
+import threading
 import time
 from collections import defaultdict
 from datetime import date, timedelta
@@ -84,6 +85,47 @@ def _stats(buys):
             "buys": len(pos), "outliers": len(prices) - len(ok)}
 
 
+HOLD = 600                      # seconds a period's sums are kept for the next filter
+_held = {}
+_held_lock = threading.Lock()
+
+
+def _scope(location, only):
+    """The location codes to keep (upper case), or None for every location."""
+    locs = {location.upper()} if location else None
+    if only is not None:
+        locs = (locs & set(only)) if locs is not None else set(only)
+    return locs
+
+
+def _summed(company, a, b, pa, pb, locs, vendor):
+    """{item: (figures of the period, figures of the comparison period or None, main supplier, suppliers,
+    locations, the suppliers)}, summed item by item (savings.daily_by_item) and kept for HOLD seconds: searching,
+    a category or a purchase type then filter what is kept instead of reading the year and its comparison year
+    again (16 Dec 2026). A month read again changes savings.version, so nothing out of date is shown."""
+    key = (company, a, b, pa, pb, tuple(sorted(locs)) if locs is not None else None, vendor, savings.version(company))
+    now = time.time()
+    with _held_lock:
+        h = _held.get(key)
+        if h and now - h[0] < HOLD:
+            return h[1]
+    prev = {item: _stats(buys) for item, buys in savings.daily_by_item(company, pa, pb, locs, vendor)}
+    out = {}
+    for item, buys in savings.daily_by_item(company, a, b, locs, vendor):
+        by_v = defaultdict(float)
+        for _d, _l, v, c, _q in buys:
+            by_v[v] += c
+        main = max(by_v.items(), key=lambda kv: kv[1])[0] if by_v else ""
+        out[item] = (_stats(buys), prev.get(item), main, len(by_v), len({x[1] for x in buys}), tuple(by_v))
+    with _held_lock:
+        for k in [k for k, (t, _) in _held.items() if now - t >= HOLD or (k[0] == company and k[-1] != key[-1])]:
+            del _held[k]
+        while len(_held) >= 4:
+            del _held[min(_held, key=lambda k: _held[k][0])]
+        _held[key] = (now, out)
+    return out
+
+
 def report(client, company, a, b, pa, pb, location="", only=None, filters=None, currency="ALL", errors=None):
     filters = filters or {}
     subs = {}
@@ -96,14 +138,9 @@ def report(client, company, a, b, pa, pb, location="", only=None, filters=None, 
     ql = (filters.get("q") or "").strip().lower()
     want_vendor, want_item = filters.get("vendor") or "", filters.get("item") or ""
     want_cat, want_stream = filters.get("category") or "", filters.get("stream") or ""
+    locs = _scope(location, only)
 
-    def keep(loc, ven, item):
-        if location and (loc or "").upper() != location.upper():
-            return False
-        if only is not None and (loc or "").upper() not in only:
-            return False
-        if want_vendor and ven != want_vendor:
-            return False
+    def keep(item):
         cat, typ = attrs.get(item, ("", "Unclassified"))
         if want_cat and cat != want_cat:
             return False
@@ -113,27 +150,18 @@ def report(client, company, a, b, pa, pb, location="", only=None, filters=None, 
             return False
         return True
 
-    def read(x, y):
-        out = defaultdict(list)
-        for day, loc, ven, item, cost, qty in savings.daily(company, x, y):
-            if keep(loc, ven, item):
-                out[item].append((day, loc or "", ven or "", cost or 0.0, qty or 0.0))
-        return out
-    cur, prev = read(a, b), read(pa, pb)
-    rows = []
-    for item, buys in cur.items():
-        st = _stats(buys)
-        pst = _stats(prev.get(item, [])) if prev.get(item) else None
-        by_v = defaultdict(float)
-        for d, l, v, c, q in buys:
-            by_v[v] += c
-        main = max(by_v.items(), key=lambda kv: kv[1])[0] if by_v else ""
+    summed = _summed(company, a, b, pa, pb, locs, want_vendor)
+    rows, suppliers = [], set()
+    for item, (st, pst, main, n_sup, n_loc, vens) in summed.items():
+        if not keep(item):
+            continue
+        suppliers.update(vens)
         cat, typ = attrs.get(item, ("", "Unclassified"))
         rows.append({"item": item, "desc": item_names.get(item) or (catalog.get(item) or {}).get("desc") or "",
                      "category": cat, "stream": typ, "sub": (subs.get(item) or ("", ""))[0],
                      "uom": (catalog.get(item) or {}).get("uom") or "", **st,
-                     "suppliers": len(by_v), "main_supplier": vendor_names.get(main, main),
-                     "locations": len({l for _, l, _, _, _ in buys}),
+                     "suppliers": n_sup, "main_supplier": vendor_names.get(main, main),
+                     "locations": n_loc,
                      "prev_avg": pst["avg"] if pst else None, "prev_qty": pst["qty"] if pst else None,
                      "change_pct": round((st["avg"] / pst["avg"] - 1) * 100, 1) if pst and pst["avg"] and st["avg"] else None})
     rows.sort(key=lambda r: -r["cost"])
@@ -141,7 +169,7 @@ def report(client, company, a, b, pa, pb, location="", only=None, filters=None, 
            "period": {"from": a.isoformat(), "to": b.isoformat()}, "prior": {"from": pa.isoformat(), "to": pb.isoformat()},
            "count": len(rows), "rows": rows[:MAX_ITEMS], "errors": errors or [],
            "kpis": {"items": len(rows), "spend": round(sum(r["cost"] for r in rows), 2),
-                    "suppliers": len({v for bs in cur.values() for _, _, v, _, _ in bs}),
+                    "suppliers": len(suppliers),
                     "up": sum(1 for r in rows if (r["change_pct"] or 0) >= 2),
                     "down": sum(1 for r in rows if (r["change_pct"] or 0) <= -2),
                     "multi": sum(1 for r in rows if r["suppliers"] > 1),
@@ -159,7 +187,9 @@ def report(client, company, a, b, pa, pb, location="", only=None, filters=None, 
                "change": "Change: the average price against the average price of the comparison period chosen above.",
                "spread": "Spread: how far apart the highest and the lowest price are (max / min − 1)."}}
     if want_item:
-        out["detail"] = detail(want_item, cur.get(want_item, []), prev.get(want_item, []), vendor_names, a, b)
+        def one(x, y):                                     # the purchases of this one item only
+            return [p for _, bs in savings.daily_by_item(company, x, y, locs, want_vendor, want_item) for p in bs]
+        out["detail"] = detail(want_item, one(a, b), one(pa, pb), vendor_names, a, b)
         r = next((x for x in rows if x["item"] == want_item), None)
         out["detail"]["row"] = r
     return out
