@@ -694,7 +694,8 @@ tr.ps-chg td{background:color-mix(in srgb,var(--accent) 6%,transparent)} tr.ps-c
 #meItems td.w,#meActs td.w{white-space:normal;min-width:220px;max-width:420px}
 .dc-c-not_received{background:var(--up)}.dc-c-over{background:var(--up);opacity:.5}.dc-c-not_used{background:var(--warn)}
 .dc-c-under{background:var(--warn);opacity:.5}.dc-c-from_stock{background:var(--prev)}.dc-c-ok{background:var(--down)}
-.dc-dhead{margin:0 0 12px}.dc-rq{width:100%;max-width:320px;box-sizing:border-box;margin:0 0 8px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;background:var(--card);color:var(--ink)}.dc-dhead b{font-weight:600}
+.dc-dhead{margin:0 0 12px}
+.mv-filters{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}.mv-fnote{margin:6px 0 0;color:var(--ink)}.dc-rq{width:100%;max-width:320px;box-sizing:border-box;margin:0 0 8px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;background:var(--card);color:var(--ink)}.dc-dhead b{font-weight:600}
 .dc-pair{font-size:11.5px;color:var(--sub)}
 #dcActs td.w,#dcLines td.w{white-space:normal;min-width:260px;max-width:460px}#dcActs td.it,#dcLines td.it{white-space:normal;min-width:180px}
 .ty-st.count{color:var(--up);background:var(--card);border:1px solid var(--up)}
@@ -1496,6 +1497,17 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
           <span class="meta">As of</span><input type="date" id="mvAsOf">
           <select id="mvDays" title="Longer histories read the older months of the item ledger from Business Central once; best started outside working hours"><option value="90" selected>90 days of history</option><option value="180">180 days of history</option><option value="365">365 days of history</option></select>
           <button class="mini dark" id="mvRead">Read</button><button class="mini exp" id="mvXlsx">Export ▾</button></div></div>
+      <!-- the filters at the top (Geri, 16 Dec 2026): they move the figures, the locations, the aging and the list -->
+      <div class="filters mv-filters" style="margin:12px 0 4px">
+        <label>Location<select id="mvFLoc"><option value="">All</option></select></label>
+        <label>Class<select id="mvFClass"><option value="">All</option></select></label>
+        <label>Category<select id="mvFCat"><option value="">All</option></select></label>
+        <label>Item Category Group 4<select id="mvFG4"><option value="">All</option></select></label>
+        <label>Item<input id="mvFQ" placeholder="number or name"></label>
+        <label>Show<select id="mvFRnc"><option value="">All items</option><option value="1">Received, never used</option></select></label>
+        <label>Sort<select id="mvFSort"><option value="value">Value</option><option value="days">Days without use</option><option value="qty">Quantity</option></select></label>
+      </div>
+      <p class="meta mv-fnote" id="mvFNote" hidden></p>
       <div class="kpis" id="mvKpis"></div>
       <p class="meta" id="mvStatus"></p>
     </div>
@@ -1508,15 +1520,6 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
       <details class="pz-fold"><summary>Table</summary><div class="scroll"><table id="mvAging"></table></div></details></div>
     <div class="card">
       <div class="card-head"><div><h2 id="mvItemsTitle">Items</h2><p class="hint" id="mvItemsHint"></p></div></div>
-      <div class="filters" style="margin:4px 0 10px">
-        <label>Location<select id="mvFLoc"><option value="">All</option></select></label>
-        <label>Class<select id="mvFClass"><option value="">All</option></select></label>
-        <label>Category<select id="mvFCat"><option value="">All</option></select></label>
-        <label>Item Category Group 4<select id="mvFG4"><option value="">All</option></select></label>
-        <label>Item<input id="mvFQ" placeholder="number or name"></label>
-        <label>Show<select id="mvFRnc"><option value="">All items</option><option value="1">Received, never used</option></select></label>
-        <label>Sort<select id="mvFSort"><option value="value">Value</option><option value="days">Days without use</option><option value="qty">Quantity</option></select></label>
-      </div>
       <details class="pz-fold"><summary>Table</summary><div class="scroll"><table id="mvItems"></table></div></details></div>
     <div class="card"><h2>Adjustments by location</h2>
       <p class="hint">Positive and negative adjustments in the history read, kept apart until it is agreed which are counts, corrections or waste. They do not count as consumption unless Settings says so.</p>
@@ -9489,9 +9492,39 @@ $("mvDays").onchange = () => { mvData = null; loadMovement(false); };
 $("mvAsOf").onchange = () => { mvData = null; loadMovement(false); };
 $("mvXlsx").onclick = () => { if (mvData) exportGo("/api/movement/xlsx?" + mvQs()); };
 ["mvFLoc","mvFClass","mvFCat","mvFG4","mvFRnc","mvFSort"].forEach(id => $(id).onchange = () => { $("mvItems").closest("details").open = true; loadMvRows(); });
-$("mvFQ").onkeydown = e => { if (e.key === "Enter") loadMvRows(); };
+let mvQT = null;
+$("mvFQ").onkeydown = e => { if (e.key === "Enter") { clearTimeout(mvQT); loadMvRows(); } };
+$("mvFQ").oninput = () => { clearTimeout(mvQT); mvQT = setTimeout(loadMvRows, 450); };
 function renderMovement(){
-  const d = mvData, t = d.totals, c = t.classes;
+  const d = mvData, lim = d.rules.limits;
+  $("mvNote").textContent = `${d.company} · stock as of ${d.as_of} · history ${d.history_days} days from ${d.history_from}`;
+  const ex = d.excluded || [], exN = ex.reduce((s, x) => s + x[1], 0), exV = ex.reduce((s, x) => s + x[2], 0);
+  $("mvStatus").textContent = `${ex.length ? `Left out (Settings): ${fmt(exN)} lines, ${fmt(exV)} at ${ex.slice(0, 8).map(x => x[0]).join(", ")}${ex.length > 8 ? " …" : ""} · ` : ""}${fmt(d.locations_read)} locations read · checked ${d.checked_at}${(d.errors || []).length ? " · " + d.errors.join("; ") : ""} · Verified: quantities, ledger movements · Estimated: value at item unit cost · Derived: classes`;
+  const locs = d.locations.map(L => L.location), keepL = $("mvFLoc").value, keepC = $("mvFClass").value;
+  $("mvFLoc").innerHTML = `<option value="">All</option>` + locs.map(l => `<option>${esc(l)}</option>`).join("");
+  $("mvFLoc").value = mvWantLoc && locs.includes(mvWantLoc) ? mvWantLoc : locs.includes(keepL) ? keepL : "";
+  mvWantLoc = "";
+  $("mvFClass").innerHTML = `<option value="">All</option>` + MV_CLASSES.map(x => `<option value="${x}">${x.toLowerCase()}</option>`).join("");
+  $("mvFClass").value = keepC;
+  $("mvDefs").innerHTML = Object.values(d.definitions || {}).map(x => `<p style="margin:0 0 8px">${esc(x)}</p>`).join("") +
+    `<p class="meta">Thresholds (days): monitor ${lim[0]}, slow ${lim[1]}, non-moving ${lim[2]}, dead ${lim[3]}; perishable ${d.rules.perishable_limits.join(", ")} for ${esc((d.rules.perishable || []).join(", ") || "no category set")}. Distribution locations: ${esc((d.rules.distribution || []).join(", "))}. Negative adjustments count as consumption: ${d.rules.count_negative_adjustments ? "yes" : "no"}.</p>`;
+  mvPaint(mvView());
+}
+// the filters chosen at the top, in words (empty: none)
+function mvFilterText(){
+  const f = [["Location", $("mvFLoc").value], ["Class", $("mvFClass").value.toLowerCase()], ["Category", $("mvFCat").value],
+    ["Group 4", $("mvFG4").value], ["Item", $("mvFQ").value.trim()], ["", $("mvFRnc").value ? "received, never used" : ""]];
+  return f.filter(x => x[1]).map(x => x[0] ? `${x[0]} ${x[1]}` : x[1]).join(" · ");
+}
+// what the figures show: the whole report, or the lines of the filters (the summary /api/movement/rows sends with them)
+var mvFiltered = null;
+function mvView(){ return mvFiltered && mvFilterText() ? mvFiltered : {totals: mvData.totals, locations: mvData.locations, aging: mvData.aging, buckets: mvData.buckets}; }
+function mvPaint(v){
+  const d = mvData, t = v.totals, c = t.classes, filtered = v !== null && v === mvFiltered;
+  const ft = filtered ? mvFilterText() : "";
+  $("mvFNote").hidden = !ft;
+  $("mvFNote").innerHTML = ft ? `${esc("Figures for the filters: " + ft)} · <a href="#" id="mvFClear">${esc("Clear the filters")}</a>` : "";
+  if ($("mvFClear")) $("mvFClear").onclick = e => { e.preventDefault(); ["mvFLoc", "mvFClass", "mvFCat", "mvFG4", "mvFRnc"].forEach(id => $(id).value = ""); $("mvFQ").value = ""; loadMvRows(); };
   const MV_GO = {"Slow moving": "SLOW MOVING", "Non-moving": "NON-MOVING", "Dead stock": "DEAD STOCK", "Received, never used": "rnc", "Negative stock": "NEGATIVE"};
   const card = (l, v, s, cls) => `<div class="card kpi"${MV_GO[l] ? ` data-pulse="mvclass|${MV_GO[l]}" role="button" tabindex="0" style="cursor:pointer"` : ""}><div class="l">${l}</div><div class="v ${cls || ""}">${v}</div><div class="s">${s}</div></div>`;
   const lim = d.rules.limits;
@@ -9502,29 +9535,19 @@ function renderMovement(){
     card("Dead stock", fmt(c["DEAD STOCK"][1]), `${fmt(c["DEAD STOCK"][0])} lines · no use ${lim[3]}+ days`, c["DEAD STOCK"][1] ? "up" : "") +
     card("Received, never used", fmt(t.received_not_used[1]), `${fmt(t.received_not_used[0])} lines received in the history with no consumption`, t.received_not_used[0] ? "up" : "") +
     card("Negative stock", fmt(t.negative[0]), `lines with a negative quantity · ${fmt(t.negative[1])}`, t.negative[0] ? "up" : "");
-  $("mvNote").textContent = `${d.company} · stock as of ${d.as_of} · history ${d.history_days} days from ${d.history_from}`;
-  const ex = d.excluded || [], exN = ex.reduce((s, x) => s + x[1], 0), exV = ex.reduce((s, x) => s + x[2], 0);
-  $("mvStatus").textContent = `${ex.length ? `Left out (Settings): ${fmt(exN)} lines, ${fmt(exV)} at ${ex.slice(0, 8).map(x => x[0]).join(", ")}${ex.length > 8 ? " …" : ""} · ` : ""}${fmt(d.locations_read)} locations read · checked ${d.checked_at}${(d.errors || []).length ? " · " + d.errors.join("; ") : ""} · Verified: quantities, ledger movements · Estimated: value at item unit cost · Derived: classes`;
   const cell = (loc, cls, n, v) => n ? `<a href="#" data-mvloc="${esc(loc)}" data-mvcls="${esc(cls)}">${fmt(n)}</a><div class="meta">${fmt(v)}</div>` : "–";
   $("mvLoc").innerHTML = `<tr><th>Location</th><th class="num">Value</th>${MV_CLASSES.map(x => `<th class="num">${x.toLowerCase()}</th>`).join("")}<th class="num">received, never used</th></tr>` +
-    d.locations.map(L => `<tr><td><b>${esc(L.location)}</b>${(d.rules.distribution || []).includes(L.location.toUpperCase()) ? ` <span class="meta">distribution</span>` : ""}</td><td class="num">${fmt(L.value)}</td>
+    v.locations.map(L => `<tr><td><b>${esc(L.location)}</b>${(d.rules.distribution || []).includes(L.location.toUpperCase()) ? ` <span class="meta">distribution</span>` : ""}</td><td class="num">${fmt(L.value)}</td>
       ${MV_CLASSES.map(x => `<td class="num">${cell(L.location, x, L[x][0], L[x][1])}</td>`).join("")}<td class="num">${L.rnc[0] ? `<a href="#" data-mvloc="${esc(L.location)}" data-mvrnc="1">${fmt(L.rnc[0])}</a><div class="meta">${fmt(L.rnc[1])}</div>` : "–"}</td></tr>`).join("");
-  const B = d.buckets;
+  const B = v.buckets || d.buckets;
   $("mvAging").innerHTML = `<tr><th>Location</th>${B.map(b => `<th class="num">${esc(b)}</th>`).join("")}<th>Share</th></tr>` +
-    d.locations.map(L => { const a = d.aging[L.location] || {}; const tot = B.reduce((s, b) => s + (a[b] || 0), 0);
+    v.locations.map(L => { const a = v.aging[L.location] || {}; const tot = B.reduce((s, b) => s + (a[b] || 0), 0);
       const bar = tot ? `<div style="display:flex;height:10px;width:220px;border-radius:3px;overflow:hidden;background:var(--line)">${B.map((b, i) => (a[b] || 0) > 0 ? `<i title="${esc(b)}: ${fmt(a[b])}" style="width:${(a[b] / tot * 100).toFixed(1)}%;background:${["#cfe6f2","#9fcbe3","#6aaed2","#3a8fbf","#1e6f9a","#0c3a4d"][i]}"></i>` : "").join("")}</div>` : "";
       return `<tr><td><b>${esc(L.location)}</b></td>${B.map(b => `<td class="num">${a[b] ? fmt(a[b]) : "–"}</td>`).join("")}<td>${bar}</td></tr>`; }).join("");
   $("mvAdj").innerHTML = `<tr><th>Location</th><th class="num">Positive qty</th><th class="num">Positive cost</th><th class="num">Negative qty</th><th class="num">Negative cost</th><th class="num">Net cost</th></tr>` +
     (d.adjustments.length ? d.adjustments.map(a => `<tr><td>${esc(a.location || "(none)")}</td><td class="num">${fmt(a.pos_qty)}</td><td class="num">${fmt(a.pos_cost)}</td><td class="num">${fmt(a.neg_qty)}</td><td class="num">${fmt(a.neg_cost)}</td><td class="num"><b>${fmt(a.pos_cost + a.neg_cost)}</b></td></tr>`).join("")
       : `<tr><td colspan="6" class="meta">No adjustments in the history read.</td></tr>`);
-  const locs = d.locations.map(L => L.location);
-  $("mvFLoc").innerHTML = `<option value="">All</option>` + locs.map(l => `<option>${esc(l)}</option>`).join("");
-  if (mvWantLoc && locs.includes(mvWantLoc)) $("mvFLoc").value = mvWantLoc;
-  mvWantLoc = "";
-  $("mvFClass").innerHTML = `<option value="">All</option>` + MV_CLASSES.map(x => `<option value="${x}">${x.toLowerCase()}</option>`).join("");
-  mvViz();
-  $("mvDefs").innerHTML = Object.values(d.definitions || {}).map(x => `<p style="margin:0 0 8px">${esc(x)}</p>`).join("") +
-    `<p class="meta">Thresholds (days): monitor ${lim[0]}, slow ${lim[1]}, non-moving ${lim[2]}, dead ${lim[3]}; perishable ${d.rules.perishable_limits.join(", ")} for ${esc((d.rules.perishable || []).join(", ") || "no category set")}. Distribution locations: ${esc((d.rules.distribution || []).join(", "))}. Negative adjustments count as consumption: ${d.rules.count_negative_adjustments ? "yes" : "no"}.</p>`;
+  mvViz(v);
 }
 async function loadMvRows(){
   if (!mvData) return;
@@ -9540,6 +9563,8 @@ async function loadMvRows(){
     if (!$("mvFG4").dataset.filled && (j.groups4 || []).length) {
       $("mvFG4").innerHTML = `<option value="">All</option>` + j.groups4.map(c => `<option value="${esc(c)}" data-no-i18n>${esc(c)}</option>`).join(""); $("mvFG4").value = extra.group4 || ""; $("mvFG4").dataset.filled = "1";
     }
+    mvFiltered = j.filtered && j.summary ? j.summary : null;
+    mvPaint(mvView());
     $("mvItemsTitle").textContent = `Items · ${fmt(j.total)} lines · ${fmt(j.value)}`;
     $("mvItemsHint").textContent = `Showing ${fmt(j.rows.length)}; the Excel file has every line. Use = qualifying consumption in the window.`;
     $("mvItems").innerHTML = `<tr><th>Location</th><th>Item</th><th class="num">On hand</th><th class="num">Value</th><th class="num">Used 7d</th><th class="num">30d</th><th class="num">90d</th><th class="num">180d</th><th>Last receipt</th><th>Last use</th><th class="num">Days without use</th><th>Class</th><th></th></tr>` +
@@ -9670,9 +9695,9 @@ async function mvClassPop(cls){
   }});
 }
 Pulse.on("mvclass", c => mvClassPop(c));
-function mvViz(){
-  const d = mvData;
-  $("mvLocBars").innerHTML = Pulse.bars(d.locations.slice().sort((a, b) => b.value - a.value).map(L => ({key: L.location,
+function mvViz(v){
+  const d = mvData; v = v || mvView();
+  $("mvLocBars").innerHTML = Pulse.bars(v.locations.slice().sort((a, b) => b.value - a.value).map(L => ({key: L.location,
     segs: MV_CLASSES.filter(c => c !== "NEGATIVE").map(c => [Math.max(0, (L[c] || [0, 0])[1]), MV_COL[c], c.toLowerCase()]),
     text: `<b>${fmt(L.value)}</b>${L["DEAD STOCK"][1] + L["NON-MOVING"][1] > 0 ? ` <span class="meta">${fmt(L["DEAD STOCK"][1] + L["NON-MOVING"][1])} not moving</span>` : ""}`, open: `mvloc|${L.location}`})), MV_LG());
   const A = d.adjustments || [];

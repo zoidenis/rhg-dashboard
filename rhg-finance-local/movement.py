@@ -419,7 +419,11 @@ def select_rows(r, location="", cls="", category="", q="", rnc=False, sort="valu
             "rows": out[:limit], "names": {x[1]: r["_names"].get(x[1], "") for x in out[:limit]},
             # the use of the items listed at every location, those with no stock now included
             "use": {it: U[it] for it in shown if U.get(it)}, "use_cols": ["location", "c7", "c30", "c90", "c180", "last"],
-            "groups4": sorted({g4(x) for x in rows if g4(x)})}
+            "groups4": sorted({g4(x) for x in rows if g4(x)}),
+            # the figures above the list for these filters (Geri, 16 Dec 2026: the filters at the top move the KPIs,
+            # the locations and the aging too)
+            "summary": _summary(out),
+            "filtered": bool(location or cls or category or group4 or ql or rnc)}
 
 
 # ---------------------------------------------------------------- the request
