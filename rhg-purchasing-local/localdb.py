@@ -10,6 +10,7 @@ app will simply read everything again from BC.
 """
 import json
 import sqlite3
+import sys
 import threading
 import time
 
@@ -45,14 +46,23 @@ def _connect():
     return _conn
 
 
+def slim(row):
+    """The same entry in a third of the memory: OData's per-row "@odata.etag" left out, the field names and the
+    short texts (item, location, document, dates) shared between the rows instead of held once per row. A SALT
+    month is some 15,000 purchase value entries; at 1.8 KB each, a year to date and its comparison year took the
+    Purchasing tower past its memory and Docker restarted it (HTTP 502, 16 Dec 2026). About 600 bytes now."""
+    return {sys.intern(k): (sys.intern(v) if isinstance(v, str) and len(v) <= 80 else v)
+            for k, v in row.items() if not k.startswith("@odata")}
+
+
 def rows(kind, company, date_from, date_to):
-    """Everything stored for this period, oldest entry first."""
+    """Everything stored for this period, oldest entry first (slim rows, made one at a time)."""
     with _lock:
         cur = _connect().execute(
             "SELECT payload FROM entries WHERE kind=? AND company=? "
             "AND posting_date >= ? AND posting_date <= ? ORDER BY entry_no",
             (kind, company, date_from, date_to))
-        return [json.loads(r[0]) for r in cur.fetchall()]
+        return [slim(json.loads(r[0])) for r in cur]
 
 
 def max_entry(kind, company, date_from=None, date_to=None):
@@ -76,7 +86,8 @@ def store(kind, company, rows_in):
         if entry_no is None:
             continue
         payload.append((kind, company, int(entry_no), str(r.get("Posting_Date") or "")[:10],
-                        json.dumps(r, separators=(",", ":"))))
+                        json.dumps({k: v for k, v in r.items() if not k.startswith("@odata")},
+                                   separators=(",", ":"))))
     if not payload:
         return 0
     with _lock:

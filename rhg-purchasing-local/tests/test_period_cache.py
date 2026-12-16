@@ -61,5 +61,26 @@ class PeriodCacheTest(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
+class SlimRowsTest(unittest.TestCase):
+    def test_slim_keeps_the_fields_and_shares_texts(self):
+        a = bc_client.localdb.slim({"@odata.etag": "W/x1", "Entry_No": 1, "Item_No": "A" + "1", "Cost_Amount_Actual": 2.5})
+        b = bc_client.localdb.slim({"@odata.etag": "W/x2", "Entry_No": 2, "Item_No": "A1", "Cost_Amount_Actual": 3.0})
+        self.assertEqual(a, {"Entry_No": 1, "Item_No": "A1", "Cost_Amount_Actual": 2.5})
+        self.assertIs(a["Item_No"], b["Item_No"])
+
+    def test_local_file_rows_are_slim(self):
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db = bc_client.localdb
+        with patch.object(db, "DB_PATH", Path(tmp.name) / "c.db"), patch.object(db, "_conn", None):
+            db.store("value", "SALT", [{"@odata.etag": "W/1", "Entry_No": 7, "Posting_Date": "2026-01-02", "Item_No": "A1"}])
+            got = db.rows("value", "SALT", "2026-01-01", "2026-01-31")
+            if db._conn:
+                db._conn.close()
+        self.assertEqual(got, [{"Entry_No": 7, "Posting_Date": "2026-01-02", "Item_No": "A1"}])
+
+
 if __name__ == "__main__":
     unittest.main()

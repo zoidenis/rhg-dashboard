@@ -897,7 +897,7 @@ class PeriodCache:
                     item = {"rows": stored, "loaded_at": marker["loaded_at"]}
                     source = "local file"
                 else:
-                    rows = self.client.fetch(kind, company, date_from, date_to)
+                    rows = [localdb.slim(r) for r in self.client.fetch(kind, company, date_from, date_to)]
                     localdb.store(kind, company, rows)
                     localdb.mark_period(kind, company, date_from, date_to, len(rows))
                     item = {"rows": rows, "loaded_at": now}
@@ -915,12 +915,13 @@ class PeriodCache:
                     return item
             # top up: only entries posted in the period and newer than the highest held
             try:
-                new_rows = self.client.fetch(kind, company, date_from, date_to, item["max_entry"])
+                new_rows = [localdb.slim(r) for r in self.client.fetch(kind, company, date_from, date_to,
+                                                                        item["max_entry"])]
             except BCError:
                 # some BC query objects refuse an Entry_No filter; fall back to a full reload
                 new_rows = None
             if new_rows is None:
-                item["rows"] = self.client.fetch(kind, company, date_from, date_to)
+                item["rows"] = [localdb.slim(r) for r in self.client.fetch(kind, company, date_from, date_to)]
                 localdb.store(kind, company, item["rows"])
                 localdb.mark_period(kind, company, date_from, date_to, len(item["rows"]))
                 new_count = 0
