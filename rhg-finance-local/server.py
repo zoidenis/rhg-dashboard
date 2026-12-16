@@ -27,6 +27,7 @@ import exportmail
 import brand_report
 import sales_report
 import channels
+import rvcitems
 import pricelist
 import pl_memo
 import reportcat
@@ -2676,7 +2677,7 @@ class Handler(BaseHTTPRequestHandler):
                 return b
             self._scope_filter = _companies_cut
             return None
-        multi = path in ("/api/sales", "/api/sales/channels", "/api/sales/prices", "/api/sales/prices/xlsx", "/api/sales/menu",
+        multi = path in ("/api/sales", "/api/sales/channels", "/api/sales/rvcitems", "/api/sales/prices", "/api/sales/prices/xlsx", "/api/sales/menu",
                         "/api/sales/pricesim", "/api/sales/pricesim/template", "/api/sales/pricesim/scenarios",
                         "/api/sales/pricesim/competitors", "/api/sales/pricesim/params", "/api/sales/pricesim/preview",
                         "/api/sales/menu/xlsx", "/api/sales/foodcost", "/api/sales/channel-profit", "/api/sales/channel-profit/xlsx",
@@ -2739,6 +2740,8 @@ class Handler(BaseHTTPRequestHandler):
             self._scope_filter = None                                   # cut by the handler (self._allowed)
         elif path == "/api/receipts":
             self._scope_filter = lambda b: dict(rcpt.cut(b, self._allowed), can_settings=False)
+        elif path == "/api/sales/rvcitems":
+            self._scope_filter = None                                   # one restaurant: the handler checks it
         elif path == "/api/sales/channels":
             # their restaurants, the totals (channels, day parts, partners) summed again from them; the generic cut
             # dropped the totals and the screen could not read (alleshi, 16 Nov 2026)
@@ -3755,6 +3758,58 @@ class Handler(BaseHTTPRequestHandler):
                     r = dict(r, locations=[L for L in r["locations"] if (L.get("company") or "").upper() in (co, "")])
                     r = people.cut(r, self._allowed)
                 self._send(200, dict(r, configured=True, can_settings=auth.can(user, "settings")) if isinstance(r, dict) else r)
+            elif url.path == "/api/sales/rvcitems":
+                # Sales → Location intelligence → a revenue centre in detail: its items, one item across the revenue
+                # centres, the theoretical use of the ingredients (rvcitems.py, 16 Dec 2026)
+                if not (auth.can(user, "finance.s.sales.loc") or auth.can(user, "finance.s.sales.main")):
+                    self._send(403, {"error": "Your role does not include Location intelligence."})
+                    return
+                if not simphony.info()["configured"]:
+                    self._send(200, {"available": False, "error": "The Simphony connection is not set."})
+                    return
+                ref, rvc = (q.get("ref") or "").strip(), (q.get("rvc") or "").strip()
+                if not ref or not rvc:
+                    self._send(400, {"error": "Choose a revenue centre."})
+                    return
+                A = simphony_refs_in_scope(user)
+                if A is not None and ref.upper() not in A:
+                    self._send(403, {"error": "This restaurant is outside your access."})
+                    return
+                try:
+                    per = periods(q.get("period"), q.get("mode", "month"))
+                except ValueError:
+                    self._send(400, {"error": "The period must be a date, e.g. 2026-10-01."})
+                    return
+                c_from, c_to, p_from, p_to = per[0], per[1], per[2], per[3]
+                try:
+                    last = _latest(ref)
+                except Exception:                                       # noqa: BLE001
+                    last = None
+                if last and date.fromisoformat(last) < c_to:            # like for like: to the last closed day
+                    c_to = max(c_from, date.fromisoformat(last))
+                p_to = min(p_to, p_from + (c_to - c_from))
+                cur, prev = (c_from.isoformat(), c_to.isoformat()), (p_from.isoformat(), p_to.isoformat())
+                try:
+                    rvcitems.backfill([l["locRef"] for l in simphony.locations() if locintel.in_use(l)], _latest)
+                except Exception:                                       # noqa: BLE001
+                    traceback.print_exc()
+                prog = rvcitems.ensure(ref, rvcitems._dates(*cur) + rvcitems._dates(*prev), last)
+                if prog:
+                    self._send(200, {"pending": True, "progress": prog, "back": rvcitems.back_status(),
+                                     "note": "Reading the menu items of these days by revenue centre from Simphony, once."})
+                    return
+                rg = next((r for r in locintel.registry() if (r.get("ref") or "").upper() == ref.upper()), {}) or {}
+                company = rg.get("company") or config.BC_COMPANY
+                master = recipes.master_cached(company)
+                if not master:
+                    try:
+                        master = recipes.master(client, company)
+                    except Exception:                                   # noqa: BLE001
+                        master = None
+                r = rvcitems.report(ref, rvc, cur, prev, master, menueng.bc_map_held(company), q.get("item") or None)
+                r.update(place=rg.get("name") or ref, company=company, back=rvcitems.back_status(),
+                         currency=rg.get("currency") or "")
+                self._send(200, r)
             elif url.path == "/api/sales/channels":
                 # Sales → Location intelligence: channels (order types), revenue centres, day parts and delivery
                 # partners of every restaurant against the period before and last year (channels.py)

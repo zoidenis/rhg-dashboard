@@ -83,25 +83,36 @@ def _db():
             CREATE TABLE IF NOT EXISTS miv (ref TEXT, day TEXT, mi INTEGER, sls REAL, cnt REAL, dsc REAL,
                                             PRIMARY KEY (ref, day, mi));
             CREATE TABLE IF NOT EXISTS dayv (ref TEXT, day TEXT, PRIMARY KEY (ref, day));
+            -- by revenue centre (rvcitems.py, 16 Dec 2026): VAT included, before discounts, the VAT apart; dayr: days held so
+            CREATE TABLE IF NOT EXISTS mir (ref TEXT, day TEXT, rvc INTEGER, mi INTEGER, sls REAL, cnt REAL, dsc REAL,
+                                            tax REAL, PRIMARY KEY (ref, day, rvc, mi));
+            CREATE TABLE IF NOT EXISTS dayr (ref TEXT, day TEXT, PRIMARY KEY (ref, day));
         """)
     return _conn
 
 
-def read_day(ref, day, latest=None, vat=False, force=False):
+def read_day(ref, day, latest=None, vat=False, force=False, rvc=False):
     """The menu item totals of one location and business day, read from Simphony unless held: a closed day
     (two days before the last business day) is never read again, a recent one after 15 minutes. vat: the day must
-    also be held VAT included (miv), which days read before the sales reconciliation are not."""
+    also be held VAT included (miv), which days read before the sales reconciliation are not; rvc: by revenue centre
+    too (mir), which days read before 16 Dec 2026 are not."""
     with _db_lock:
         hit = _db().execute("SELECT final, at FROM dayso WHERE ref=? AND day=?", (ref, day)).fetchone()
         held_v = not vat or _db().execute("SELECT 1 FROM dayv WHERE ref=? AND day=?", (ref, day)).fetchone()
-    if hit and held_v and not force and (hit[0] or time.time() - hit[1] < KEEP_SECONDS):
+        held_r = not rvc or _db().execute("SELECT 1 FROM dayr WHERE ref=? AND day=?", (ref, day)).fetchone()
+    if hit and held_v and held_r and not force and (hit[0] or time.time() - hit[1] < KEEP_SECONDS):
         return False
     j = simphony.call("getMenuItemDailyTotals", {"locRef": ref, "busDt": day}) or {}
-    agg, inc = {}, {}
-    for rvc in j.get("revenueCenters") or []:
-        for m in rvc.get("menuItems") or []:
+    agg, inc, byr = {}, {}, {}
+    for rvc_ in j.get("revenueCenters") or []:
+        for m in rvc_.get("menuItems") or []:
             if m.get("miNum") is None:
                 continue
+            r_ = byr.setdefault((int(rvc_.get("rvcNum") or 0), int(m["miNum"])), [0.0, 0.0, 0.0, 0.0])
+            r_[0] += float(m.get("slsTtl") or 0)
+            r_[1] += float(m.get("slsCnt") or 0)
+            r_[2] += abs(float(m.get("dscTtl") or 0))
+            r_[3] += float(m.get("vatTtl") or 0) or float(m.get("inclTaxTtl") or 0)
             v = inc.setdefault(int(m["miNum"]), [0.0, 0.0, 0.0])
             v[0] += float(m.get("slsTtl") or 0)
             v[1] += float(m.get("slsCnt") or 0)
@@ -125,6 +136,10 @@ def read_day(ref, day, latest=None, vat=False, force=False):
         db.executemany("INSERT INTO miv VALUES (?,?,?,?,?,?)",
                        [(ref, day, mi, round(v[0], 2), v[1], round(v[2], 2)) for mi, v in inc.items()])
         db.execute("INSERT OR REPLACE INTO dayv VALUES (?,?)", (ref, day))
+        db.execute("DELETE FROM mir WHERE ref=? AND day=?", (ref, day))
+        db.executemany("INSERT INTO mir VALUES (?,?,?,?,?,?,?,?)",
+                       [(ref, day, k[0], k[1], round(v[0], 2), v[1], round(v[2], 2), round(v[3], 2)) for k, v in byr.items()])
+        db.execute("INSERT OR REPLACE INTO dayr VALUES (?,?)", (ref, day))
         db.commit()
     return True
 

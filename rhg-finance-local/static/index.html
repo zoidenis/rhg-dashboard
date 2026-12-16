@@ -8605,11 +8605,80 @@ function chTable(list, total, opts){
   const sum = list.reduce((a, x) => a + val(x, "cur"), 0);
   return `<tr><th>${part ? "Partner (order type)" : opts && opts.label || "Channel"}</th><th class="num">Net sales</th><th class="num">Share</th><th class="num">Before</th><th class="num">vs before</th><th class="num">Last year</th><th class="num">vs last year</th><th class="num">${part ? "Payments" : "Checks"}</th><th class="num">${part ? "Average" : "Avg check"}</th>${part ? "" : '<th class="num">Avg check LY</th>'}</tr>` +
     list.map(x => { const c = val(x, "cur"), pv = val(x, "prev"), ly = val(x, "ly"), n = part ? x.cur.count : x.cur.checks;
-      return `<tr><td>${opts && opts.swatch ? `<span class="ch-sw ${col(x.name)}"></span>` : ""}${x.rvc != null ? `${esc(x.rvc)} <span class="meta">${esc(x.place)}</span>` : esc(x.name)}${x.delivery ? '<span class="ch-tag">delivery</span>' : ""}</td>
+      const dRef = x.locRef || (opts && opts.ref), dRvc = x.rvc != null ? x.rvc : opts && opts.ref ? x.name : null;
+      const drill = dRvc != null && dRef ? ` data-pulse="rvcitems|${esc(dRef)}|${esc(dRvc)}" tabindex="0" style="cursor:pointer" title="${esc("The items and ingredients of this revenue centre")}"` : "";
+      return `<tr${drill}><td>${opts && opts.swatch ? `<span class="ch-sw ${col(x.name)}"></span>` : ""}${x.rvc != null ? `${esc(x.rvc)} <span class="meta">${esc(x.place)}</span> <span class="meta">›</span>` : esc(x.name)}${x.delivery ? '<span class="ch-tag">delivery</span>' : ""}</td>
         <td class="num"><b>${fmt(c)}</b></td><td class="num">${sum ? fmt(c / sum * 100, 1) + "%" : "–"}</td>
         <td class="num meta">${fmt(pv)}</td><td class="num">${chChip(flVar(c, pv))}</td><td class="num meta">${fmt(ly)}</td><td class="num">${chChip(flVar(c, ly))}</td>
         <td class="num">${fmt(n)}</td><td class="num">${part ? (x.cur.count ? fmt(c / x.cur.count) : "–") : fmt(x.cur.avg)}</td>${part ? "" : `<td class="num meta">${fmt(x.ly.avg)}</td>`}</tr>`; }).join("") +
     (total ? `<tr class="total"><td>Total</td><td class="num">${fmt(sum)}</td><td class="num">100%</td><td class="num">${fmt(list.reduce((a, x) => a + val(x, "prev"), 0))}</td><td class="num">${chChip(flVar(sum, list.reduce((a, x) => a + val(x, "prev"), 0)))}</td><td class="num">${fmt(list.reduce((a, x) => a + val(x, "ly"), 0))}</td><td class="num">${chChip(flVar(sum, list.reduce((a, x) => a + val(x, "ly"), 0)))}</td><td></td><td></td>${part ? "" : "<td></td>"}</tr>` : "");
+}
+// ---- a revenue centre in detail (Geri, 16 Dec 2026, rvcitems.py): its menu items against the period before, one item
+// across the revenue centres, and the theoretical use of the ingredients (recipes × quantities sold), for the stock of
+// the restaurant's sectors later. Simphony and Business Central are only read.
+Pulse.on("rvcitems", v => { const i = v.indexOf("|"); rvcPop(v.slice(0, i), v.slice(i + 1)); });
+Pulse.on("rvcitem", v => { const [ref, rvc, mi] = v.split("|"); rvcPop(ref, rvc, mi); });
+function rvcQs(ref, rvc, mi){ const p = new URLSearchParams(chQuery()); p.set("ref", ref); p.set("rvc", rvc); if (mi) p.set("item", mi); return p.toString(); }
+function rvcPop(ref, rvc, mi){
+  Pulse.pop({title: esc(mi ? "A menu item across the revenue centres" : rvc), sub: esc(ref), body: async el => {
+    let tries = 0;
+    const go = async () => {
+      if (!el.isConnected) return;
+      try {
+        const j = await readJSON(await fetch("/api/sales/rvcitems?" + rvcQs(ref, rvc, mi)));
+        if (j.error) throw new Error(j.error);
+        if (j.pending) {
+          const g = j.progress || {}, b = j.back || {};
+          el.innerHTML = `<p class="meta">${esc(`${j.note} ${fmt(g.done || 0)} of ${fmt(g.total || 0)} days.`)}</p>`
+            + (b.total ? `<p class="meta">${esc(`The history by revenue centre since 1 January is read in the background: ${fmt(b.done)} of ${fmt(b.total)} restaurant-days.`)}</p>` : "");
+          if (++tries < 200) setTimeout(go, 3000); return;
+        }
+        el.innerHTML = mi ? rvcSplitHtml(j, mi) : rvcHtml(j);
+        const pop = el.closest(".pl-pop");
+        if (pop) { pop.querySelector("h2").textContent = mi ? `${j.item_name || mi}` : `${j.rvc} · ${j.place}`;
+          pop.querySelector(".sub").textContent = `${j.period[0]} → ${j.period[1]} · before ${j.prev[0]} → ${j.prev[1]}${mi ? " · " + j.place : ""}`; }
+        el.querySelectorAll("[data-rvq]").forEach(inp => inp.oninput = () => {
+          const t = inp.value.trim().toLowerCase(), box = el.querySelector(`[data-rvl="${inp.dataset.rvq}"]`);
+          box.querySelectorAll("tr").forEach((tr, i) => { if (i) tr.style.display = !t || tr.textContent.toLowerCase().includes(t) ? "" : "none"; });
+        });
+      } catch (e) { el.innerHTML = `<p class="meta">${esc("Could not read: " + e.message)}</p>`; }
+    };
+    el.innerHTML = `<p class="meta">${fcSp("Reading…")}</p>`;
+    go();
+  }});
+}
+function rvcHtml(j){
+  const C = j.currency || "", q = v => (+v || 0).toLocaleString("en-US", {maximumFractionDigits: 2});
+  const ing = j.ingredients || [], cost = ing.reduce((a, x) => a + x.cost, 0), vat = j.items.reduce((a, x) => a + x.vat, 0);
+  const net = j.total - vat;
+  let h = Pulse.tiles([
+    {l: `Sales of the items · ${C}`, v: fmt(j.total), s: `${flPct(flVar(j.total, j.prev_total))} vs before · VAT included, after item discounts`},
+    {l: "Items sold", v: fmt(j.qty), s: `${fmt(j.items.filter(x => x.qty).length)} menu items`},
+    {l: "Ingredients, theoretical", v: j.ingredients ? fmt(cost) : "–", s: j.ingredients ? `${fmt(ing.length)} BC items · at item unit cost` : "the recipes are not read yet"},
+    {l: "Food cost, theoretical", v: j.ingredients && net > 0 ? fmt(cost / net * 100, 1) + "%" : "–", s: "of the sales without VAT"}]);
+  const find = (k, ph) => `<input type="search" class="dc-rq" data-rvq="${k}" placeholder="${esc(ph)}" aria-label="${esc(ph)}">`;
+  h += Pulse.panel("Menu items sold here", find("i", "Find a menu item") + `<div data-rvl="i">` + Pulse.list([["Menu item"], ["Quantity", 1], ["Sales", 1], ["Share", 1], ["Before", 1], ["vs before", 1]],
+    j.items.map(x => ({open: `rvcitem|${j.ref}|${j.rvc}|${x.mi}`, cells: [`<b data-no-i18n>${esc(x.name)}</b> <span class="meta">${esc(x.family)} · ${x.mi}</span>`, q(x.qty), fmt(x.sales),
+      x.share == null ? "–" : fmt(x.share, 1) + "%", `<span class="meta">${q(x.prev_qty)} · ${fmt(x.prev_sales)}</span>`, chChip(flVar(x.sales, x.prev_sales))]})), {max: 420, none: "No menu item sold here in the period."}) + `</div>`,
+    esc("click an item for its split across the revenue centres"));
+  if (j.ingredients) h += Pulse.panel("Ingredients, theoretical use", find("g", "Find an ingredient") + `<div data-rvl="g">` + Pulse.list([["BC item"], ["Quantity", 1], ["Unit"], ["Cost", 1], ["Menu items", 1]],
+    ing.map(x => ({open: `item|${x.item}`, cells: [`<b>${esc(x.item)}</b> ${esc(x.desc)} <span class="meta">${esc(x.group4 || x.category)}</span>`, q(x.qty), esc((x.unit || "").toLowerCase()), fmt(x.cost), fmt(x.menu_items)]})), {max: 420, none: "No ingredient."}) + `</div>`
+    + `<p class="meta" style="margin:8px 0 0">${esc("What the recipes of Business Central should have taken out of stock for the items sold here: each recipe line × its unit's conversion × the quantity sold; a component made when sold is opened into its own lines; an item without a recipe that is not made when sold counts as sold as it is.")}</p>`,
+    esc("by revenue centre, for the stock of the restaurant's sectors"));
+  const warn = [];
+  if ((j.unmapped || []).length) warn.push(`${j.unmapped.length} menu items with no BC item in the POS import (${j.unmapped.slice(0, 5).map(x => x.name).join(", ")}${j.unmapped.length > 5 ? " …" : ""}): not in the ingredients`);
+  if ((j.no_recipe || []).length) warn.push(`${j.no_recipe.length} made when sold with no recipe in BC (${j.no_recipe.slice(0, 5).map(x => `${x.name} → ${x.bc}`).join(", ")}${j.no_recipe.length > 5 ? " …" : ""})`);
+  if (j.bad_lines) warn.push(`${j.bad_lines} recipe lines with a unit that has no conversion are left out`);
+  const b = j.back || {};
+  h += `<p class="meta">${warn.map(w => `<span class="warn">${esc(w)}</span>`).join("<br>")}${warn.length ? "<br>" : ""}${esc("Simphony's menu items by revenue centre; check discounts, service and rounding are not on the items, so they add up to a little less than the revenue centre's net sales.")}`
+    + (b.state === "running" ? `<br>${esc(`History since 1 January by revenue centre: ${fmt(b.done)} of ${fmt(b.total)} restaurant-days read.`)}` : "") + `</p>`;
+  return h;
+}
+function rvcSplitHtml(j, mi){
+  const S = j.split || [], q = v => (+v || 0).toLocaleString("en-US", {maximumFractionDigits: 2}), tot = S.reduce((a, x) => a + x.sales, 0);
+  return Pulse.tiles([{l: "Sold", v: q(S.reduce((a, x) => a + x.qty, 0)), s: `${fmt(S.length)} revenue centres`}, {l: `Sales · ${j.currency || ""}`, v: fmt(tot), s: `${flPct(flVar(tot, S.reduce((a, x) => a + x.prev_sales, 0)))} vs before · VAT included`}])
+    + Pulse.panel("By revenue centre", Pulse.list([["Revenue centre"], ["Quantity", 1], ["Sales", 1], ["Share", 1], ["Before", 1], ["vs before", 1]],
+      S.map(x => ({open: `rvcitems|${j.ref}|${x.rvc}`, cells: [`<b>${esc(x.rvc)}</b>`, q(x.qty), fmt(x.sales), tot ? fmt(x.sales / tot * 100, 1) + "%" : "–", `<span class="meta">${q(x.prev_qty)} · ${fmt(x.prev_sales)}</span>`, chChip(flVar(x.sales, x.prev_sales))]})), {none: "Not sold in the period."}));
 }
 // ---- Average check by day part (the channels' read: Simphony's quarter hours by day part, for the three periods)
 let avMode = "check";
@@ -8706,7 +8775,7 @@ function chPanels(l){
   return `<div class="pl-cols">
     <div class="pl-panel pl-span2"><h3 style="margin:0 0 6px;font-size:14px">Channels</h3>${head}<div class="scroll"><table class="fl-tab" data-nosort>${chTable(x.channels, true, {swatch: true, label: "Channel (order type)"})}</table></div></div>
     <div class="pl-panel"><h3 style="margin:0 0 6px;font-size:14px">Day parts</h3><div class="scroll"><table class="fl-tab" data-nosort>${chTable(x.dayparts, false, {label: "Day part"})}</table></div>${chHours(x)}</div>
-    <div class="pl-panel"><h3 style="margin:0 0 6px;font-size:14px">Revenue centres</h3><div class="scroll"><table class="fl-tab" data-nosort>${chTable(x.rvcs, false, {label: "Revenue centre"})}</table></div>
+    <div class="pl-panel"><h3 style="margin:0 0 6px;font-size:14px">Revenue centres</h3><div class="scroll"><table class="fl-tab" data-nosort>${chTable(x.rvcs, false, {label: "Revenue centre", ref: x.locRef})}</table></div>
       <h3 style="margin:14px 0 6px;font-size:14px">Delivery partners</h3><div class="scroll"><table class="fl-tab" data-nosort>${chTable(x.partners, false, {partners: true})}</table></div></div>
   </div>`;
 }
