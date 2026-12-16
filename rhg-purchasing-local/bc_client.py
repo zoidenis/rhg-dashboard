@@ -902,11 +902,14 @@ class PeriodCache:
                     localdb.mark_period(kind, company, date_from, date_to, len(rows))
                     item = {"rows": rows, "loaded_at": now}
                     source = "Business Central, full read"
-                self.store[key] = item
                 item["max_entry"] = max((r.get("Entry_No") or 0 for r in item["rows"]), default=0)
                 item["checked_at"] = now if source.startswith("Business") else 0
                 item["new_since_last"] = len(item["rows"]) if source.startswith("Business") else 0
                 item["source"] = source
+                # into the store only once complete: a read of another period trimming the store meanwhile sorted
+                # by "checked_at" and failed on this half-made entry (Unexpected error: 'checked_at', 16 Dec 2026)
+                with self.lock:
+                    self.store[key] = item
                 if source.startswith("Business"):
                     self._trim()
                     return item
@@ -941,7 +944,8 @@ class PeriodCache:
             return item
 
     def _trim(self, keep=8):
-        if len(self.store) > keep:
-            oldest = sorted(self.store.items(), key=lambda kv: kv[1]["checked_at"])[: len(self.store) - keep]
-            for key, _ in oldest:
-                self.store.pop(key, None)
+        with self.lock:                      # the periods read at the same time add to the store meanwhile
+            if len(self.store) > keep:
+                oldest = sorted(self.store.items(), key=lambda kv: kv[1].get("checked_at") or 0)[: len(self.store) - keep]
+                for key, _ in oldest:
+                    self.store.pop(key, None)
