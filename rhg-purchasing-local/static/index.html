@@ -933,6 +933,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <input class="search" id="ihQ" placeholder="Search item code or name" aria-label="Search item">
           <select id="ihVendor" aria-label="Supplier"><option value="">All suppliers</option></select>
+          <select id="ihDept" aria-label="Department"><option value="">All departments</option></select>
           <select id="ihStream" aria-label="Purchase type"><option value="">All purchase types</option></select>
           <select id="ihSort" aria-label="Order"><option value="cost">by spend</option><option value="change">by price change</option><option value="spread">by price spread</option><option value="suppliers">by suppliers</option><option value="name">by name</option></select>
           <button class="mini dark" id="ihRead" type="button">Read again</button><button class="mini exp" id="ihExp" type="button">Export ▾</button></div></div>
@@ -2768,7 +2769,7 @@ function renderPOs(){
 var ihData = null, ihKey = "", ihTimer = null, ihDeb = null, ihWant = null, ihRetry = 0;
 function ihQs(extra){
   const p = new URLSearchParams(params());
-  [["q", $("ihQ").value.trim()], ["vendor", $("ihVendor").value], ["stream", $("ihStream").value]].forEach(([k, v]) => { if (v) p.set(k, v); });
+  [["q", $("ihQ").value.trim()], ["vendor", $("ihVendor").value], ["dept", $("ihDept").value], ["stream", $("ihStream").value]].forEach(([k, v]) => { if (v) p.set(k, v); });
   Object.entries(extra || {}).forEach(([k, v]) => v ? p.set(k, v) : p.delete(k));
   return p.toString();
 }
@@ -2808,6 +2809,11 @@ function ihOptions(j){
     sel.value = cur; sel.dataset.co = j.company; };
   fill("ihVendor", (j.options.vendors || []).map(v => [v.no, v.name || v.no]), "All suppliers");
   fill("ihStream", (j.options.streams || []).map(t => [t, t]), "All purchase types");
+  // the departments (Shortcut Dimension 1 of the lines) follow the period, so they are filled on every read
+  const dsel = $("ihDept"), dcur = dsel.value, depts = j.options.depts || [];
+  dsel.innerHTML = `<option value="">All departments</option>` + [...new Set([...depts, ...(dcur ? [dcur] : [])])]
+    .map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
+  dsel.value = dcur;
 }
 const ihP = v => v == null ? "–" : Math.abs(v) >= 1000 ? fmt(v) : fmt(v, 2);
 function ihSorted(){
@@ -2833,13 +2839,13 @@ function ihRender(){
       <td class="meta">${esc(r.main_supplier)}</td><td class="num">${fmt(r.suppliers)}</td><td class="num">${fmt(r.qty, r.qty < 100 ? 2 : 0)}</td><td class="num"><b>${fmt(r.cost)}</b></td>
       <td class="num"><b>${ihP(r.avg)}</b></td><td class="num">${ihP(r.min)}</td><td class="num">${ihP(r.max)}</td><td class="num">${ihP(r.last)}<div class="meta">${esc(r.last_day || "")}</div></td>
       <td class="num ${(r.spread || 0) >= 10 ? "warn" : ""}">${r.spread == null ? "–" : fmt(r.spread, 1) + "%"}</td><td class="num">${ihP(r.prev_avg)}</td><td class="num">${supPct(r.change_pct)}</td></tr>`).join("")
-      : `<tr><td colspan="12" class="empty">No item was bought in this period${$("ihQ").value || $("ihVendor").value || $("ihStream").value ? " with these filters" : ""}.</td></tr>`);
+      : `<tr><td colspan="12" class="empty">No item was bought in this period${$("ihQ").value || $("ihVendor").value || $("ihDept").value || $("ihStream").value ? " with these filters" : ""}.</td></tr>`);
   $("ihMore").textContent = (d.count > (d.rows || []).length ? `The ${fmt(d.rows.length)} largest of ${fmt(d.count)} items: search or filter to find the others. ` : "")
     + (rows.length > lim ? `The table shows the first ${lim}; the export holds them all.` : "");
   $("ihDefs").innerHTML = Object.values(d.definitions || {}).map(t => `<p style="margin:0 0 6px">${esc(t)}</p>`).join("");
 }
 $("ihQ").oninput = () => { clearTimeout(ihDeb); ihDeb = setTimeout(() => ihLoad(false), 400); };
-["ihVendor", "ihStream"].forEach(id => $(id).onchange = () => ihLoad(false));
+["ihVendor", "ihDept", "ihStream"].forEach(id => $(id).onchange = () => ihLoad(false));
 $("ihSort").onchange = () => ihData && ihRender();
 $("ihRead").onclick = () => ihLoad(true);
 function ihOpenVendor(no){
@@ -2914,7 +2920,7 @@ $("ihExp").onclick = () => {
      rows: ihSorted().map(r => [r.item, r.desc, r.uom, r.category, r.stream, r.main_supplier, r.suppliers, r.locations, r.qty, r.cost, r.avg, r.min, r.max, r.median, r.last, r.last_day, r.first, r.first_day,
        r.spread == null ? null : r.spread / 100, r.prev_avg, r.prev_qty, r.change_pct == null ? null : r.change_pct / 100, r.buys, r.outliers])}],
     [`${d.company}${d.location ? " · " + d.location : ""} · ${d.period.from} to ${d.period.to} against ${d.prior.from} to ${d.prior.to}`,
-     `Filters: ${[$("ihQ").value && "search " + $("ihQ").value, $("ihVendor").value && "supplier " + ($("ihVendor").selectedOptions[0] || {}).text, $("ihStream").value && "type " + $("ihStream").value].filter(Boolean).join(", ") || "none"}`]
+     `Filters: ${[$("ihQ").value && "search " + $("ihQ").value, $("ihVendor").value && "supplier " + ($("ihVendor").selectedOptions[0] || {}).text, $("ihDept").value && "department " + $("ihDept").value, $("ihStream").value && "type " + $("ihStream").value].filter(Boolean).join(", ") || "none"}`]
       .concat(Object.values(d.definitions || {})).concat(d.count > d.rows.length ? [`The ${d.rows.length} largest of ${d.count} items.`] : []));
 };
 

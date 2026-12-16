@@ -98,20 +98,21 @@ def _scope(location, only):
     return locs
 
 
-def _summed(company, a, b, pa, pb, locs, vendor):
+def _summed(company, a, b, pa, pb, locs, vendor, dept=""):
     """{item: (figures of the period, figures of the comparison period or None, main supplier, suppliers,
     locations, the suppliers)}, summed item by item (savings.daily_by_item) and kept for HOLD seconds: searching,
     a category or a purchase type then filter what is kept instead of reading the year and its comparison year
     again (16 Dec 2026). A month read again changes savings.version, so nothing out of date is shown."""
-    key = (company, a, b, pa, pb, tuple(sorted(locs)) if locs is not None else None, vendor, savings.version(company))
+    key = (company, a, b, pa, pb, tuple(sorted(locs)) if locs is not None else None, vendor, dept,
+           savings.version(company))
     now = time.time()
     with _held_lock:
         h = _held.get(key)
         if h and now - h[0] < HOLD:
             return h[1]
-    prev = {item: _stats(buys) for item, buys in savings.daily_by_item(company, pa, pb, locs, vendor)}
+    prev = {item: _stats(buys) for item, buys in savings.daily_by_item(company, pa, pb, locs, vendor, dept=dept)}
     out = {}
-    for item, buys in savings.daily_by_item(company, a, b, locs, vendor):
+    for item, buys in savings.daily_by_item(company, a, b, locs, vendor, dept=dept):
         by_v = defaultdict(float)
         for _d, _l, v, c, _q in buys:
             by_v[v] += c
@@ -138,6 +139,7 @@ def report(client, company, a, b, pa, pb, location="", only=None, filters=None, 
     ql = (filters.get("q") or "").strip().lower()
     want_vendor, want_item = filters.get("vendor") or "", filters.get("item") or ""
     want_cat, want_stream = filters.get("category") or "", filters.get("stream") or ""
+    want_dept = filters.get("dept") or ""
     locs = _scope(location, only)
 
     def keep(item):
@@ -150,7 +152,7 @@ def report(client, company, a, b, pa, pb, location="", only=None, filters=None, 
             return False
         return True
 
-    summed = _summed(company, a, b, pa, pb, locs, want_vendor)
+    summed = _summed(company, a, b, pa, pb, locs, want_vendor, want_dept)
     rows, suppliers = [], set()
     for item, (st, pst, main, n_sup, n_loc, vens) in summed.items():
         if not keep(item):
@@ -176,7 +178,8 @@ def report(client, company, a, b, pa, pb, location="", only=None, filters=None, 
                     "spread": sum(1 for r in rows if (r["spread"] or 0) >= 10)},
            "options": {"vendors": sorted(({"no": k, "name": v} for k, v in vendor_names.items()), key=lambda x: x["name"] or ""),
                        "categories": sorted({c for c, _ in attrs.values() if c}),
-                       "streams": sorted({t for _, t in attrs.values() if t})},
+                       "streams": sorted({t for _, t in attrs.values() if t}),
+                       "depts": savings.depts(company, min(a, pa), max(b, pb), locs)},
            "definitions": {
                "source": "Posted purchase invoice lines of items (cancelled and corrective invoices left out), unit cost in "
                          "local currency excluding VAT after discounts, quantities in the item's base unit.",
@@ -188,7 +191,8 @@ def report(client, company, a, b, pa, pb, location="", only=None, filters=None, 
                "spread": "Spread: how far apart the highest and the lowest price are (max / min − 1)."}}
     if want_item:
         def one(x, y):                                     # the purchases of this one item only
-            return [p for _, bs in savings.daily_by_item(company, x, y, locs, want_vendor, want_item) for p in bs]
+            return [p for _, bs in savings.daily_by_item(company, x, y, locs, want_vendor, want_item, want_dept)
+                    for p in bs]
         out["detail"] = detail(want_item, one(a, b), one(pa, pb), vendor_names, a, b)
         r = next((x for x in rows if x["item"] == want_item), None)
         out["detail"]["row"] = r

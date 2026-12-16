@@ -2406,7 +2406,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     loc, only = _scope_of(self._scope_set or q.get("location") or "")
                     r = itemhist.report(client, company, a, b, pa, pb, loc, {x.upper() for x in only} if only else None,
-                                        {k: (q.get(k) or "")[:120] for k in ("q", "vendor", "item", "category", "stream")},
+                                        {k: (q.get(k) or "")[:120] for k in ("q", "vendor", "item", "category", "stream", "dept")},
                                         company_currency(company), itemhist.last_errors(company))
                     r["period_label"] = label
                     self._send(200, r)

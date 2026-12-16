@@ -15,9 +15,9 @@ class _Client:
 
 
 ROWS = [  # company, day, location, dept, vendor, item, cost, qty, lines
-    ("SALT", "2026-02-03", "SALT", "", "V1", "A1", 1000.0, 1.0, 1),
-    ("SALT", "2026-03-03", "LIFT", "", "V2", "A1", 2400.0, 2.0, 1),
-    ("SALT", "2026-03-04", "SALT", "", "V1", "A2", 500.0, 1.0, 1),
+    ("SALT", "2026-02-03", "SALT", "SALT", "V1", "A1", 1000.0, 1.0, 1),
+    ("SALT", "2026-03-03", "LIFT", "LIFT", "V2", "A1", 2400.0, 2.0, 1),
+    ("SALT", "2026-03-04", "SALT", "CENTRAL", "V1", "A2", 500.0, 1.0, 1),
     ("SALT", "2025-02-03", "SALT", "", "V1", "A1", 900.0, 1.0, 1),
     ("TBM", "2026-02-03", "SALT", "", "V1", "A1", 99.0, 1.0, 1),
 ]
@@ -64,6 +64,14 @@ class ItemHistoryReport(unittest.TestCase):
         self.assertEqual([x["cost"] for x in self.run_report(filters={"vendor": "V1"})["rows"]], [1000.0, 500.0])
         self.assertEqual([x["item"] for x in self.run_report(filters={"q": "salm"})["rows"]], ["A1"])
         self.assertEqual([x["item"] for x in self.run_report(filters={"category": "DAIRY"})["rows"]], ["A2"])
+
+    def test_department_filter_and_its_options(self):
+        r = self.run_report(filters={"dept": "CENTRAL"})
+        self.assertEqual([x["item"] for x in r["rows"]], ["A2"])
+        self.assertEqual(r["options"]["depts"], ["CENTRAL", "LIFT", "SALT"])
+        self.assertEqual(self.run_report(only={"SALT"})["options"]["depts"], ["CENTRAL", "SALT"])
+        d = self.run_report(filters={"dept": "LIFT", "item": "A1"})["detail"]
+        self.assertEqual(d["purchases_count"], 1)
 
     def test_filters_use_what_is_kept_until_a_month_is_read_again(self):
         self.run_report()

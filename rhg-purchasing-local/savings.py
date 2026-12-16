@@ -205,11 +205,12 @@ def daily(company, a, b):
                              (company, a.isoformat(), b.isoformat())).fetchall()
 
 
-def daily_by_item(company, a, b, locations=None, vendor="", item=""):
+def daily_by_item(company, a, b, locations=None, vendor="", item="", dept=""):
     """Yields (item, [(day, location, vendor, cost, qty)]) one item at a time, for Item history: a year and its
     comparison year are summed item by item, never held whole in memory (a SALT year to date and the same dates
     last year are some 200,000 rows; read at once they took the tower past its memory, 16 Dec 2026).
-    locations: a set of location codes (upper case) to keep, or None for all; vendor, item: one of each, or all.
+    locations: a set of location codes (upper case) to keep, or None for all; vendor, item, dept (the department:
+    the line's Shortcut Dimension 1, as in Negotiations): one of each, or all.
     Reads on its own connection (the file is in WAL mode), so the month loads are not held up meanwhile."""
     where, args = ["company=?", "day>=?", "day<=?"], [company, a.isoformat(), b.isoformat()]
     if locations is not None:
@@ -224,6 +225,9 @@ def daily_by_item(company, a, b, locations=None, vendor="", item=""):
     if item:
         where.append("item=?")
         args.append(item)
+    if dept:
+        where.append("dept=?")
+        args.append(dept)
     _db()                                                         # the tables exist
     conn = sqlite3.connect(DB_PATH)
     try:
@@ -240,6 +244,20 @@ def daily_by_item(company, a, b, locations=None, vendor="", item=""):
             yield group, buys
     finally:
         conn.close()
+
+
+def depts(company, a, b, locations=None):
+    """The departments (Shortcut Dimension 1 of the invoice lines) bought for in a..b, at the locations given."""
+    where, args = ["company=?", "day>=?", "day<=?", "dept<>''"], [company, a.isoformat(), b.isoformat()]
+    if locations is not None:
+        locs = sorted({str(x).upper() for x in locations})
+        if not locs:
+            return []
+        where.append(f"UPPER(location) IN ({','.join('?' * len(locs))})")
+        args += locs
+    with _lock:
+        return [r[0] for r in _db().execute(f"SELECT DISTINCT dept FROM buys WHERE {' AND '.join(where)} ORDER BY dept",
+                                            args).fetchall()]
 
 
 def version(company):
