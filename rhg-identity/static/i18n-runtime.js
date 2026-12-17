@@ -53,7 +53,7 @@
   const memo = new Map();
   function seg(s, depth) {
     depth = depth || 0;
-    const m = s.match(/^([\s,;:]*)(.*?)([\s,;:]*)$/s);
+    const m = s.match(/^([\s,;:·]*)(.*?)([\s,;:·]*)$/s);   // a "·" left at a text's edge (… <b>Area:</b>) is not part of it
     const pre = m[1], core = m[2], post = m[3];
     if (!core || !/[A-Za-z]{2}/.test(core)) return s;
     let out = D[core];

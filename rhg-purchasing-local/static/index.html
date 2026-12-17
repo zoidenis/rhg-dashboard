@@ -306,6 +306,13 @@ td.num,th.num{text-align:right}
 .rep table{margin-bottom:6px}
 .rep ul{margin:0;padding-left:18px} .rep li{margin-bottom:6px;line-height:1.5}
 #printHead, #printFoot{display:none}
+/* Biggest price changes (design standard v1): every column read in full; a narrow card puts old → new under the name */
+.mv-card{container-type:inline-size}
+#moversMini{width:100%}
+#moversMini td.name{white-space:normal;overflow-wrap:anywhere;min-width:0}
+#moversMini td.num, #moversMini th.num{white-space:nowrap}
+#moversMini .mv-sub{display:none;font-size:11.5px;color:var(--sub);font-variant-numeric:tabular-nums;margin-top:2px}
+@container (max-width: 640px){ #moversMini .mv-old, #moversMini .mv-new{display:none} #moversMini .mv-sub{display:block} }
 @media print{
   /* keep the screen colours: without this Chrome drops backgrounds and the chips go grey */
   *{-webkit-print-color-adjust:exact !important; print-color-adjust:exact !important}
@@ -659,7 +666,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
       <div class="eyebrow">RHG Purchasing / Business Central, live</div>
       <h1 id="title">Purchasing overview</h1>
       <div class="period" id="period">Loading your data…</div>
-      <div class="std-ctx" id="stdCtx" hidden></div>
+      <div class="std-ctx" id="stdCtx" data-filters="filtersBar" hidden></div>
     </div>
     <div class="hdr-side status">
       <div class="hdr-btns">
@@ -676,9 +683,10 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
     </div>
   </header>
 
-  <div class="filters">
+  <div class="filters" id="filtersBar">
     <label>Company <select id="company"></select></label>
     <label>Location <select id="location"><option value="">All locations</option></select></label>
+    <div class="std-pgroup" role="group" aria-label="Period">
     <label>Period <select id="mode">
       <option value="week">Week</option><option value="month">Month</option><option value="quarter">Quarter</option><option value="ytd">Year to date</option><option value="range">Custom range (from – until)</option>
     </select></label>
@@ -688,6 +696,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
       <option value="prior">Period before</option>
       <option value="last_year">Same dates last year</option>
     </select></label>
+    </div>
   </div>
 
   <div class="banner" id="banner"></div>
@@ -708,7 +717,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
       <div class="card"><h2>Spend by location</h2>
         <p class="hint rhg-legend">This period <i></i> &nbsp; Comparison <i class="prev"></i></p>
         <div class="rhg-bars" id="byLoc"></div></div>
-      <div class="card"><div class="card-head"><h2>Biggest price changes</h2><button class="mini" data-goto-view="prices">All price changes</button></div>
+      <div class="card mv-card"><div class="card-head"><h2>Biggest price changes</h2><button class="mini" data-goto-view="prices">All price changes</button></div>
         <p class="hint">Ranked by money impact on this period's volumes</p>
         <div class="scroll"><table id="moversMini"></table></div></div>
     </div>
@@ -1681,14 +1690,17 @@ function exportGo(url){ if (exportMode === "capture") { exportCaptured = {url}; 
     menu.innerHTML = `<button type="button" role="menuitem" data-f="xlsx"><span class="k">XLSX</span><span>Excel</span></button>` +
       `<button type="button" role="menuitem" data-f="pdf"><span class="k">PDF</span><span>PDF</span></button><hr>` +
       `<button type="button" role="menuitem" data-f="mail"><span class="k">@</span><span>Send by email…</span></button>` +
+      // Print, in the menu on a phone where the header has no room for it (the overview standard); CSS shows it there
+      (el.id === "exportBtn" && document.getElementById("pdfBtn") ? `<button type="button" role="menuitem" data-f="print" class="exp-print"><span class="k">⎙</span><span>Print</span></button>` : "") +
       (el.__csv ? `<hr><button type="button" role="menuitem" data-f="csv"><span class="k">CSV</span><span>CSV, as before</span></button>` : "");
     (el.closest(".modal-bg") || document.body).appendChild(menu);
     const r = el.getBoundingClientRect(), host = menu.offsetParent || document.body, hr = host === document.body ? {top: -window.scrollY, left: -window.scrollX} : host.getBoundingClientRect();
     const sy = host === document.body ? 0 : host.scrollTop, sx = host === document.body ? 0 : host.scrollLeft;
     menu.style.top = (r.bottom - hr.top + sy + 4) + "px";
     menu.style.left = Math.max(8, Math.min(r.left - hr.left + sx, document.documentElement.clientWidth - hr.left + sx - menu.offsetWidth - 8)) + "px";
-    menu.querySelectorAll("button").forEach(b => b.onclick = ev => { ev.stopPropagation(); const f = b.dataset.f; close(); if (f === "mail") mailDialog(el); else if (f === "csv") el.__csv(); else run(el, f); });
+    menu.querySelectorAll("button").forEach(b => b.onclick = ev => { ev.stopPropagation(); const f = b.dataset.f; close(); if (f === "mail") mailDialog(el); else if (f === "print") document.getElementById("pdfBtn").click(); else if (f === "csv") el.__csv(); else run(el, f); });
     menu.querySelector("button").focus({preventScroll: true});
+    // the arrows move over the items that are shown only (Print is hidden on a wide screen)
     openedAt = Date.now();
   }
   document.addEventListener("click", ev => {
@@ -1701,7 +1713,7 @@ function exportGo(url){ if (exportMode === "capture") { exportCaptured = {url}; 
   document.addEventListener("keydown", ev => {
     if (!menu) return;
     if (ev.key === "Escape") { const o = owner; close(); if (o) o.focus(); ev.stopPropagation(); }
-    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { const bs = [...menu.querySelectorAll("button")], i = bs.indexOf(document.activeElement); bs[(i + (ev.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); ev.preventDefault(); }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { const bs = [...menu.querySelectorAll("button")].filter(b => b.offsetParent), i = bs.indexOf(document.activeElement); bs[(i + (ev.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); ev.preventDefault(); }
   }, true);
   // only a change of width moves the button: a page embedded in Controls changes its height as it is sized to its
   // content, and the menu closed as soon as it opened (Geri, 15 Dec 2026)
@@ -1850,13 +1862,15 @@ function showLoading(on){
 })();
 let pendingTimer = null;
 let loadAgain = false;
+let shownQ = "", asking = "";   // the query of the figures on screen, and of the read running
 async function load(manual){
-  if (busy) { if (manual) loadAgain = true; return; }     // a filter changed while reading: read again after
+  // a filter changed while reading: read again after, and say until then that the figures are the earlier ones
+  if (busy) { if (manual || params() !== asking) { loadAgain = true; ovState = {state: "reading", error: ""}; ovStd(); } return; }
   busy = true;
   showLoading(true);
   clearTimeout(pendingTimer);
-  const asked = params();
-  ovState = {state: "reading", error: ""}; if (!data) ovStd();
+  const asked = asking = params();
+  ovState = {state: "reading", error: ""}; ovStd();
   try{
     const r = await fetch("/api/dashboard?" + asked);
     if (r.status === 401) { location.href = "/login"; return; }
@@ -1870,7 +1884,10 @@ async function load(manual){
       pendingTimer = setTimeout(() => { if (params() === asked) load(manual); }, 5000);
       return;
     }
-    data = j; refreshSec = j.meta.refresh_seconds || 30;
+    // an answer for filters changed while it was read is not shown: the earlier company or period would sit under the
+    // new filters and go into the export; the filters now in force are read next
+    if (asked !== params()) { loadAgain = true; return; }
+    data = j; shownQ = asked; ovState = {state: "ok", error: ""}; refreshSec = j.meta.refresh_seconds || 30;
     $("banner").style.display = "none";
     render();
     // a source that could not be read is said, never shown as zero; held figures say their age (audit R06, R21)
@@ -1894,32 +1911,45 @@ async function load(manual){
 
 // ---------- the standard of the overviews (design audit v1, 17 Dec 2026): header context, source status ----------
 // On the Overview tab only (body.std1) for now; the other screens keep their own until the standard is approved.
-const stdDmy = iso => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "";
-const stdSpan = (a, b) => a && b ? (a.slice(0, 4) === b.slice(0, 4) ? `${stdDmy(a).slice(0, 5)}–${stdDmy(b)}` : `${stdDmy(a)}–${stdDmy(b)}`) : "";
 let ovState = {state: "reading", error: ""};
 function stdOn(){
   let tab = "overview"; try { tab = plTab; } catch (e) { /* declared further down: not read yet at start */ }
   const on = currentView().id === "overview" && tab === "overview";
   document.body.classList.toggle("std1", on);
   $("stdCtx").hidden = !on;
+  if (!on && $("exportBtn").disabled && $("exportBtn").dataset.std) { $("exportBtn").disabled = false; delete $("exportBtn").dataset.std; }
   return on;
+}
+// the chips say what the figures on screen were read for (their own meta), not what the filters say now: after a read
+// that failed or is still running the two differ, and the pop-ups and the export follow the figures (shownQ)
+function stdChips(m){
+  if (!m) return [$("company").value];
+  return [m.company, m.location ? `Location: ${m.location}` : m.scope ? `Your locations: ${m.scope.join(", ")}` : "All locations",
+    {text: Pulse.std.vs(m.current, m.prior), raw: true}, m.currency || CUR];
 }
 function ovStd(){
   if (!stdOn()) return;
-  const m = data && data.meta, mine = myLocs(), loc = $("location").value;
-  Pulse.std.context($("stdCtx"), m ? [m.company,
-    loc ? `Location: ${loc}` : mine ? `Your locations: ${mine.join(", ")}` : "All locations",
-    `${stdSpan(m.current[0], m.current[1])} vs ${stdSpan(m.prior[0], m.prior[1])}`, CUR]
-    : [$("company").value]);
+  const m = data && data.meta, other = !!data && shownQ !== params();
+  Pulse.std.context($("stdCtx"), stdChips(m));
   const part = m ? (m.partial || []) : [];
-  const st = !data ? ovState.state : ovState.state === "unavailable" || m.refresh_error || m.serving ? "held" : part.length ? "partial" : "ok";
-  Pulse.std.status($("ovStatus"), [{name: "Business Central", state: st, at: m ? m.checked_at : "",
+  const st = !data ? ovState.state : ovState.state === "reading" && other ? "reading"
+    : ovState.state === "unavailable" || other || m.refresh_error || m.serving ? "held" : part.length ? "partial" : "ok";
+  const scope = m && (other || st === "held") ? stdChips(m).map(x => typeof x === "object" ? x.text : x).join(" · ") : "";
+  const err = ovState.error || (m && m.refresh_error) || "";
+  Pulse.std.status($("ovStatus"), [{name: "Business Central", state: st, at: m ? m.checked_at : "", scope,
+    scopeLabel: "These figures are for",
     note: st === "partial" ? `Not read: ${part.map(x => x.source).join("; ")}. These figures are left out, not zero.`
-      : st === "held" && (ovState.error || m.refresh_error) ? `The latest read failed (${ovState.error || m.refresh_error}); these are the figures of the last successful read.`
+      : st === "reading" && other ? "Reading the filters chosen above. Until they are read, the figures below are the earlier result; export is off."
+      : st === "held" && other ? `The filters chosen above could not be read${err ? ` (${err})` : ""}. The figures below are the last successful result; export is off until it matches the filters.`
+      : st === "held" && err ? `The latest read failed (${err}); these are the figures of the last successful read.`
       : st === "held" ? "Showing the last figures while the new ones are read."
       : st === "unavailable" ? `${ovState.error} No figures are shown until it answers.`
       : st === "reading" ? "Reading the period chosen above…" : "",
-    retry: st === "unavailable" || (st === "held" && !!(ovState.error || m.refresh_error))}]);
+    retry: st === "unavailable" || (st === "held" && !!err)}]);
+  // the export is of the figures shown, with their filters written in it: off while they are not the filters above
+  const off = !data || other;
+  $("exportBtn").disabled = off; $("exportBtn").dataset.std = "1";
+  $("exportBtn").title = off ? "Export is off: the figures on screen are not those of the filters above." : "Excel, PDF or send by email: what this screen shows";
   Pulse.std.cards($("v-overview"));
 }
 document.addEventListener("click", e => { if (e.target.closest("#ovStatus [data-std-retry]")) load(true); });
@@ -1957,10 +1987,17 @@ function render(){
   kv("kTotal", k.total_cur);
   $("kTotalS").innerHTML = k.total_pct == null ? `<span class="std-d flat">no comparison</span>`
     : Pulse.std.delta(100 + k.total_pct, 100, "neutral", `vs ${vs}`);
-  $("kPo").textContent = ops.po_error ? "–" : fmt(ops.open_orders || po.orders || 0);
-  $("kPoS").textContent = ops.po_error ? "PurchaseOrderList unavailable" : `${fmt(po.released||0)} released · ${fmt(po.open_status||0)} open`;
-  kv("kPend", ops.pending_invoice_value || 0);
-  $("kPendS").textContent = "received, not invoiced yet";
+  // both come from the open purchase orders: 0 only when the order list was read in full and holds none (an order list
+  // that could not be read is "Not read", never 0)
+  const poRead = !ops.po_error && !ops.error && ops.open_orders != null;
+  const nrd = (id, sid) => { $(id).className = "v std-nr"; $(id).textContent = "Not read"; $(sid).textContent = "Business Central did not answer for the purchase orders"; };
+  if (!poRead) { nrd("kPo", "kPoS"); nrd("kPend", "kPendS"); }
+  else {
+    $("kPo").className = "v"; $("kPo").textContent = fmt(ops.open_orders);
+    $("kPoS").textContent = `${fmt(po.released||0)} released · ${fmt(po.open_status||0)} open`;
+    $("kPend").className = "v"; kv("kPend", ops.pending_invoice_value);
+    $("kPendS").textContent = `${fmt(po.awaiting_invoice_orders || 0)} orders received, not invoiced yet`;
+  }
   $("kExc").textContent = fmt(sla.length);
   $("kExcS").textContent = `${fmt(sla.filter(e=>e.severity==="critical").length)} critical · ${fmt(sla.filter(e=>e.severity==="warning").length)} warning`;
   { const R = Object.values(data.register || {}); $("regCount").textContent = R.filter(x => x.overdue).length || R.length; }
@@ -2004,14 +2041,20 @@ function renderDaily(){
 
 function renderMini(){
   const rows = data.movers.slice(0,6);
-  $("moversMini").innerHTML = `<tr><th>Item / location</th><th class="num">Old</th><th class="num">New</th><th class="num">Δ %</th><th class="num">Impact ${CUR}</th></tr>` +
-    (rows.length ? rows.map(m => `<tr class="clickable" data-item="${esc(m.item_no)}">
-      <td class="name">${esc(m.desc||m.item_no)} / ${esc((m.locations||[])[0]||"–")}${(m.locations||[]).length>1?`<span class="meta"> +${m.locations.length-1}</span>`:""}</td>
-      <td class="num">${fmt(m.prev_avg, m.prev_avg<100?2:0)}</td><td class="num">${fmt(m.cur_avg, m.cur_avg<100?2:0)}</td>
+  // read in full at any width (design standard v1): the name wraps, Δ % and the impact with its currency never cut;
+  // where the card is narrow the old and new price go under the name (CSS container query) instead of two columns
+  const pr = v => fmt(v, v < 100 ? 2 : 0);
+  $("moversMini").innerHTML = `<tr><th>Item / location</th><th class="num mv-old">Old</th><th class="num mv-new">New</th><th class="num">Δ %</th><th class="num mv-imp">Impact (${esc(CUR)})</th></tr>` +
+    (rows.length ? rows.map(m => `<tr class="clickable" data-item="${esc(m.item_no)}" tabindex="0" role="button">
+      <td class="name">${esc(m.desc||m.item_no)} / ${esc((m.locations||[])[0]||"–")}${(m.locations||[]).length>1?`<span class="meta"> +${m.locations.length-1}</span>`:""}<span class="mv-sub">${pr(m.prev_avg)} → ${pr(m.cur_avg)} ${esc(CUR)}</span></td>
+      <td class="num mv-old">${pr(m.prev_avg)}</td><td class="num mv-new">${pr(m.cur_avg)}</td>
       <td class="num ${m.pct>0?"up":"down"}">${m.pct>0?"+":"−"}${fmt(Math.abs(m.pct),1)}%</td>
       <td class="num">${sign(m.impact)}</td></tr>`).join("")
       : `<tr><td colspan="5" class="empty">No meaningful price changes yet in this period.</td></tr>`);
-  document.querySelectorAll("#moversMini tr[data-item]").forEach(tr => tr.onclick = () => openDrill("item", tr.dataset.item));
+  document.querySelectorAll("#moversMini tr[data-item]").forEach(tr => {
+    tr.onclick = () => openDrill("item", tr.dataset.item);
+    tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tr.click(); } };
+  });
 }
 
 function renderBars(id, rows){
@@ -2118,7 +2161,7 @@ async function openException(i){
   $("exRecords").innerHTML = ""; exRows = []; exCols = [];
   if (!d) return;
   try{
-    const r = await fetch(`/api/drill?kind=${encodeURIComponent(d.kind)}&key=${encodeURIComponent(d.key||"")}&${params()}`);
+    const r = await fetch(`/api/drill?kind=${encodeURIComponent(d.kind)}&key=${encodeURIComponent(d.key||"")}&${shownQ || params()}`);
     const j = await r.json();
     if (exCurrent !== e) return;
     exRows = j.rows || []; exCols = j.columns || [];
@@ -2328,7 +2371,7 @@ async function openDrill(kind, key, context){
   $("modalTitle").textContent = "Loading…"; $("modalBody").innerHTML = ""; $("modalHint").textContent = "";
   bg.classList.add("on");
   try{
-    const r = await fetch(`/api/drill?kind=${encodeURIComponent(kind)}&key=${encodeURIComponent(key||"")}&${params()}`);
+    const r = await fetch(`/api/drill?kind=${encodeURIComponent(kind)}&key=${encodeURIComponent(key||"")}&${shownQ || params()}`);
     const j = await r.json();
     modalRows = j.rows; modalCols = j.columns; modalName = j.kind;
     $("modalTitle").textContent = j.title;
@@ -2375,7 +2418,7 @@ function renderBrief(){
       <span class="status-pill ${STATUS_CLASS[b.status]||""}">${esc(b.status)}</span></div>
     <div class="lines">${lead.map(l => `<p>${tagOf(l.kind)}${esc(l.text)}</p>`).join("")}</div>
     <details><summary>Full brief · ${esc(b.counts.total)} exceptions evaluated · ${esc(b.period)} vs ${esc(b.comparison)}</summary>
-    <p class="hint" style="margin:10px 0 0">${esc(b.methodology)} · ${esc(b.filters.company)} · ${esc(b.filters.location)}. ${esc(b.status_note)} Every line below is read from Business Central records; click any item to open them.</p>
+    <p class="hint" style="margin:10px 0 0">${esc(b.methodology)} · ${esc(b.filters.company)} · ${esc(b.filters.location)} · ${esc(b.status_note)} · Every line below is read from Business Central records; click any item to open them.</p>
     <h3>Main developments</h3>
     <ul>${b.developments.map(d => `<li>${tagOf(d.kind)}<b>${esc(d.label)}.</b> ${esc(d.text)}${d.drill?` <a href="#" class="brief-drill" data-kind="${d.drill.kind}" data-key="${esc(d.drill.key||"")}">records</a>`:""}</li>`).join("")}</ul>
     <h3>Financial impact</h3>
@@ -2419,7 +2462,7 @@ function renderLive(){
   $("lDocsS").textContent = docTotal > (ops.documents||[]).length
     ? `Item documents in the period; the table below lists the ${fmt((ops.documents||[]).length)} most recent`
     : "Invoices, receipts and credit notes that carry item lines";
-  $("lPo").textContent = fmt(ops.open_orders||0);
+  $("lPo").textContent = ops.open_orders == null || ops.po_error ? "Not read" : fmt(ops.open_orders);
   const po = ops.po_summary || {};
   $("lPoS").textContent = ops.po_error ? "PurchaseOrderList unavailable"
     : `${fmt(po.released || 0)} released · ${fmt(po.open_status || 0)} open · every order BC holds today, not only this month's`;
@@ -5083,7 +5126,7 @@ window.addEventListener("hashchange", openFromHash);
 $("refreshBtn").onclick = () => load(true);
 // Export ▾ of the header: what the open screen shows (its KPIs and tables) as Excel, PDF or by email; CSV as before
 // the filters in force as the chips of the standard show them: written in the file, so it says what it covers
-const stdNote = () => document.body.classList.contains("std1") ? Array.from($("stdCtx").children).map(c => c.textContent).join(" · ") : "";
+const stdNote = () => document.body.classList.contains("std1") ? Array.from($("stdCtx").querySelectorAll(".std-chip:not(.std-filt)")).map(c => c.textContent).join(" · ") : "";
 $("exportBtn").onclick = () => {
   const view = document.querySelector(".view.on"); if (!view) return;
   const v = currentView(), co = (data && data.meta && data.meta.company) || $("company").value || "";

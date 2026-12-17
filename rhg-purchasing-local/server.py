@@ -724,8 +724,10 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         print(f"[{datetime.now():%H:%M:%S}] Operations data unavailable: {exc}", file=sys.stderr)
         data["invoices"] = {"error": str(exc)}
         data["quality"] = {"checks": [], "totals": {"findings": 0}, "error": str(exc)}
-        ops = {"error": str(exc), "events": [], "purchase_orders": [], "sla": [], "suppliers": [],
-               "pending_invoice_value": 0, "open_orders": 0, "documents": [], "documents_total": 0,
+        # nothing of the orders was read: their figures are None and said as not read, never 0 (design standard v1)
+        missing("the operations data (orders, supplier invoices)", exc)
+        ops = {"error": str(exc), "po_error": str(exc)[:300], "events": [], "purchase_orders": [], "sla": [], "suppliers": [],
+               "pending_invoice_value": None, "open_orders": None, "documents": [], "documents_total": 0,
                "documents_shown": 0, "requisitions": [],
                "closed_requisitions": [], "requisition_status": {"available": False, "reason": str(exc)}}
 

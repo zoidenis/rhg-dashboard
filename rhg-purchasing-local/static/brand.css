@@ -335,18 +335,27 @@ tr.total td, .total td{ font-weight: 600; background: transparent; }
 .exp[disabled], .exp-btn[disabled]{ opacity: .55; }
 
 /* ---------- The overview standard v1 (design audit, Dec 2026) ----------
-   Only where body.std1 is set: Finance and Purchasing Overview for now. Header with the filter context, filters of
-   one height in the order of the audit, the source status above the cards, cards with the change coloured by what is
-   good for that figure (green good, red bad, grey no comparison) and the currency beside the value. */
+   Only where body.std1 is set (the Overviews of Finance and Purchasing, Inventory, Sales). Header with the filters of
+   the figures shown as chips, filters of one height with the period, its dates and the comparison kept together, the
+   source status above the cards, cards with the change coloured by what is good for that figure (green good, red
+   bad, grey no comparison) and the currency beside the value. On a phone the filters fold under Filters / Filtrat
+   and Print moves into the Export menu, so the first row of cards is seen without scrolling. */
 body.std1 header h1{ font-size: 30px; line-height: 1.15; }
 body.std1 header .period{ font-size: 14px; }
 .std-ctx{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .std-ctx[hidden]{ display: none; }
-.std-chip{ display: inline-flex; align-items: center; min-height: 26px; padding: 2px 10px; border: 1px solid var(--line);
-  border-radius: 999px; background: var(--card); color: var(--ink); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.std-chip{ display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 10px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--card); color: var(--ink); font-size: 12.5px; font-weight: 500; white-space: nowrap; font: inherit; font-size: 12.5px; }
+.std-filt{ display: none; cursor: pointer; color: var(--accent); font-weight: 600; }
+.std-filt[aria-expanded="true"]{ background: var(--accent); border-color: var(--accent); color: #fff; }
+.std-filt:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
 body.std1 .filters > label, body.std1 .filters > .dimf{ min-height: 44px; flex: 1 1 170px; max-width: 300px; }
-body.std1 .filters > .mini{ min-height: 44px; }
 body.std1 .filters label select, body.std1 .filters label input{ padding: 6px 0; }
+/* the period, its first day, Range… (Until for a range) and Compare: one group that wraps to a row of its own whole */
+.std-pgroup{ display: contents; }
+body.std1 .std-pgroup{ display: flex; flex: 3 1 640px; gap: var(--rhg-space-12, 12px); min-width: 0; }
+body.std1 .std-pgroup > label{ flex: 1 1 0; min-width: 0; min-height: 44px; max-width: none; }
+body.std1 .std-pgroup > .mini{ flex: none; min-height: 44px; }
 body.std1 #sourceBanner{ display: none !important; }
 .std-status{ display: grid; gap: 8px; margin-bottom: 12px; }
 .std-status:empty{ display: none; }
@@ -368,6 +377,7 @@ body.std1 #sourceBanner{ display: none !important; }
 .std-kpis .kpi .v{ font-size: clamp(20px, 1.65vw, 26px); white-space: nowrap; }
 .std-kpis .kpi .v small{ font-family: var(--rhg-font-body, inherit); font-size: 13px; font-weight: 600; color: var(--sub);
   margin-left: 5px; letter-spacing: 0; }
+.std-kpis .kpi .v.std-nr{ font-size: 18px; color: var(--warn); }
 .std-kpis .kpi .s{ font-size: 12px; }
 .std-d{ font-weight: 700; white-space: nowrap; }
 .std-d.good{ color: var(--down); }
@@ -378,21 +388,36 @@ body.std1 #sourceBanner{ display: none !important; }
 .std-kpis .kpi.clickable .l{ padding-right: 18px; }
 .std-kpis .kpi.clickable::after{ content: "↗"; position: absolute; top: 10px; right: 12px; color: var(--sub); font-size: 13px; }
 .std-kpis .kpi.clickable:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+/* a print item in the Export menu, for the phone where Print is not in the header */
+.exp-menu .exp-print{ display: none !important; }
 @media (max-width: 950px){
   body.std1 .filters{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
-  body.std1 .filters > label, body.std1 .filters > .dimf{ max-width: none; min-width: 0; padding: 0 10px 0 12px; }
-  body.std1 .filters > .mini{ justify-self: start; }
-  body.std1 .filters > label, body.std1 .filters > .dimf{ flex-direction: column; align-items: stretch; justify-content: center;
+  body.std1 .std-pgroup{ display: contents; }
+  body.std1 .filters > label, body.std1 .filters > .dimf, body.std1 .std-pgroup > label{ max-width: none; min-width: 0; padding: 0 10px 0 12px; }
+  body.std1 .filters .mini{ justify-self: start; }
+  body.std1 .filters label, body.std1 .filters > .dimf{ flex-direction: column; align-items: stretch; justify-content: center;
     gap: 0; padding: 4px 12px; font-size: 11px; color: var(--sub); white-space: nowrap; }
   body.std1 .filters label select, body.std1 .filters label input{ padding: 2px 0; font-size: 14px; color: var(--ink); }
   body.std1 .filters .dimf-btn{ padding: 2px 0; font-size: 14px; }
   .std-kpis{ grid-template-columns: 1fr 1fr !important; }
 }
 @media (max-width: 560px){
-  body.std1 header h1{ font-size: 24px; }
+  body.std1 header h1{ font-size: 24px; margin: 0; }
+  body.std1 header .eyebrow, body.std1 header #pill, body.std1 header #pill + .sep{ display: none !important; }
+  body.std1 #pdfBtn{ display: none !important; }
+  body.std1 .exp-menu .exp-print{ display: flex !important; }
+  body.std1 header{ gap: 8px !important; margin-bottom: 10px !important; }
+  body.std1 .hdr-btns .btn{ min-height: 40px; padding: 8px 14px; }
+  .std-filt{ display: inline-flex; }
+  body.std1:not(.std-fopen) main > .filters{ display: none; }
+  body.std1 main > .filters{ margin-bottom: 12px; }
+  .std-ctx{ gap: 5px; margin-top: 6px; }
+  .std-chip{ white-space: normal; min-height: 30px; font-size: 12px; }
+  .std-filt{ min-height: 30px; }
+  .std-status{ margin-bottom: 10px; }
+  .std-src{ padding: 7px 10px; font-size: 12.5px; }
   .std-kpis{ gap: 10px !important; }
-  .std-kpis > .kpi{ min-width: 0; padding: 14px 12px; }
+  .std-kpis > .kpi{ min-width: 0; padding: 12px 12px; }
   .std-kpis .kpi .v{ font-size: 19px; white-space: normal; overflow-wrap: anywhere; }
   .std-kpis .kpi .v small{ margin-left: 3px; font-size: 11px; }
-  .std-chip{ white-space: normal; }
 }

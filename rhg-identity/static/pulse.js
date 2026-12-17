@@ -89,6 +89,8 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
   function cellValue(text){
     const n = text.replace(/\u2212/g, "-").replace(/[,\s]/g, "").replace(/^\+/, "");
     if (/^-?\d+(\.\d+)?%$/.test(n)) return {pct: Number(n.slice(0, -1)) / 100, t: text};
+    // an identifier written with leading zeros (an item or document 00123) stays text: as a number it would be 123
+    if (/^-?0\d/.test(n)) return text;
     return /^-?\d+(\.\d+)?$/.test(n) ? Number(n) : text;
   }
   function heading(el, body){
@@ -415,26 +417,64 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
     const word = r > 0 ? "up" : r < 0 ? "down" : "unchanged";
     return `<span class="std-d ${cls}" title="${word}"><span aria-hidden="true">${r > 0 ? "↑" : r < 0 ? "↓" : "→"}</span> ${r > 0 ? "+" : r < 0 ? "−" : ""}${num(Math.abs(r), 1)}%</span>${tail}`;
   }
-  // a read time: today as 21:45, another day as 21:45 · 16.12
+  // dates nobody can misread (17 Dec 2026, 17 dhj 2026), in the language of the page: written in that language here
+  // and marked data-no-i18n, since the runtime would otherwise turn "Dec" into "Dhj" (the standard writes "dhj")
+  const STD_MON = {en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+                   sq: ["jan", "shk", "mar", "pri", "maj", "qer", "kor", "gus", "sht", "tet", "nën", "dhj"]};
+  const stdLang = () => /^sq/i.test(document.documentElement.lang || "") ? "sq" : "en";
+  function stdDate(iso, noYear) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+    if (!m) return "";
+    return `${+m[3]} ${STD_MON[stdLang()][+m[2] - 1]}${noYear ? "" : " " + m[1]}`;
+  }
+  // a span of days: 1–17 Dec 2026, 25 Nov – 17 Dec 2026, 20 Dec 2025 – 3 Jan 2026, one day as 17 Dec 2026
+  function stdRange(a, b) {
+    if (!a) return "";
+    if (!b || a === b) return stdDate(a);
+    if (a.slice(0, 7) === b.slice(0, 7)) return `${+a.slice(8, 10)}–${stdDate(b)}`;
+    return a.slice(0, 4) === b.slice(0, 4) ? `${stdDate(a, true)} – ${stdDate(b)}` : `${stdDate(a)} – ${stdDate(b)}`;
+  }
+  // the period chip: the dates read against the dates compared with
+  const stdVs = (cur, cmp) => cmp && cmp[0] ? `${stdRange(cur[0], cur[1])} ${stdLang() === "sq" ? "kundrejt" : "vs"} ${stdRange(cmp[0], cmp[1])}` : stdRange(cur[0], cur[1]);
+  // a read time: today as 21:45, another day as 21:45, 16 Dec
   function stdAt(iso) {
     const d = iso ? new Date(iso) : null;
     if (!d || isNaN(d)) return "";
-    const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, now = new Date();
-    return d.toDateString() === now.toDateString() ? hm : `${hm} · ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const p2 = x => String(x).padStart(2, "0"), hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`, now = new Date();
+    return d.toDateString() === now.toDateString() ? hm
+      : `${hm}, ${stdDate(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, d.getFullYear() === now.getFullYear())}`;
   }
   // list: [{name, state: ok | reading | partial | held | unavailable, at: ISO time of the read, note, retry}]
   function stdStatus(el, list) {
     if (!el) return;
     el.innerHTML = (list || []).map(x => `<div class="std-src ${esc(x.state)}"><span class="dot" aria-hidden="true"></span>
-      <span><b>${esc(STD_STATE[x.state] || x.state)}</b> · ${esc(x.name)}${x.at ? ` · <span class="std-at">read at ${esc(stdAt(x.at))}</span>` : ""}${x.note ? `<br><span class="std-note">${esc(x.note)}</span>` : ""}</span>
+      <span><b>${esc(STD_STATE[x.state] || x.state)}</b> · ${esc(x.name)}${x.at ? ` · <span class="std-at">read at <span data-no-i18n>${esc(stdAt(x.at))}</span></span>` : ""}${x.note ? `<br><span class="std-note">${esc(x.note)}</span>` : ""}${x.scope ? `<br><span class="std-note">${esc(x.scopeLabel || "This result is for")}: <span data-no-i18n>${esc(x.scope)}</span></span>` : ""}</span>
       ${x.retry ? `<button type="button" class="mini" data-std-retry="1">Retry</button>` : ""}</div>`).join("");
     el.setAttribute("role", "status");
   }
-  // the filters in force, in the order of the filter bar: [company, scope, period, comparison, currency]
+  // the filters of the figures shown, in the order of the filter bar: [company, scope, period vs comparison, currency].
+  // A part is a text, or {text, raw: true} for one already in the page's language (dates). On a phone the last chip
+  // opens the filters themselves (Filters / Filtrat), which are folded away there so the cards are seen first.
   function stdContext(el, parts) {
     if (!el) return;
-    el.innerHTML = (parts || []).filter(Boolean).map(p => `<span class="std-chip">${esc(p)}</span>`).join("");
+    el.innerHTML = (parts || []).filter(Boolean).map(p => typeof p === "object"
+      ? `<span class="std-chip"${p.raw ? " data-no-i18n" : ""}>${esc(p.text)}</span>` : `<span class="std-chip">${esc(p)}</span>`).join("")
+      + `<button type="button" class="std-chip std-filt" data-std-filters aria-controls="${esc(el.dataset.filters || "")}" aria-expanded="${document.body.classList.contains("std-fopen")}">`
+      + `<span aria-hidden="true">⚙</span> Filters</button>`;
   }
+  function stdFilters(open) {
+    const on = open == null ? !document.body.classList.contains("std-fopen") : !!open;
+    document.body.classList.toggle("std-fopen", on);
+    document.querySelectorAll("[data-std-filters]").forEach(b => b.setAttribute("aria-expanded", String(on)));
+    const box = document.querySelector("main > .filters");
+    if (on && box) { const f = box.querySelector("select, input, button"); if (f) f.focus({preventScroll: false}); }
+  }
+  document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-std-filters]")) stdFilters(); });
+  document.addEventListener("keydown", e => {   // Escape in the open filters folds them and goes back to their button
+    if (e.key !== "Escape" || !document.body.classList.contains("std-fopen")) return;
+    if (!(e.target.closest && e.target.closest("main > .filters")) || document.querySelector(".rsel-list:not([hidden]), .dimf-list:not([hidden])")) return;
+    stdFilters(false); const b = document.querySelector("[data-std-filters]"); if (b) b.focus();
+  });
   // KPI cards that open something: reachable and opened with the keyboard as a button (D14, D23)
   function stdCards(root) {
     (root || document).querySelectorAll(".kpi.clickable").forEach(c => {
@@ -446,6 +486,7 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
 
   window.Pulse = {pop, on, open, tiles, panel, legend, bars, cols, list, fold, foldEl, cases, esc, num, money, scan, places: placesInit,
     exporter: exporterInit, sheets: popSheets,
-    std: {delta: stdDelta, status: stdStatus, context: stdContext, cards: stdCards, at: stdAt}};
+    std: {delta: stdDelta, status: stdStatus, context: stdContext, cards: stdCards, at: stdAt, date: stdDate,
+          range: stdRange, vs: stdVs, filters: stdFilters, lang: stdLang}};
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan); else scan();
 })();
