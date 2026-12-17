@@ -1606,8 +1606,11 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
         <div class="hint" id="skDefs" style="margin-top:12px;line-height:1.55"></div></details></div>
     </div>
     <div id="invMain">
+    <div class="std-status" id="invStatus"></div>
     <p class="hint" id="ssNote" style="margin:0 0 12px">Company-wide, at the end of the selected period.</p>
-    <div class="kpis three" id="ssKpis"></div>
+    <div class="kpis three std-kpis" id="ssKpis"></div>
+    <div class="card" id="ssChartCard" hidden><div class="card-head"><div><h2 id="ssChartTitle">Closing stock by location</h2>
+      <p class="hint" id="ssChartHint"></p></div></div><div id="ssChart"></div></div>
     <div class="card" id="ssInsight" style="display:none"></div>
     <div class="card"><div class="card-head"><h2 id="ssLocTitle">By location</h2><button class="mini" id="ssLoad">Refresh</button></div>
       <p class="hint">Opening and closing quantity at today's item cost, so the change is quantity, not revaluation</p>
@@ -3542,9 +3545,19 @@ function renderAgeing(kind){
 // ---------- the standard of the overviews (design audit v1, 17 Dec 2026): header context, source status ----------
 // On the Overview only (body.std1) for now; Inventory and Sales follow once it is approved.
 let ovState = {state: "reading", error: ""};
+// the screens on the standard: the Overview (its Overview tab), Inventory (its Overview tab) and Sales (its Sales tab).
+// Returns the one on screen, or "".
+function stdView(){
+  let fl = "overview", il = "overview", sl = "sales";
+  try { fl = flTab; } catch (e) { /* declared further down: not read yet at start */ }
+  try { il = ilTab; } catch (e) { /* idem */ }
+  try { sl = slTab; } catch (e) { /* idem */ }
+  const v = currentView().id;
+  return v === "overview" && fl !== "loc" ? "overview" : v === "inventory" && il === "overview" ? "inventory"
+    : v === "sales" && (!sl || sl === "sales") ? "sales" : "";
+}
 function stdOn(){
-  let tab = "overview"; try { tab = flTab; } catch (e) { /* declared further down: not read yet at start */ }
-  const v = currentView(), on = v.id === "overview" && tab !== "loc";
+  const v = stdView(), on = !!v;
   document.body.classList.toggle("std1", on);
   $("stdCtx").hidden = !on;
   if (on) $("sourceBanner").style.display = "none";            // its message is in the status of the overview
@@ -3559,8 +3572,17 @@ function stdChips(m){
   return [m.company, dims.length ? `Departments: ${dims.join(", ")}` : "All departments",
     {text: Pulse.std.vs(m.current, m.compare_range), raw: true}, m.currency || "ALL"];
 }
+// the export of a screen on the standard is of the figures shown, with their filters written in it: off while they
+// are not those of the filters above
+function stdExport(off){
+  $("exportBtn").disabled = off; $("exportBtn").dataset.std = "1";
+  $("exportBtn").title = off ? "Export is off: the figures on screen are not those of the filters above." : "Excel, PDF or send by email: what this screen shows";
+}
 function ovStd(){
   if (!stdOn()) return;
+  const sv = stdView();
+  if (sv === "inventory") return invStd();
+  if (sv === "sales") return typeof slStd === "function" ? slStd() : null;
   const m = data && data.meta, other = !!data && shownQ !== params();
   Pulse.std.context($("stdCtx"), stdChips(m));
   const bad = data ? (data.sources || []).filter(x => x.status !== "ok") : [];
@@ -3577,12 +3599,42 @@ function ovStd(){
       : st === "unavailable" ? `${ovState.error} No figures are shown until it answers.`
       : st === "reading" ? "Reading the period chosen above…" : "",
     retry: st === "unavailable" || (st === "held" && !!ovState.error)}]);
-  // the export is of the figures shown, with their filters written in it: off while they are not the filters above
-  const off = !data || other;
-  $("exportBtn").disabled = off; $("exportBtn").dataset.std = "1";
-  $("exportBtn").title = off ? "Export is off: the figures on screen are not those of the filters above." : "Excel, PDF or send by email: what this screen shows";
+  stdExport(!data || other);
   Pulse.std.cards($("v-overview"));
 }
+// ---------- Inventory on the standard: the stock position of the company at the period end ----------
+// Chips and status of the stock read shown (ssShown: the query it was read for); the cards say 0 only for a figure
+// read and zero, "Not configured" where Settings lack what it needs, "Not read" where its source was not read.
+let ssShown = "", ssState = {state: "reading", error: ""};
+// the stock position is company-wide: only the company and the period decide it (not the departments or the comparison)
+const stKey = q => { const u = new URLSearchParams(q || ""); return ["company", "period", "mode"].map(k => u.get(k) || "").join("|"); };
+function ssChips(ss){
+  const m = data && data.meta;
+  if (!ss || !ss.period) return [(m && m.company) || $("company").value];
+  return [ss.company || (m && m.company), "Company-wide · every location", {text: Pulse.std.range(ss.period[0], ss.period[1]), raw: true},
+    ss.currency || (m && m.currency) || "ALL"];
+}
+function invStd(){
+  const ss = data && data.stockSummary, have = !!(ss && ss.available), other = have && stKey(ssShown) !== stKey(params());
+  Pulse.std.context($("stdCtx"), ssChips(have ? ss : null));
+  const bad = have ? (ss.sources || []).filter(x => x.status !== "ok") : [];
+  const st = !have ? (ssState.state === "reading" ? "reading" : "unavailable")
+    : ssState.state === "reading" && other ? "reading" : ssState.state === "unavailable" || other ? "held"
+    : bad.length || (ss.missing_locations || []).length ? "partial" : "ok";
+  const scope = have && (other || st === "held") ? ssChips(ss).map(x => typeof x === "object" ? x.text : x).join(" · ") : "";
+  Pulse.std.status($("invStatus"), [{name: "Business Central", state: st, at: ss && ss.checked_at, scope, scopeLabel: "These figures are for",
+    note: st === "partial" ? `Not read: ${bad.map(x => x.source + (x.reason ? ` (${x.reason})` : "")).join("; ") || (ss.missing_locations || []).join(", ")}. What depends on it is left out, not zero.`
+      : st === "reading" && other ? "Reading the filters chosen above. Until they are read, the figures below are the earlier result; export is off."
+      : st === "reading" ? "Reading stock by location and the inventory accounts… the first read of a period takes a minute or two."
+      : st === "held" && other ? `The filters chosen above could not be read${ssState.error ? ` (${ssState.error})` : ""}. The figures below are the last successful result; export is off until it matches the filters.`
+      : st === "held" ? `The latest read failed (${ssState.error}); these are the figures of the last successful read.`
+      : st === "unavailable" ? `${ssState.error || (ss && ss.error) || "Data unavailable or not verified in Business Central."} No figures are shown until it answers.` : "",
+    retry: st === "unavailable" || st === "held"}]);
+  $("ssNote").style.display = "none";                         // said in the status
+  stdExport(!have || other);
+  Pulse.std.cards($("v-inventory"));
+}
+document.addEventListener("click", e => { if (e.target.closest("#invStatus [data-std-retry]")) loadStockSummary(); });
 document.addEventListener("click", e => { if (e.target.closest("#ovStatus [data-std-retry]")) load(); });
 
 function render(){
@@ -3666,7 +3718,7 @@ function render(){
   if($("v-assets").classList.contains("on") && faTab !== "loc" && frKey !== faQuery()) loadFr(false);
   if($("v-budget").classList.contains("on") && blTab === "loc") { if (blKey !== blQuery()) loadBl(false); else blRender(); }
   if($("v-inventory").classList.contains("on")){
-    if (!data.stockSummary) loadStockSummary(); else renderStockSummary();
+    if (!data.stockSummary || stKey(ssShown) !== stKey(params())) loadStockSummary(); else renderStockSummary();
     if (!(data.inventory||{}).loaded) loadInventory();
   }
   if($("invLoc").options.length<=1){
@@ -9893,24 +9945,41 @@ function rcStatusPop(st){
 Pulse.on("rcloc", v => { const [l, s] = v.split("|"); rcLocPop(l, s || ""); });
 Pulse.on("rcstatus", s => rcStatusPop(s));
 // ---------- stock position (finance summary) ----------
+let ssAsking = "", ssLast = null;   // the read running; the last successful stock read (kept for "Last successful read")
 async function loadStockSummary(){
   $("ssNote").style.display = "";
   $("ssNote").textContent = "Reading stock by location and the inventory accounts… the first read of a period takes a minute or two.";
+  const asked = params();
+  if (ssAsking === asked) return;                             // the same read is running
+  ssAsking = asked; ssState = {state: "reading", error: ""}; ovStd();
   try{
-    const r = await fetch("/api/stock-summary?"+params());
+    const r = await fetch("/api/stock-summary?"+asked);
     const j = await readJSON(r);
     if(!r.ok) throw new Error(j.error||"failed");
-    data.stockSummary = j; renderStockSummary();
-  }catch(e){ $("ssNote").textContent = "Could not read the stock position: "+e.message; }
+    // an answer for filters changed while it was read is not shown (the dashboard read of the new filters asks again)
+    if (stKey(asked) !== stKey(params()) || !data) return;
+    if (j.available === false && data.stockSummary && data.stockSummary.available && ssShown) throw new Error(j.error || "not available");
+    j.currency = data.meta.currency;                          // the currency of the company it was read for
+    data.stockSummary = j; ssShown = asked; ssState = {state: j.available === false ? "unavailable" : "ok", error: j.available === false ? (j.error || "") : ""};
+    if (j.available !== false) ssLast = {ss: j, q: asked};
+    renderStockSummary();
+  }catch(e){
+    if (stKey(asked) !== stKey(params())) return;
+    $("ssNote").textContent = "Could not read the stock position: "+e.message;
+    ssState = {state: "unavailable", error: e.message};
+    // the last successful read stays on screen, said as such with its own filters (export off while they differ)
+    if (data && !(data.stockSummary && data.stockSummary.available) && ssLast) { data.stockSummary = ssLast.ss; ssShown = ssLast.q; renderStockSummary(); }
+    else ovStd();
+  }finally{ if (ssAsking === asked) ssAsking = ""; }
 }
 $("ssLoad").onclick = ()=>loadStockSummary();
 function renderStockSummary(){
   const ss = data && data.stockSummary; if(!ss) return;
-  const C = data.meta.currency;
+  const C = ss.currency || data.meta.currency;
   setHeader();
   if(!ss.available){
     $("ssNote").textContent = ss.error || "Data unavailable or not verified in Business Central.";
-    ["ssKpis","ssLoc","ssAcc"].forEach(id => $(id).innerHTML = ""); return;
+    ["ssKpis","ssLoc","ssAcc","ssChart"].forEach(id => $(id).innerHTML = ""); $("ssChartCard").hidden = true; ovStd(); return;
   }
   const t = ss.totals, d = ss.dio, th = data.settings.thresholds;
   const inv = data.inventory||{}, ok = inv.loaded && inv.available !== false, prov = ok ? inv.provision : null;
@@ -9918,19 +9987,35 @@ function renderStockSummary(){
   const riskVal = risk.reduce((a,c)=>a+c.value,0);
   const worst = ss.accounts.filter(a => a.found).sort((a,b) => Math.abs(b.difference)-Math.abs(a.difference))[0];
   const diffBad = Math.abs(t.difference) >= th.inventory_difference;
-  const kpi = (l, v, sub, cls) => `<div class="card kpi"><div class="l">${l}</div><div class="v ${cls||""}">${v}</div><div class="s">${sub}</div></div>`;
+  // the cards of the standard: the value with its currency small beside it; "Not configured" (Settings lack what the figure
+  // needs) and "Not read" (its source was not read) are never shown as 0
+  const kpi = (l, v, sub, cls, open) => `<div class="card kpi${open ? " clickable" : ""}"${open ? ` data-pulse="${esc(open)}"` : ""}><div class="l">${l}</div><div class="v ${cls||""}">${v}</div><div class="s">${sub}</div></div>`;
+  const money = v => `${fmt(v)}<small>${esc(C)}</small>`, NC = "v std-nr", nrd = inv.loaded && inv.available === false;
+  const classesRead = ok, provSet = prov && (prov.lines || []).length;
   $("ssNote").textContent = ss.missing_locations.length ? `Not read on this pass: ${ss.missing_locations.join(", ")}` : (ss.settled ? "" : "The period is still open; the closing figures move until it ends.");
   $("ssNote").style.display = $("ssNote").textContent ? "" : "none";
+  // no inventory account in Settings: the G/L side of the position cannot be worked out (not a zero)
+  const noAcc = !(ss.accounts || []).length;
+  const sinceTxt = `${Pulse.std.delta(t.gl_closing, t.gl_closing - t.gl_change, "neutral")} <span class="std-vs">since <span data-no-i18n>${esc(Pulse.std.date(ss.opening_date))}</span></span>`;
   $("ssKpis").innerHTML = [
-    kpi("Inventory in the G/L", fmt(t.gl_closing), `${C} · ${sign(t.gl_change)} since ${ss.opening_date}`),
-    kpi("Item vs G/L", sign(t.difference), worst && Math.abs(worst.difference) >= 1 ? `${C} · largest on account ${esc(worst.account)} (${sign(worst.difference)})` : `${C} · ${fmt(t.item_value)} at item cost`, diffBad ? "up" : ""),
-    kpi("Days of inventory", d.state==="ok" ? `${fmt(d.days,1)} days` : d.state==="under_validation" ? "Validation" : "Not configured",
-        d.state==="ok" ? `${fmt(d.daily_cogs)} ${C} COGS / day` : d.state==="under_validation" ? `COGS nets to ${fmt(d.cogs)} over ${d.cogs_days} days` : "Set the inventory accounts in Settings",
-        d.state==="ok" ? "" : "warn"),
-    kpi("Slow / non-moving", ok ? fmt(riskVal) : "Review list", ok ? `${C} · ${fmt(risk.reduce((a,c)=>a+c.items,0))} items` : "Classification below"),
-    kpi("Proposed provision", prov ? fmt(prov.total) : "Not posted", prov ? `${C} · ${prov.lines.map(l=>`${esc(l.class.replace("-moving",""))} ${fmt(l.rate)}%`).join(" · ")} · not posted` : "Rates in Settings"),
-    kpi("Negative stock", `${fmt(t.negative_locations)} location${t.negative_locations===1?"":"s"}`, `${fmt(ss.locations.reduce((a,r)=>a+r.negative_items,0))} items · ${fmt(t.negative_value)} ${C}`, t.negative_locations ? "up" : ""),
+    noAcc ? kpi("Inventory in the G/L", "Not configured", "Set the inventory accounts in Settings", NC) : kpi("Inventory in the G/L", money(t.gl_closing), sinceTxt),
+    noAcc ? kpi("Item vs G/L", "Not configured", `${fmt(t.item_value)} ${esc(C)} at item cost; no account to compare with`, NC)
+      : kpi("Item vs G/L", `${sign(t.difference)}<small>${esc(C)}</small>`, worst && Math.abs(worst.difference) >= 1 ? `largest on account ${esc(worst.account)} (${sign(worst.difference)})` : `${fmt(t.item_value)} ${esc(C)} at item cost`, diffBad ? "up" : ""),
+    kpi("Days of inventory", d.state==="ok" ? `${fmt(d.days,1)}<small>days</small>` : d.state==="under_validation" ? "Validation" : "Not configured",
+        d.state==="ok" ? `${fmt(d.daily_cogs)} ${esc(C)} COGS / day` : d.state==="under_validation" ? `COGS nets to ${fmt(d.cogs)} over ${d.cogs_days} days` : "Set the inventory accounts in Settings",
+        d.state==="ok" ? "" : d.state==="under_validation" ? "warn" : NC),
+    kpi("Slow / non-moving", classesRead ? money(riskVal) : "Not read", classesRead ? `${fmt(risk.reduce((a,c)=>a+c.items,0))} items` : nrd ? esc(inv.error || "Business Central did not give the stock at this date") : "Read the stock classes below (Read inventory)", classesRead ? "" : NC),
+    kpi("Proposed provision", !classesRead ? "Not read" : provSet ? money(prov.total) : "Not configured",
+        !classesRead ? "Needs the stock classes below" : provSet ? `${prov.lines.map(l=>`${esc(l.class.replace("-moving",""))} ${fmt(l.rate)}%`).join(" · ")} · not posted` : "Set the provision rates in Settings", classesRead && provSet ? "" : NC),
+    kpi("Negative stock", `${fmt(t.negative_locations)}<small>${t.negative_locations===1?"location":"locations"}</small>`, `${fmt(ss.locations.reduce((a,r)=>a+r.negative_items,0))} items · ${fmt(t.negative_value)} ${esc(C)}`, t.negative_locations ? "up" : "", t.negative_locations ? "ssneg|" : ""),
   ].join("");
+  // one chart: the closing stock of every location (opening beside it in the table below); a bar opens the location
+  const L = ss.locations || [];
+  $("ssChartCard").hidden = !L.length;
+  $("ssChartTitle").textContent = `Closing stock by location · ${C}`;
+  $("ssChartHint").textContent = L.length === 1 ? "One location holds the company's stock" : `${fmt(L.length)} locations, largest first · click a location for its detail`;
+  $("ssChart").innerHTML = Pulse.bars(L.map(r => ({key: r.location, segs: [[Math.max(0, r.closing), "var(--data-cur, var(--rhg-primary))", "closing"]],
+    text: `${fmt(r.closing)} <span class="meta">${r.change_pct == null ? "" : (r.change_pct > 0 ? "+" : r.change_pct < 0 ? "−" : "") + fmt(Math.abs(r.change_pct), 1) + "%"}</span>`, open: `ssloc|${r.location}`})), null, {none: "No location holds stock."});
   // the loss line, when Business Central files one under cost of goods sold
   const loss = (d.accounts||[]).find(a => /loss|shrink|humbj|fir[eë]/i.test(a.name));
   $("ssInsight").style.display = loss && d.cogs > 0 ? "" : "none";
@@ -9938,7 +10023,7 @@ function renderStockSummary(){
     <p class="hint" style="margin:12px 0 0;font-size:13px">${fmt(loss.amount/d.cogs*100,1)}% of cost of goods sold · Review movement and wastage by location.</p>`;
   $("ssLocTitle").textContent = `By location · ${C}`;
   $("ssLoc").innerHTML = `<tr><th>Location</th><th class="num">Opening</th><th class="num">Closing</th><th class="num">Change / %</th><th class="num">Share</th><th class="num">Negative items</th></tr>` +
-    ss.locations.map(r=>`<tr><td class="name">${esc(r.location)}${r.no_cost_items?` <span class="meta">${fmt(r.no_cost_items)} at zero cost</span>`:""}</td>
+    ss.locations.map(r=>`<tr data-pulse="ssloc|${esc(r.location)}" role="button" tabindex="0" class="clickable"><td class="name">${esc(r.location)}${r.no_cost_items?` <span class="meta">${fmt(r.no_cost_items)} at zero cost</span>`:""}</td>
       <td class="num">${fmt(r.opening)}</td><td class="num">${fmt(r.closing)}</td>
       <td class="num">${sign(r.change)}${r.change_pct==null?"":` / ${fmt(r.change_pct,1)}%`}</td>
       <td class="num">${fmt(r.share_pct,1)}%</td><td class="num ${r.negative_items?"up":""}">${fmt(r.negative_items)}</td></tr>`).join("") +
@@ -9965,7 +10050,33 @@ function renderStockSummary(){
     ss.notes.map(n=>`<p style="margin:0 0 6px">${esc(n)}</p>`).join("") +
     (prov ? `<p style="margin:0 0 6px">${esc(prov.basis)}</p>` : "") +
     `<p style="margin:0">Sources: ${ss.sources.map(x=>`${esc(x.source)} (${esc(x.status)}${x.reason?": "+esc(x.reason):""})`).join(" · ")}. Read in ${fmt(ss.ms/1000,1)} s.</p>`;
+  ovStd();
 }
+// a location of the stock position: the standard dialog (Back to the one before, Export of what it shows)
+function ssLocPop(code){
+  const ss = data && data.stockSummary; if (!ss || !ss.locations) return;
+  const r = ss.locations.find(x => x.location === code); if (!r) return;
+  const C = ss.currency || data.meta.currency, L = ss.locations;
+  Pulse.pop({title: esc(code), label: code, sub: `<span data-no-i18n>${esc(ssChips(ss).map(x => typeof x === "object" ? x.text : x).join(" · "))}</span>`,
+    body: Pulse.tiles([{l: "Closing stock", v: `${fmt(r.closing)} <small>${esc(C)}</small>`, s: `at ${esc(Pulse.std.date(ss.as_of))}`},
+        {l: "Opening stock", v: `${fmt(r.opening)} <small>${esc(C)}</small>`, s: `at ${esc(Pulse.std.date(ss.opening_date))}`},
+        {l: "Change", v: sign(r.change), s: r.change_pct == null ? "no opening stock" : `${r.change_pct > 0 ? "+" : ""}${fmt(r.change_pct, 1)}%`},
+        {l: "Share of the company", v: `${fmt(r.share_pct, 1)}%`, s: `of ${fmt(ss.totals.location_value)} ${esc(C)}`},
+        {l: "Items with stock", v: fmt(r.items), s: r.no_cost_items ? `${fmt(r.no_cost_items)} at zero cost` : "all with a cost"},
+        {l: "Negative items", v: fmt(r.negative_items), s: r.negative_items ? `${fmt(r.negative_value)} ${esc(C)}` : "none", cls: r.negative_items ? "up" : ""}])
+      + Pulse.panel("Every location", Pulse.list([["Location"], ["Closing", 1], ["Change", 1], ["Share", 1]],
+        L.map(x => ({cells: [x.location === code ? `<b>${esc(x.location)}</b>` : esc(x.location), fmt(x.closing), sign(x.change), `${fmt(x.share_pct, 1)}%`],
+          open: x.location === code ? "" : `ssloc|${x.location}`})), {max: 360}), "click another location; Back returns here")});
+}
+function ssNegPop(){
+  const ss = data && data.stockSummary; if (!ss) return;
+  const L = ss.locations.filter(x => x.negative_items);
+  Pulse.pop({title: "Negative stock", sub: `<span data-no-i18n>${esc(ssChips(ss).map(x => typeof x === "object" ? x.text : x).join(" · "))}</span>`,
+    body: Pulse.panel("Locations with negative items", Pulse.list([["Location"], ["Negative items", 1], ["Value", 1]],
+      L.map(x => ({cells: [esc(x.location), fmt(x.negative_items), fmt(x.negative_value)], open: `ssloc|${x.location}`})), {none: "None."}))});
+}
+Pulse.on("ssloc", code => ssLocPop(code));
+Pulse.on("ssneg", () => ssNegPop());
 
 // ---------- month-end close ----------
 async function loadClosing(){
@@ -13813,7 +13924,7 @@ function navTo(view){
   if (b) { if (b.classList.contains("on") && view === "kartela") kaShow(kaTab); else b.click(); }
 }
 function setHeader(){
-  dimNaSync(); stdOn();
+  dimNaSync(); ovStd();
   const v = currentView();
   const inv = v.id === "inventory", invTower = inv || INV_TABS.has(v.id);
   const salesTower = v.id === "sales" || v.id === "marketing", opsTower = v.id === "opsexec", pplTower = v.id === "people", finTower = !invTower && !salesTower && !opsTower && !pplTower;
@@ -13861,7 +13972,10 @@ function setHeader(){
     : `${m.period_label} · against ${m.compare_label}${dimOn ? " · " + m.dimension.split(",").join(" + ") : ""} · ${m.currency}`;
   // the standard: the title names the screen, the line under it the period; company, departments, dates and currency
   // are the chips of the filters in force
-  if (document.body.classList.contains("std1")) { $("title").textContent = v.label; $("period").textContent = m.period_label; }
+  if (document.body.classList.contains("std1")) {
+    $("title").textContent = v.id === "inventory" ? "Inventory overview" : v.label;
+    $("period").textContent = v.id === "inventory" ? "Stock position at the end of the period, company-wide" : m.period_label;
+  }
   if (v.id === "salesrec" && typeof sxData !== "undefined" && sxData && sxData.from)
     $("period").textContent = `${sxData.from} → ${sxData.to} · ${sxData.custom ? "the range chosen" : `the last ${sxData.settings.days} days`}${dimOn ? " · " + m.dimension.split(",").join(" + ") : ""} · ${sxData.currency}`;
 }
@@ -14100,7 +14214,9 @@ function invTabsSync(view){
   if (bar.parentNode !== sec) sec.insertBefore(bar, sec.firstChild);
   const t = view === "inventory" ? ilTab : view;
   bar.querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-selected", b.dataset.t === t); });
-  const on = bar.querySelector("button.on"); if (on && on.scrollIntoView && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - 20;
+  // the open tab in sight: its place inside the bar (offsetLeft counts from the page, not from the bar)
+  const on = bar.querySelector("button.on");
+  if (on && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, on.getBoundingClientRect().left - bar.getBoundingClientRect().left + bar.scrollLeft - 20);
 }
 // Views shown as tabs of one menu item: Fiscal vs BC (purchases, sales) and Financial statements (P&L,
 // balance sheet, cash flow & treasury). Each stays a view of its own (address, loading); the tab bar

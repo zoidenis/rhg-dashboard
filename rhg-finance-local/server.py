@@ -1037,7 +1037,8 @@ def stock_summary(company, anchor, mode):
                         "status": "unavailable" if failed else "ok",
                         "reason": ("Not read: " + ", ".join(sorted(set(failed)))) if failed else ""})
     if got.get("cards") is None or got.get("accounts") is None:
-        return {"available": False, "sources": sources,
+        return {"available": False, "sources": sources, "company": company,
+                "period": [c_from.isoformat(), c_to.isoformat()], "checked_at": datetime.now().isoformat(timespec="seconds"),
                 "error": "Data unavailable or not verified in Business Central."}
 
     cards = inventory.snapshot(got["cards"])
@@ -1046,6 +1047,7 @@ def stock_summary(company, anchor, mode):
     out = inventory.finance_summary(cards, loc_close, loc_open, got["accounts"], got.get("cogs") or [],
                                     settings, c_to.isoformat(), opening.isoformat(), COGS_DAYS)
     out.update({"available": True, "company": company, "period": [c_from.isoformat(), c_to.isoformat()],
+                "checked_at": datetime.now().isoformat(timespec="seconds"),   # the read time the status shows
                 "settled": settled, "sources": sources, "missing_locations": sorted(set(failed)),
                 "ms": int((time.time() - t0) * 1000)})
     with _summary_lock:
