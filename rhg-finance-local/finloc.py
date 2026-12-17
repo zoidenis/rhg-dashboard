@@ -14,7 +14,7 @@ Each part loads on its own; the screen asks again while one is still being read.
 import threading
 import time
 import traceback
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import allocation
 import executive
@@ -279,6 +279,13 @@ def _ledger_job(client, company, c_from, c_to, refresh):
 
 
 # ---------------------------------------------------------------- the screen
+def ledgers_read_at(company, c_from, c_to):
+    """When the supplier and customer ledgers held for this period were read (ISO), or None."""
+    with _lock:
+        job = _jobs.get((company, c_from.isoformat(), c_to.isoformat()))
+    return datetime.fromtimestamp(job["finished"]).isoformat(timespec="seconds") if job and job.get("finished") else None
+
+
 def build(client, company, period, currency, latest_fn, parallel_fn, rights, refresh=False):
     """period: (c_from, c_to, p_from, p_to, ly_from, ly_to, running, label) of the month chosen."""
     settings = store.get_settings()
@@ -315,6 +322,7 @@ def build(client, company, period, currency, latest_fn, parallel_fn, rights, ref
                     continue
                 loc(d, names.get(d))["pl"] = v
             parts["pl"] = {"state": "pending" if cube.get("pending") else "ready", **meta,
+                           "read_at": cube.get("finished") or cube.get("started"),
                            "note": "Business Central is still being read; the figures fill in." if cube.get("pending") else "",
                            "company": pl.get("*")}
         elif cube.get("pending"):
@@ -365,7 +373,8 @@ def build(client, company, period, currency, latest_fn, parallel_fn, rights, ref
     if rights.get("ap") or rights.get("ar"):
         state, led, err = _ledger_job(client, company, c_from, c_to, refresh)
         parts["ledgers"] = {"state": state, "note": err or ("Supplier and customer ledgers are being read"
-                                                             if state == "pending" else "")}
+                                                             if state == "pending" else ""),
+                            "read_at": ledgers_read_at(company, c_from, c_to)}
         if led:
             if rights.get("ap"):
                 for d, v in led["ap"].items():

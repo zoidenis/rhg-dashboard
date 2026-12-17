@@ -537,13 +537,16 @@ def request(client, company, year, currency, refresh=False):
             start = True
         state, progress = job["state"], dict(job.get("progress") or {})
         meta, errors = job.get("meta"), list(job.get("errors") or [])
+        finished = job.get("finished")
     if start:
         threading.Thread(target=_run, args=(client, company, int(year), key, refresh),
                          daemon=True, name="executive").start()
     depts = meta["departments"] if meta else None
     payload = assemble(company, int(year), currency, departments=depts)
     payload.update(pending=state == "running", progress=progress, errors=errors,
-                   started=datetime.fromtimestamp(job["started"]).isoformat(timespec="seconds"))
+                   started=datetime.fromtimestamp(job["started"]).isoformat(timespec="seconds"),
+                   # when the figures held were read in full: the read time a screen shows beside them
+                   finished=datetime.fromtimestamp(finished).isoformat(timespec="seconds") if finished else None)
     return payload
 
 

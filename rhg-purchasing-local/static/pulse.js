@@ -225,16 +225,25 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
     document.body.appendChild(own);
     watch(own);
     // closing Pulse's own pop-up forgets its trail
-    new MutationObserver(() => { if (!own.classList.contains("show")) { ownBack.length = 0; ownFill = null; } })
-      .observe(own, {attributes: true, attributeFilter: ["class"]});
+    new MutationObserver(() => {
+      if (own.classList.contains("show")) return;
+      ownBack.length = 0; ownFill = null;
+      // closed: the focus goes back to what opened it (unless another pop-up took its place)
+      const back = own.__opener; own.__opener = null;
+      setTimeout(() => { if (back && document.contains(back) && !document.querySelector(".pl-bd.show")) back.focus({preventScroll: true}); }, 0);
+    }).observe(own, {attributes: true, attributeFilter: ["class"]});
     own.addEventListener("click", ev => { if (ev.target === own || ev.target.closest("[data-pzclose]")) own.classList.remove("show"); });
     return own;
   }
   document.addEventListener("keydown", ev => { if (ev.key === "Escape" && own && own.classList.contains("show")) own.classList.remove("show"); });
   function pop(o){
     const bd = frame(), p = bd.querySelector(".pl-pop");
-    // a pop-up opened from Pulse's own: the one below is kept to come back to (it is drawn again)
-    if (bd.classList.contains("show") && ownFill) { const prev = ownFill; pushOwn(prev); }
+    if (!bd.classList.contains("show") && !o.replace) bd.__opener = document.activeElement;   // focus returns there on close
+    // a pop-up opened from Pulse's own: the one below is kept to come back to (it is drawn again); o.replace draws the
+    // one open again (its figures arrived), keeping its place, its scroll and the focus
+    if (bd.classList.contains("show") && ownFill && !o.replace) { const prev = ownFill; pushOwn(prev); }
+    const keepTop = o.replace && bd.classList.contains("show") ? bd.scrollTop : null;
+    const keepFocus = keepTop != null && p.contains(document.activeElement) ? document.activeElement.id : "";
     ownFill = o;
     p.setAttribute("aria-label", o.label || o.title || "");
     p.style.width = o.wide === false ? "min(760px,100%)" : "";
@@ -244,8 +253,13 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
     const body = p.querySelector(".pl-body");
     if (typeof o.body === "function") o.body(body); else body.innerHTML = o.body || "";
     if (!bd.classList.contains("show")) bd.classList.add("show");
+    if (keepTop != null) {
+      bd.scrollTop = keepTop;
+      const f = keepFocus && document.getElementById(keepFocus); if (f && p.contains(f)) f.focus({preventScroll: true});
+      return body;
+    }
     bd.scrollTop = 0;
-    const f = p.querySelector("[data-pzownback]") || p.querySelector("[data-pzclose]"); if (f) f.focus({preventScroll: true});
+    const f = (o.focus && p.querySelector(o.focus)) || p.querySelector("[data-pzownback]") || p.querySelector("[data-pzclose]"); if (f) f.focus({preventScroll: true});
     return body;
   }
   function pushOwn(o){ ownBack.push(o); }
@@ -452,7 +466,7 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
       <span><b>${esc(x.label || STD_STATE[x.state] || x.state)}</b> · ${esc(x.name)}${x.at ? ` · <span class="std-at">read at <span data-no-i18n>${esc(stdAt(x.at))}</span></span>` : ""}${x.note ? `<br><span class="std-note">${esc(x.note)}</span>` : ""}${x.asked ? `<br><span class="std-note std-asked"><b>Filters chosen</b>: <span>${esc(x.asked)}</span></span>` : ""}${x.scope ? `<br><span class="std-note std-shown"><b>${esc(x.asked ? "Figures shown" : (x.scopeLabel || "This result is for"))}</b>: <span>${esc(x.scope)}</span></span>` : ""}</span>
       ${x.retry ? `<button type="button" class="mini" data-std-retry="1">Retry</button>` : ""}</div>`).join("");
     el.setAttribute("role", "status");
-    document.body.classList.toggle("std-other", (list || []).some(x => x.asked));
+    if (el.closest(".view")) document.body.classList.toggle("std-other", (list || []).some(x => x.asked));   // a screen's status
   }
   // the filters of the figures shown, in the order of the filter bar: [company, scope, period vs comparison, currency].
   // A part is a text, or {text, raw: true} for one already in the page's language (dates). On a phone the last chip
