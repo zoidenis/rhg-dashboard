@@ -108,10 +108,10 @@ def documents(ve_rows, suppliers, registers_by_entry=None):
         if d is None:
             sup = suppliers.get(key[1], {})
             d = docs[key] = {"type": key[0], "no": key[1], "lines": 0, "value": 0.0, "qty": 0.0,
-                             "neg_lines": 0, "zero_lines": 0, "no_location": 0, "locations": set(),
+                             "neg_lines": 0, "zero_lines": 0, "no_location": 0, "locations": [],
                              "posting": r.get("Posting_Date"), "document_date": r.get("Document_Date"),
                              "supplier": sup.get("vendor", ""), "vendor_no": sup.get("vendor_no", ""),
-                             "entries": [], "items": set(), "user": ""}
+                             "entries": [], "items": [], "user": ""}
         d["lines"] += 1
         actual = _f(r.get("Cost_Amount_Actual"))
         d["value"] += actual + (_f(r.get("Cost_Amount_Expected")) if d["type"] == RCPT else 0)
@@ -121,12 +121,19 @@ def documents(ve_rows, suppliers, registers_by_entry=None):
         if d["type"] == INV and actual == 0:
             d["zero_lines"] += 1
         if r.get("Location_Code"):
-            d["locations"].add(r["Location_Code"])
+            if r["Location_Code"] not in d["locations"]:     # small lists, not sets: a set per document of a
+                d["locations"].append(r["Location_Code"])     # year was most of the build's memory (R05)
         else:
             d["no_location"] += 1
         if r.get("Item_No"):
-            d["items"].add(r["Item_No"])
-        d["entries"].append(r.get("Entry_No") or 0)
+            if r["Item_No"] not in d["items"]:
+                d["items"].append(r["Item_No"])
+        # only the highest entry is ever read (the posting user, the order): one number, not every entry (R05)
+        e = r.get("Entry_No") or 0
+        if not d["entries"]:
+            d["entries"].append(e)
+        elif e > d["entries"][0]:
+            d["entries"][0] = e
     if registers_by_entry:
         for d in docs.values():
             d["user"] = registers_by_entry(max(d["entries"])) or ""

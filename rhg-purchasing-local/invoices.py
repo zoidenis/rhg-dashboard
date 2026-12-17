@@ -63,7 +63,7 @@ def _docs(ve_rows):
         d = docs.get(key)
         if d is None:
             d = docs[key] = {"type": key[0], "no": key[1], "lines": 0, "value": 0.0, "neg_lines": 0,
-                             "zero_lines": 0, "locations": set(), "posting": r.get("Posting_Date"),
+                             "zero_lines": 0, "locations": [], "posting": r.get("Posting_Date"),
                              "document": r.get("Document_Date"), "entries": []}
         d["lines"] += 1
         c = _cost(r)
@@ -73,8 +73,14 @@ def _docs(ve_rows):
         if d["type"] == INV and float(r.get("Cost_Amount_Actual") or 0) == 0:
             d["zero_lines"] += 1
         if r.get("Location_Code"):
-            d["locations"].add(r["Location_Code"])
-        d["entries"].append(r.get("Entry_No") or 0)
+            if r["Location_Code"] not in d["locations"]:
+                d["locations"].append(r["Location_Code"])
+        # only the highest entry is ever read (the posting user, the order): one number, not every entry (R05)
+        e = r.get("Entry_No") or 0
+        if not d["entries"]:
+            d["entries"].append(e)
+        elif e > d["entries"][0]:
+            d["entries"][0] = e
     return docs
 
 

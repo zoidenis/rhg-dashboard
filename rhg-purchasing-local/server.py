@@ -16,6 +16,7 @@ from collections import defaultdict
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import contextvars
 import threading
 import time
@@ -154,7 +155,9 @@ def in_parallel(jobs, workers=6):
             try:
                 out[name] = (fut.result(), None)
             except Exception as exc:                      # noqa: BLE001
-                out[name] = (None, exc)
+                # kept without its traceback: it pointed back to the frame that asked, and so held every row that
+                # build had read until the garbage collector ran (audit R05, 17 Dec 2026)
+                out[name] = (None, exc.with_traceback(None))
     return out
 
 
@@ -171,6 +174,43 @@ def period_rows(company, c_from, c_to, max_age, kind="value"):
         checked = max(checked, item["checked_at"])
         new += item.get("new_since_last", 0)
     return {"rows": rows, "checked_at": checked or time.time(), "new_since_last": new}
+
+
+# ---------------------------------------------------------------- one long read at a time (audit R05, 17 Dec 2026)
+# A year to date and its comparison year are some 24 months of ledger entries held while the figures are built.
+# Two of them at once (two screens, or the summary and Supplier performance) took the tower past its memory and
+# Docker restarted it (HTTP 502). Builds of a period longer than HEAVY_DAYS now take one slot in turn; short
+# periods never wait. A build that cannot get the slot in time, or finds too many already waiting, says so and the
+# screen asks again.
+HEAVY_DAYS = 62
+HEAVY_WAIT_SECONDS = 270
+MAX_HEAVY_WAITING = 4
+_heavy_lock = threading.RLock()            # re-entrant: a build that starts another in the same thread goes on
+_heavy_waiting = [0]
+_heavy_count_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def heavy_read(week, mode, what="this period"):
+    a, b = _period(week, mode)[:2]
+    if (b - a).days <= HEAVY_DAYS:
+        yield
+        return
+    with _heavy_count_lock:
+        if _heavy_waiting[0] >= MAX_HEAVY_WAITING:
+            raise BCError(f"Several long periods are being read already; {what} is asked again in a moment.")
+        _heavy_waiting[0] += 1
+    try:
+        got = _heavy_lock.acquire(timeout=HEAVY_WAIT_SECONDS)
+    finally:
+        with _heavy_count_lock:
+            _heavy_waiting[0] -= 1
+    if not got:
+        raise BCError(f"Another long period is being read; {what} is asked again in a moment.")
+    try:
+        yield
+    finally:
+        _heavy_lock.release()
 
 
 _dash_cache = {}
@@ -196,7 +236,8 @@ def dashboard(company, week, location, mode="week", wait=FIRST_WAIT):
     """
     key = (company, week or "", location or "", mode)
     if not config.SERVE_WHILE_REFRESHING:
-        return _dashboard_build(company, week, location, mode)
+        with heavy_read(week, mode, "the summary"):
+            return _dashboard_build(company, week, location, mode)
     with _dash_lock:
         held = _dash_cache.get(key)
         age = time.time() - held[0] if held else None
@@ -258,6 +299,14 @@ def supplier_summary(company, week, location, mode):
 
     def go():
         try:
+            with heavy_read(week, mode, "Supplier performance"):
+                build()
+        except Exception as exc:                                 # noqa: BLE001
+            traceback.print_exc()
+            j.update(state="failed", at=time.time(), error=str(exc)[:300])
+
+    def build():
+        if True:                                # the body of the read, kept as it was
             c_from, c_to, p_from, p_to, lfl, label = _period(week, mode)
             settings = store.get_settings()
             local = company_currency(company, settings)
@@ -282,9 +331,6 @@ def supplier_summary(company, week, location, mode):
                              "period_label": label, "mode": analytics.split_mode(mode)[0],
                              "compare": analytics.split_mode(mode)[1], "checked_at": datetime.now().isoformat(timespec="seconds")})
             j.update(state="done", at=time.time(), value=out)
-        except Exception as exc:                                 # noqa: BLE001
-            traceback.print_exc()
-            j.update(state="failed", at=time.time(), error=str(exc)[:300])
     threading.Thread(target=go, daemon=True, name="suppliers").start()
     return {"pending": True, "step": "starting"}
 
@@ -340,14 +386,17 @@ def _trim_dash(keep=6):
 
 def _refresh_dashboard(key, company, week, location, mode):
     try:
-        out = _dashboard_build(company, week, location, mode)
+        with heavy_read(week, mode, "the summary"):
+            out = _dashboard_build(company, week, location, mode)
         with _dash_lock:
             _dash_cache[key] = (time.time(), out)
         _trim_dash()
     except Exception as exc:                                     # noqa: BLE001
         print(f"[{datetime.now():%H:%M:%S}] background refresh failed: {exc}")
+        # kept without its traceback: that held the failed build's frames, every row it had read (R05, R21)
+        kept = (BCError if isinstance(exc, BCError) else RuntimeError)(str(exc)[:300])
         with _dash_lock:
-            _dash_failed[key] = (time.time(), exc)
+            _dash_failed[key] = (time.time(), kept)
     finally:
         with _dash_lock:
             _dash_building.discard(key)
@@ -712,6 +761,7 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
     meta["query_ms"] = int((time.time() - t0) * 1000)
     meta["partial"] = partial
     data["meta"] = meta
+    first.clear()        # the errors kept in it hold this frame (its rows) through their tracebacks (R05)
 
     # the drill-down no longer reads the last result built by anyone: it asks for the read of the company, period
     # and location of the screen it is opened from (drill(), audit R12, 17 Dec 2026)
@@ -1009,6 +1059,15 @@ _streams_lock, _streams_reading = threading.Lock(), set()
 
 
 def streams(company, week, location, mode="week", _fresh=False):
+    """A held answer at once; a new read of a long period in its turn (heavy_read)."""
+    hit = _streams_cache.get((company, week or "", location or "", mode))
+    if hit and (time.time() - hit[0] < 600 or not _fresh):
+        return _streams(company, week, location, mode, _fresh)
+    with heavy_read(week, mode, "Purchase streams"):
+        return _streams(company, week, location, mode, _fresh)
+
+
+def _streams(company, week, location, mode="week", _fresh=False):
     """Procurement split into its streams: food and beverage, non-food, supplies,
     services and CAPEX. Read on demand, because it needs the item catalogue and the
     purchase postings in the general ledger as well as the value entries."""
@@ -1294,6 +1353,15 @@ _compare_cache = {}
 
 
 def compare(company, week, location, mode="week"):
+    """A held answer at once; a new read of a long period in its turn (heavy_read)."""
+    hit = _compare_cache.get((company, week or "", location or "", mode))
+    if hit and time.time() - hit[0] < 900:
+        return hit[1]
+    with heavy_read(week, mode, "the comparisons"):
+        return _compare(company, week, location, mode)
+
+
+def _compare(company, week, location, mode="week"):
     """Equivalent-period comparisons and the budget benchmark. Cached for 15 minutes
     because these are settled periods; the live 30-second refresh does not touch them."""
     key = (company, week or "", location or "", mode)
