@@ -89,7 +89,16 @@ Nëse serveri rritet, ngriji kufijtë te `docker-compose.yml`.
 State-i i aplikacionit është në volumet `finance-data`, `purchasing-data` dhe `identity-data`. Arkivat përmbajnë edhe kredenciale; `backup.sh` i kufizon për root.
 ```bash
 /opt/rhg/deploy/backup.sh                 # → /opt/rhg/backups, mban 7 ditë (~3 GB)
-echo "15 2 * * * /opt/rhg/deploy/backup.sh" | crontab -   # çdo natë 02:15
+echo "15 2 * * * /opt/rhg/deploy/backup.sh >> /var/log/rhg-backup.log 2>&1" | crontab -   # çdo natë 02:15
+```
+Çdo databazë SQLite kopjohet me backup-in online të SQLite (kopje e qëndrueshme edhe kur aplikacioni shkruan), kontrollohet me `PRAGMA integrity_check` dhe vetëm pastaj futet në arkiv; skedarët e tjerë futen siç janë. Arkivat e vjetra fshihen para se të shkruhen të rejat, dhe nata kalohet kur hapësira e lirë është më pak se dyfishi i arkivave të natës së kaluar. Një volum me databazë jo të shëndoshë nuk ruhet dhe skripti del me gabim (shihet në log). Imazhi: `rhg-identity:latest` (ka Python); ndryshohet me `BACKUP_IMAGE`.
+
+Prova e restore-it (një herë në muaj, pa prekur volumet):
+```bash
+mkdir -p /tmp/rt && tar xzf /opt/rhg/backups/deploy_identity-data-<STAMP>.tar.gz -C /tmp/rt
+docker run --rm -v /tmp/rt:/r --entrypoint python rhg-identity:latest -c \
+  "import sqlite3,glob;[print(p, sqlite3.connect(p).execute('PRAGMA integrity_check').fetchone()[0]) for p in glob.glob('/r/**/*.db', recursive=True)]"
+rm -rf /tmp/rt
 ```
 
 Restore:
