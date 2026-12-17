@@ -170,6 +170,56 @@ def find(username):
     return store.one("SELECT * FROM users WHERE username=?", ((username or "").strip().lower(),))
 
 
+def recipient(email):
+    """The active account a file may be sent to, by its email address or username: its public view (permissions and
+    access), or None. Exports go to Pulse accounts only, each within its own access (audit R08, 17 Dec 2026)."""
+    e = (email or "").strip().lower()
+    if not e:
+        return None
+    row = store.one("SELECT * FROM users WHERE active=1 AND (LOWER(email)=? OR username=?) "
+                    "ORDER BY (LOWER(email)=?) DESC LIMIT 1", (e, e, e))
+    return public(row) if row else None
+
+
+def covers(wide, narrow):
+    """True when the access `wide` includes everything of `narrow` (companies, and the locations of each)."""
+    wc, nc = wide.get("companies", "*"), narrow.get("companies", "*")
+    if wc != "*" and (nc == "*" or not set(nc) <= set(wc)):
+        return False
+    comps = None if nc == "*" else set(nc)
+    for c, wl in (wide.get("locations") or {}).items():
+        if wl == "*" or (comps is not None and c not in comps):
+            continue                                   # all of that company, or a company narrow does not see
+        nl = (narrow.get("locations") or {}).get(c, "*")
+        if nl == "*" or not set(nl) <= set(wl):
+            return False
+    return True
+
+
+def check_recipients(emails, sender, right=None):
+    """The accounts behind the addresses, or ValueError naming the ones that may not receive the file: not an
+    active Pulse account, without `right`, or with an access narrower than the sender's (the file shows what the
+    sender sees)."""
+    out, not_users, narrower = [], [], []
+    for e in emails:
+        u = recipient(e)
+        if not u:
+            not_users.append(e)
+        elif (right and right not in (u.get("permissions") or [])) or not covers(u.get("scope") or ALL_SCOPE,
+                                                                                  sender.get("scope") or ALL_SCOPE):
+            narrower.append(e)
+        else:
+            out.append(u)
+    msg = []
+    if not_users:
+        msg.append("Exports go only to active Pulse accounts; not one: " + ", ".join(not_users[:5]) + ".")
+    if narrower:
+        msg.append("These accounts may not see everything this file shows: " + ", ".join(narrower[:5]) + ".")
+    if msg:
+        raise ValueError(" ".join(msg))
+    return out
+
+
 def create_user(username, name, email, role, password, actor, ip=""):
     username = (username or "").strip().lower()
     if not username:

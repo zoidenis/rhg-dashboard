@@ -6565,6 +6565,7 @@
  "Pulse #": "Pulse #",
  "Pulse # – #": "Pulse # – #",
  "Pulse accounts": "Llogaritë pulse",
+ "Pulse accounts only; each gets the file as their own access shows it.": "Vetëm llogari Pulse; secili e merr skedarin siç e tregon aksesi i vet.",
  "Pulse home": "Kreu i Pulse",
  "Pulse proposes the level where the figures show it (expiry from the months held against the shelf life; the exchange rate from the currency); the others are yours.": "Pulse propozon nivelin kur e tregojnë shifrat (skadenca nga muajt e stokut kundrejt jetëgjatësisë; kursi nga monedha); të tjerat janë tuajat.",
  "Pulse raises, one rounding step at a time, the price that adds the most sales for the fewest items lost, within the rules (largest step, competitors' median + band, Puzzles held), until the target; Undo takes it back.": "Pulse rrit, një hap rrumbullakimi në një kohë, çmimin që shton më shumë shitje me më pak artikuj të humbur, brenda rregullave (hapi më i madh, mediana e konkurrentëve + kufiri, Puzzles të mbajtura), deri te objektivi; Undo e kthen.",

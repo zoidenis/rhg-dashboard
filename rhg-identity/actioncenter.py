@@ -847,8 +847,14 @@ def build_file(table, fmt, user, what):
     return (m.group(1) if m else "export." + ("pdf" if fmt == "pdf" else "xlsx")), r.headers.get("Content-Type"), r.content
 
 
-def send_file(table, fmt, to, note, copy_me, user, *, source, title, detail, rows, where, what):
-    """The same file by email with a note of the sender (Purchasing sends it, the file attached): {to, cc, file}."""
+def send_file(table, fmt, to, note, copy_me, user, *, source, title, detail, rows, where, what, need=None):
+    """The same file by email with a note of the sender (Purchasing sends it, the file attached): {to, cc, file}.
+    Only to active Pulse accounts whose access includes `need` (the item's company and location), or the sender's
+    whole access when none is given: a file is never sent outside, or to someone who may not see it (audit R08)."""
+    import re as _re2
+    import auth                                       # here: auth is not needed to read the Action Center
+    emails = [x for x in _re2.split(r"[,;\s]+", ", ".join(map(str, to)) if isinstance(to, list) else str(to or "")) if x]
+    auth.check_recipients(emails, {"scope": need} if need else user)
     me = (user.get("email") or "").strip().lower()
     who = user.get("name") or user.get("username") or ""
     e = html.escape
@@ -893,8 +899,9 @@ def send_item(uid, to, fmt, note, copy_me, user):
     rows = [("Company", x["company"] + (" · " + x["location"] if x.get("location") else "")), ("From", f"{x['tower']} · {x['source_label']}"),
             ("Status", x["status"]), ("Owner", ", ".join(a["name"] for a in x.get("owner_accounts") or []) or ", ".join(x["owners"]) or "nobody yet"),
             ("Deadline", (x.get("due") or "–") + (f" · {x['days_overdue']} days late" if x.get("overdue") else ""))]
+    need = {"companies": [x["company"]], "locations": {x["company"]: [x["location"]]} if x.get("location") else {}}
     return send_file(item_table(x, user), fmt, to, note, copy_me, user, source="Executive Action Center", title=x["title"],
-                     detail=x.get("detail"), rows=rows, where="Executive Action Center", what="action center")
+                     detail=x.get("detail"), rows=rows, where="Executive Action Center", what="action center", need=need)
 
 
 def apply_sla(actor):

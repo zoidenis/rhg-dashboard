@@ -207,7 +207,14 @@ class ExportItem(Base):
         import requests
         old = requests.post
         requests.post = lambda url, timeout=None, json=None, headers=None: (sent.update(url=url, body=json), R())[1]
+        import auth
+        role = store.one("SELECT name FROM roles LIMIT 1")["name"]
+        if not auth.find("boss"):
+            auth.create_user("boss", "Boss", "boss@rhg.al", role, "Aa1aaaaaaaaaaa!x", "test")
         try:
+            with self.assertRaises(ValueError) as outsider:          # exports go to Pulse accounts only (audit R08)
+                ac.send_item("finance:n1", ["someone@gmail.com"], "pdf", "", False, {"username": "geri", "scope": None})
+            self.assertIn("active Pulse accounts", str(outsider.exception))
             out = ac.send_item("finance:n1", ["boss@rhg.al"], "pdf", "Shiko", True, {"username": "geri", "name": "Geri", "email": "geri@rhg.al", "scope": None})
         finally:
             requests.post = old

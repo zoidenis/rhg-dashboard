@@ -115,3 +115,20 @@ def filter_payload(body, user, company, expand=None, fields=("locations", "rows"
         for k in COMPANY_WIDE_KEYS:
             out.pop(k, None)
     return out
+
+
+def covers(wide, narrow):
+    """True when the access `wide` includes everything of `narrow` (companies, and the locations of each): whom a
+    table as the sender sees it may be sent to (Export → Send by email, audit R08)."""
+    wc, nc = wide.get("companies", "*"), narrow.get("companies", "*")
+    if wc not in ("*", None) and (nc in ("*", None) or not {_n(x) for x in nc} <= {_n(x) for x in wc}):
+        return False
+    comps = None if nc in ("*", None) else {_n(x) for x in nc}
+    nlocs = {_n(c): v for c, v in (narrow.get("locations") or {}).items()}
+    for c, wl in (wide.get("locations") or {}).items():
+        if wl in ("*", None) or (comps is not None and _n(c) not in comps):
+            continue
+        nl = nlocs.get(_n(c), "*")
+        if nl in ("*", None) or not {_n(x) for x in nl} <= {_n(x) for x in wl}:
+            return False
+    return True

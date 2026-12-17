@@ -637,6 +637,14 @@ class Handler(BaseHTTPRequestHandler):
 
             body = self._body()
 
+            # --- the towers' Export → Send by email: who may receive a file (audit R08)
+            if url.path == "/internal/recipients/resolve":
+                if not self._service_ok():
+                    self._send(403, {"error": "Bad service token."}); return
+                emails = [str(x)[:200] for x in (body.get("emails") or [])][:20]
+                self._send(200, {"accounts": {e: auth.recipient(e) for e in emails}})
+                return
+
             # --- the report sender (rhg-reporter): the runs to do now, and how they went
             if url.path in ("/internal/reports/claim", "/internal/reports/done"):
                 if not self._service_ok():

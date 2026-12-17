@@ -106,6 +106,7 @@
     bg.innerHTML = `<div class="exp-dlg" role="dialog" aria-modal="true" aria-labelledby="expDlgT">
       <h3 id="expDlgT">Send by email</h3><div class="meta" data-no-i18n>${esc(title)}</div>
       ${what && what.sheets.length ? `<label for="expTo">To</label><input type="text" id="expTo" placeholder="name@rhg.al, other@rhg.al" value="${esc(last)}" autocomplete="email">
+      <div class="meta">Pulse accounts only; each gets the file as their own access shows it.</div>
       <label>File</label><div class="fmt"><label><input type="radio" name="expFmt" value="xlsx" checked> Excel</label><label><input type="radio" name="expFmt" value="pdf"> PDF</label></div>
       <label for="expNote">Message (optional)</label><textarea id="expNote" placeholder="A line for the people who receive it"></textarea>
       <label class="chk"><input type="checkbox" id="expMe" checked> Send me a copy</label>` :

@@ -57,6 +57,21 @@ def _validate(token):
         return None
 
 
+def recipients(emails):
+    """{email: the active account behind it (permissions and access) or None}, from identity: who an Export → Send
+    by email may go to (audit R08, 17 Dec 2026). Raises RuntimeError when identity cannot be asked."""
+    req = urllib.request.Request(
+        f"{IDENTITY_URL}/internal/recipients/resolve",
+        data=json.dumps({"emails": list(emails)}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-Service-Token": SERVICE_TOKEN},
+        method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return (json.loads(r.read() or b"{}") or {}).get("accounts") or {}
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise RuntimeError("The accounts could not be checked (identity did not answer); nothing was sent.") from exc
+
+
 def session(token):
     if not token:
         return None

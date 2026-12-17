@@ -1779,7 +1779,7 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def _user(self):
-        return auth.session(self._cookie())
+        return getattr(self, "_as_user", None) or auth.session(self._cookie())
 
     def _set_session_cookie(self, token, clear=False):
         if clear:
@@ -2220,7 +2220,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- Export → PDF: any Excel export (an address ending in /xlsx) asked with format=pdf is built as usual and
     # handed back as a PDF of the same workbook (xlsxpdf.py); an answer that is not a workbook passes unchanged
-    def _capture_get(self, path):
+    def _capture_get(self, path, as_user=None):
         """This tower's answer to a GET of path, with this request's session, kept instead of sent:
         (status, [(header, value)], body). For Export → PDF and Export → Send by email."""
         saved = self.path
@@ -2234,9 +2234,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header = lambda k, v: cap["headers"].append((k, v))
         self.end_headers = lambda: None
         self._pdf_inner = True
+        self._as_user = as_user                             # the export as this account would download it (R08)
         try:
             self.do_GET()
         finally:
+            self._as_user = None
             self.wfile, self.send_response, self.send_header, self.end_headers = real
             self._pdf_inner = False
             self.path = saved
@@ -2273,41 +2275,72 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(pdf)
 
     def _export_email(self, body, user, tower, send):
-        """Export → Send by email (exportmail.py): the file built here as its download would be, then sent."""
+        """Export → Send by email (exportmail.py): the file built here as its download would be, then sent.
+
+        Only to active Pulse accounts, each within its own access (audit R08, 17 Dec 2026): an export of a screen is
+        built again as each recipient would download it (their screens, companies and locations), so a person limited
+        to SALT gets SALT only; a recipient who may not open that export is refused. A table as the sender's screen
+        shows it (built by the page) goes only to accounts whose access includes the sender's. Recipients with the
+        same file share one email."""
         try:
             to, fmt = exportmail.check(body)
+            accounts = auth.recipients(to)
+            outsiders = [e for e in to if not accounts.get(e)]
+            if outsiders:
+                raise ValueError("Exports go only to active Pulse accounts; not one: " + ", ".join(outsiders[:5]) + ".")
+            me = (user.get("email") or "").strip()
+            people = [(e, accounts[e]) for e in to]
+            if body.get("copy_me") and me and me.lower() not in {e.lower() for e in to}:
+                people.append((me, user))
+            screen = str(body.get("title") or "")[:200]
+            files = {}                                     # one file -> who gets it
             if body.get("table"):                  # a table or a pop-up as the screen shows it (xlsxtable.py)
+                narrower = [e for e, u in people if u is not user and (
+                    not auth.can(u, "view") or not access.covers(u.get("scope") or {}, user.get("scope") or {}))]
+                if narrower:
+                    raise ValueError("These accounts may not see everything this table shows: "
+                                     + ", ".join(narrower[:5]) + ".")
                 t = body["table"]
                 fname = xlsxtable.filename(t.get("name"))
                 data = xlsxtable.render(t.get("sheets"), t.get("notes") or [])
-                title = str(t.get("name") or "")
+                files[data] = (fname, str(t.get("name") or ""), [e for e, _ in people])
             else:
                 path = exportmail.clean_url(body.get("url"))
-                status, headers, data = self._capture_get(path)
-                h = {k.lower(): v for k, v in headers}
-                if status != 200 or not str(h.get("content-type", "")).startswith(exportmail.XLSX):
-                    try:
-                        j = json.loads(gzip.decompress(data) if h.get("content-encoding") == "gzip" else data)
-                    except (ValueError, OSError):
-                        j = {}
-                    msg = j.get("error") or ("The report is still being read; send it again in a moment."
-                                             if status in (200, 202) else f"The export answered {status}.")
-                    self._send(409 if status in (200, 202) else status, {"error": msg})
-                    return
-                m = re.search(r'filename="([^"]+)"', h.get("content-disposition", ""))
-                fname = m.group(1) if m else "export.xlsx"
-                title = re.sub(r"\.xlsx$", "", fname, flags=re.I).replace("_", " ")
-            screen = str(body.get("title") or "")[:200]
-            ctype = exportmail.XLSX
-            if fmt == "pdf":
-                data = xlsxpdf.render(data, title)
-                fname, ctype = xlsxpdf.pdf_name(fname), "application/pdf"
-            if len(data) > exportmail.MAX_BYTES:
-                raise ValueError("The file is too large to send by email; download it instead.")
-            me = (user.get("email") or "").strip()
-            cc = [me] if body.get("copy_me") and me and me not in to else []
-            subject, html_body, text_body = exportmail.compose(user, title, fname, fmt, body.get("note"), tower, screen)
-            send(to, cc, subject, html_body, text_body, fname, ctype, data, me or None)
+                refused = []
+                for e, u in people:
+                    status, headers, data = self._capture_get(path, as_user=u)
+                    h = {k.lower(): v for k, v in headers}
+                    if status in (401, 403):
+                        refused.append(e)
+                        continue
+                    if status != 200 or not str(h.get("content-type", "")).startswith(exportmail.XLSX):
+                        try:
+                            j = json.loads(gzip.decompress(data) if h.get("content-encoding") == "gzip" else data)
+                        except (ValueError, OSError):
+                            j = {}
+                        msg = j.get("error") or ("The report is still being read; send it again in a moment."
+                                                 if status in (200, 202) else f"The export answered {status}.")
+                        self._send(409 if status in (200, 202) else status, {"error": msg})
+                        return
+                    m = re.search(r'filename="([^"]+)"', h.get("content-disposition", ""))
+                    fname = m.group(1) if m else "export.xlsx"
+                    title = re.sub(r"\.xlsx$", "", fname, flags=re.I).replace("_", " ")
+                    files.setdefault(data, (fname, title, []))[2].append(e)
+                if refused:
+                    raise ValueError("These accounts may not open this export in Pulse (their role or access does not "
+                                     "include it): " + ", ".join(refused[:5]) + ".")
+            sent_to, cc = [], []
+            for data, (fname, title, who) in files.items():
+                ctype = exportmail.XLSX
+                if fmt == "pdf":
+                    data = xlsxpdf.render(data, title)
+                    fname, ctype = xlsxpdf.pdf_name(fname), "application/pdf"
+                if len(data) > exportmail.MAX_BYTES:
+                    raise ValueError("The file is too large to send by email; download it instead.")
+                subject, html_body, text_body = exportmail.compose(user, title, fname, fmt, body.get("note"), tower, screen)
+                send(who, [], subject, html_body, text_body, fname, ctype, data, me or None)
+                sent_to += [e for e in who if e != me or e in to]
+                cc += [e for e in who if e == me and e not in to]
         except ValueError as exc:
             self._send(400, {"error": str(exc)})
             return
@@ -2316,8 +2349,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(502, {"error": f"Could not send: {str(exc)[:240]}"})
             return
         store.audit("email", f"export · {fname}", user["username"], {},
-                    {"to": to, "cc": cc, "format": fmt, "title": title}, str(body.get("note") or "")[:300])
-        self._send(200, {"sent": {"to": to, "cc": cc, "file": fname}})
+                    {"to": sent_to, "cc": cc, "format": fmt, "title": title, "files": len(files)},
+                    str(body.get("note") or "")[:300])
+        self._send(200, {"sent": {"to": sent_to, "cc": cc, "file": fname, "files": len(files)}})
 
     def do_GET(self):
         if not getattr(self, "_pdf_inner", False) and "format=pdf" in self.path:
