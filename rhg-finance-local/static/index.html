@@ -2622,14 +2622,14 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
     </div>
     <div class="card" id="epSet" hidden>
       <div class="card-head"><div><h2>Simphony Configuration API: connection</h2>
-        <p class="hint"><span>A separate API account, made in Reporting and Analytics → API account maintenance: API Account Type <b>Simphony Configuration API</b>, with data permissions to read employees and roles. Its password comes by email to the account's address.</span> <span>Type the password here yourself: it stays on the server, the screen only shows whether it is set. The tower only reads (get calls).</span></p></div></div>
+        <p class="hint"><span>A separate API account, made in Reporting and Analytics → API account maintenance: API Account Type <b>Simphony Configuration API</b>, with data permissions to read roles. Its password comes by email to the account's address.</span> <span>The password is set by the administrator in the server's .env (SIMPHONY_CC_PASSWORD), never typed here; the screen only shows whether it is set. The tower only reads (get calls).</span></p></div></div>
       <div class="formgrid">
         <label class="field">Configuration API server (EMC → Enterprise Parameters)<input id="epCc" placeholder="https://…-ohsim.oracleindustry.com" autocomplete="off"></label>
         <label class="field">Authentication server<input id="epAuth" autocomplete="off"></label>
         <label class="field">Enterprise short name<input id="epOrg" autocomplete="off"></label>
         <label class="field">Client ID<input id="epCid" autocomplete="off"></label>
         <label class="field">API account name<input id="epUser" autocomplete="off"></label>
-        <label class="field">Password<input id="epPw" type="password" autocomplete="new-password"></label>
+        <div class="field">Password<div class="meta" id="epPw" style="padding:8px 0"></div></div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px"><button class="btn dark" id="epSave" type="button">Save</button><button class="btn" id="epCheck" type="button">Check the connection</button><span class="meta" id="epMsg"></span></div>
     </div>
@@ -2970,7 +2970,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
     </div>
     <div class="card" style="margin-bottom:15px" id="spCard">
       <div class="card-head"><div><h2>Simphony sales</h2>
-        <p class="hint">The Business Intelligence API account from Reporting and Analytics (Administration → System → API Accounts). Read-only. The password stays on the server and expires every 60 days in Simphony.</p></div>
+        <p class="hint">The Business Intelligence API account from Reporting and Analytics (Administration → System → API Accounts). Read-only. The password is set by the administrator in the server's .env (SIMPHONY_PASSWORD), never typed here, and expires every 60 days in Simphony.</p></div>
         <span class="rhg-pill" id="spPill">Not connected</span></div>
       <div class="formgrid">
         <label class="field">Authentication server<input id="spAuth" placeholder="https://ors-idm.mte5.oraclerestaurants.com"></label>
@@ -2978,7 +2978,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
         <label class="field">Enterprise short name<input id="spOrg" placeholder="RHG"></label>
         <label class="field">Client ID<input id="spClient" autocomplete="off"></label>
         <label class="field">API account name<input id="spUser" autocomplete="off" placeholder="RHG-TOWERS"></label>
-        <label class="field">Password<input id="spPass" type="password" autocomplete="new-password" placeholder="API account password"></label>
+        <div class="field">Password<div class="meta" id="spPass" style="padding:8px 0"></div></div>
         <label class="field" style="grid-column:1/-1">Simphony location → BC code (optional)<input id="spMap" placeholder="1001=SALT, 1002=LIFT, 1003=VESPER"></label>
       </div>
       <label class="field" style="flex-direction:row;align-items:center;gap:8px;margin:4px 0 12px" id="spClearRow">
@@ -8953,6 +8953,10 @@ document.addEventListener("keydown", e => {
 });
 // ---------- Simphony connection (Settings) ----------
 let spLoaded = false;
+// the Simphony passwords are set in the server's .env by the administrator, never typed here (audit R04)
+const pwNote = st => st.password_source === "env" ? `Set in the server's .env (${st.password_env})${st.password_saved_at ? " on " + st.password_saved_at : ""}.`
+  : st.password_source === "data" ? `Still kept in the data folder: put it in the server's .env as ${st.password_env} and restart Finance; it is then removed from here.`
+  : `Not set: the administrator puts it in the server's .env as ${st.password_env}, then restarts Finance.`;
 async function loadSimphony(){
   spLoaded = true;
   try{ const j = await readJSON(await fetch("/api/simphony/status")); renderSimphony(j); }catch(e){}
@@ -8964,9 +8968,8 @@ function renderSimphony(st){
   $("spPill").title = st.missing && st.missing.length ? "Missing: " + st.missing.join(", ") : "";
   $("spAuth").value = st.auth_server || ""; $("spApp").value = st.app_server || ""; $("spOrg").value = st.org || "";
   $("spClient").value = st.client_id || ""; $("spUser").value = st.username || ""; $("spMap").value = st.loc_map || "";
-  $("spPass").value = "";
-  $("spPass").placeholder = st.has_password ? "Saved · leave blank to keep it" : "API account password";
-  $("spClearRow").style.display = st.has_password ? "" : "none"; $("spClear").checked = false;
+  $("spPass").textContent = pwNote(st);
+  $("spClearRow").style.display = st.password_source === "data" ? "" : "none"; $("spClear").checked = false;
   ["spSave","spTest"].forEach(id => { $(id).disabled = !can("settings");
     $(id).title = can("settings") ? "" : "Your role cannot change Settings (needs finance.settings.manage)."; });
 }
@@ -9126,7 +9129,7 @@ $("spSave").onclick = async () => {
   try{
     const st = await simphonyPost("/api/simphony/settings", {auth_server: $("spAuth").value, app_server: $("spApp").value,
       org: $("spOrg").value, client_id: $("spClient").value, username: $("spUser").value, loc_map: $("spMap").value,
-      password: $("spPass").value, clear_password: $("spClear").checked});
+      clear_password: $("spClear").checked});
     renderSimphony(st); salesData = null;
     $("spMsg").textContent = st.configured ? "Saved. Press Test connection." : "Saved. Still missing: " + st.missing.join(", ");
   }catch(e){ $("spMsg").textContent = "Could not save: " + e.message; }
@@ -10210,7 +10213,7 @@ function epConn(c){
   $("epCc").value = c.cc_server || ""; $("epAuth").value = c.auth_server || ""; $("epAuth").placeholder = c.auth_default ? "as Settings → Simphony: " + c.auth_default : "https://…";
   $("epOrg").value = c.org || ""; $("epOrg").placeholder = c.org_default ? "as Settings → Simphony: " + c.org_default : "";
   $("epCid").value = c.client_id || ""; $("epUser").value = c.username || "";
-  $("epPw").value = ""; $("epPw").placeholder = c.has_password ? `saved ${c.password_saved_at || ""} · type to change` : "password";
+  $("epPw").textContent = pwNote(c);
 }
 const epRole = num => (epData.roles || {})[String(num)] || null;
 const epList = () => Object.values(epData.roles || {}).sort((x, y) => (x.name || "").localeCompare(y.name || ""));
@@ -10287,7 +10290,6 @@ $("epSave").onclick = async () => {
   $("epMsg").textContent = "Saving…";
   try {
     const body = {cc_server: $("epCc").value, auth_server: $("epAuth").value, org: $("epOrg").value, client_id: $("epCid").value, username: $("epUser").value};
-    if ($("epPw").value) body.password = $("epPw").value;
     const j = await simphonyPost("/api/emcpriv/settings", body);
     epConn(j.connection); $("epMsg").textContent = j.connection.configured ? "Saved. Check the connection, then Read again." : "Saved. Still missing: " + j.connection.missing.join(", ") + ".";
   } catch (e) { $("epMsg").textContent = "Could not save: " + e.message; }

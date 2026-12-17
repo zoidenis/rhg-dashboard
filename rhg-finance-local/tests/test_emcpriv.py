@@ -42,21 +42,45 @@ class EmcPriv(unittest.TestCase):
         rows = {r["key"]: r["st"] for r in emcpriv.compare(m, [1], [2, 3])}
         self.assertEqual(rows, {"emc:20": "diff", "fld:20:1": "diff", "op:102": "same", "op:104": "b"})
 
-    def test_the_password_stays_on_the_server(self):
+    def test_the_password_lives_in_the_env_and_tokens_in_memory(self):
+        """Audit R04: no password typed on the screen, none and no token in the data folder (nor its backups)."""
+        import os
         d = Path(tempfile.mkdtemp())
         with patch.object(emcpriv, "CONFIG_FILE", d / "cc.json"), patch.object(emcpriv.store, "DATA_DIR", d), \
              patch.object(emcpriv.store, "audit", lambda *a, **k: None), \
-             patch.object(emcpriv.simphony, "info", lambda: {"auth_server": "https://idm.example", "org": "RHG"}):
-            i = emcpriv.save({"cc_server": "https://cc.example/", "client_id": "abcdefghijkl", "username": "api_cc",
-                              "password": "s3cret"}, "geri")
-            self.assertTrue(i["configured"])                                  # auth server and org from Settings → Simphony
-            self.assertNotIn("s3cret", json.dumps(i))
-            self.assertEqual(i["cc_server"], "https://cc.example")
+             patch.object(emcpriv.simphony, "info", lambda: {"auth_server": "https://idm.example", "org": "RHG"}), \
+             patch.dict(os.environ, {"SIMPHONY_CC_PASSWORD": "s3cret"}), patch.dict(emcpriv._mem, {"id_token": ""}):
             with self.assertRaises(ValueError):
-                emcpriv.save({"cc_server": "http://plain.example"}, "geri")
-            i = emcpriv.save({"username": "other"}, "geri")                   # another account: the password is dropped
-            self.assertFalse(i["has_password"])
+                emcpriv.save({"password": "typed"}, "geri")
+            i = emcpriv.save({"cc_server": "https://cc.example/", "client_id": "abcdefghijkl", "username": "api_cc"}, "geri")
+            self.assertTrue(i["configured"])                                  # the password of the .env
+            self.assertEqual(i["password_source"], "env")
+            self.assertNotIn("s3cret", json.dumps(i))
+            with emcpriv._lock:
+                cfg = emcpriv._read()
+                cfg.update(id_token="tok", refresh_token="ref", token_at=1.0, expires_in=5.0)
+                emcpriv._write(cfg)
+            on_disk = (d / "cc.json").read_text()
+            self.assertNotIn("s3cret", on_disk)
+            self.assertNotIn("tok", on_disk)
+            self.assertEqual(emcpriv._read()["id_token"], "tok")             # held in memory
 
+    def test_a_password_saved_before_is_removed_once_the_env_has_one(self):
+        import os
+        d = Path(tempfile.mkdtemp())
+        (d / "cc.json").write_text(json.dumps({"username": "api_cc", "password": "old", "refresh_token": "r"}))
+        with patch.object(emcpriv, "CONFIG_FILE", d / "cc.json"), patch.object(emcpriv.store, "DATA_DIR", d):
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("SIMPHONY_CC_PASSWORD", None)
+                self.assertEqual(emcpriv._read()["password"], "old")            # still usable until the .env has one
+                self.assertEqual(emcpriv._read()["password_source"], "data")
+            with patch.dict(os.environ, {"SIMPHONY_CC_PASSWORD": "new"}):
+                emcpriv._clean_stored()
+                on_disk = json.loads((d / "cc.json").read_text())
+                self.assertNotIn("password", on_disk)
+                self.assertNotIn("refresh_token", on_disk)
+                self.assertEqual(on_disk["username"], "api_cc")
+                self.assertEqual(emcpriv._read()["password"], "new")
 
 if __name__ == "__main__":
     unittest.main()

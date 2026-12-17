@@ -9,9 +9,10 @@ token lasts 14 days and the refresh token 28; the tower renews the ID token a fe
 days before it runs out and only signs in again when the refresh token is gone. The
 API account's password expires every 60 days in Reporting and Analytics.
 
-The connection is entered in Settings and kept in data/simphony.json on the server.
-The password and the tokens never leave the server: the screen only learns whether
-they are set.
+The connection is entered in Settings and kept in data/simphony.json on the server; the
+password is set in the server's .env (SIMPHONY_PASSWORD) and the tokens are held in memory,
+so neither is in the data folder or its backups (audit R04). The screen only learns whether
+the password is set.
 
 Daily totals are kept in data/simphony_days.json. A business date that closed more
 than two days before the latest one is final and is not read again; the most recent
@@ -50,6 +51,28 @@ DEFAULTS = {"auth_server": "", "app_server": "", "org": "", "client_id": "", "us
             "id_token": "", "refresh_token": "", "token_at": 0, "expires_in": 0}
 
 
+
+# ---------------------------------------------------------------- the password lives in the server's .env
+# The API account's password is read from the environment (SIMPHONY_PASSWORD, set in the server's .env by the administrator)
+# and the tokens are held in memory: neither is written to the data folder, so neither reaches the backups
+# (audit R04, 17 Dec 2026). A password saved on the screen before stays usable until the .env has one, then it is
+# removed from the data folder at the next start.
+ENV_PASSWORD = "SIMPHONY_PASSWORD"
+_SECRET = ("password", "password_saved_at", "id_token", "refresh_token", "token_at", "expires_in")
+_mem = {"id_token": "", "refresh_token": "", "token_at": 0, "expires_in": 0}
+
+
+def _env_password():
+    return os.environ.get(ENV_PASSWORD, "")
+
+
+def _stored():
+    try:
+        d = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
 class SimphonyError(Exception):
     pass
 
@@ -57,18 +80,27 @@ class SimphonyError(Exception):
 # ---------------------------------------------------------------- settings
 
 def _read():
-    try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        return dict(DEFAULTS, **(data if isinstance(data, dict) else {}))
-    except (OSError, ValueError):
-        return dict(DEFAULTS)
+    """The connection as saved, with the password of the .env (or, until it has one, the one saved before) and the
+    tokens held in memory."""
+    stored = _stored()
+    cfg = dict(DEFAULTS, **{k: v for k, v in stored.items() if k not in _SECRET})
+    env = _env_password()
+    cfg["password"] = env or str(stored.get("password") or "")
+    cfg["password_source"] = "env" if env else ("data" if cfg["password"] else "")
+    cfg["password_saved_at"] = os.environ.get(ENV_PASSWORD + "_DATE", "") if env else str(stored.get("password_saved_at") or "")
+    cfg.update(_mem)
+    return cfg
 
 
 def _write(cfg):
+    _mem.update({k: cfg.get(k) or _mem[k].__class__() for k in _mem})     # tokens: memory only
+    out_cfg = {k: v for k, v in cfg.items() if k not in _SECRET and k != "password_source"}
+    if not _env_password() and cfg.get("password_source") == "data" and cfg.get("password"):
+        out_cfg["password"], out_cfg["password_saved_at"] = cfg["password"], cfg.get("password_saved_at") or ""
     fd, tmp = tempfile.mkstemp(prefix=".simphony-", dir=store.DATA_DIR)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
-            json.dump(cfg, out, indent=1)
+            json.dump(out_cfg, out, indent=1)
         os.chmod(tmp, 0o600)
         os.replace(tmp, CONFIG_FILE)
     finally:
@@ -101,6 +133,8 @@ def info():
     return {k: cfg.get(k, "") for k in PUBLIC_FIELDS} | {
         "configured": not missing, "missing": missing,
         "has_password": bool(cfg.get("password")),
+        "password_source": cfg.get("password_source") or "",
+        "password_env": ENV_PASSWORD,
         "password_age_days": age,
         "password_warning": age is not None and age >= 50,
         "signed_in": bool(cfg.get("id_token")), "token_days_left": token_left,
@@ -135,9 +169,10 @@ def save(patch, actor):
             if key == "loc_map":
                 value = value[:2000]
             cfg[key] = value
-        password = patch.get("password", "")
-        if not isinstance(password, str) or len(password) > 256 or any(c in password for c in "\r\n"):
-            raise ValueError("Invalid password.")
+        password = ""
+        if patch.get("password"):
+            raise ValueError(f"The password is not typed here: it is set in the server's .env as {ENV_PASSWORD} "
+                             "(the administrator sets it, then Finance is restarted).")
         identity_changed = any(cfg[k] != before[k] for k in ("auth_server", "org", "client_id", "username"))
         if patch.get("clear_password") is True:
             cfg["password"], cfg["password_saved_at"] = "", ""
@@ -591,3 +626,17 @@ def day_figures(rvcs):
             "tax": _sum(rvcs, "taxCollTtl"),
             "open_checks": int(_sum(rvcs, "chkOpnCnt")), "open_value": _sum(rvcs, "chkOpnTtl"),
             "error_corrects": abs(_sum(rvcs, "errCorTtl"))}
+
+
+def _clean_stored():
+    """At start: tokens are never kept in the data folder, and the password neither once the .env has one."""
+    stored = _stored()
+    drop = [k for k in ("id_token", "refresh_token", "token_at", "expires_in") if k in stored]
+    if _env_password():
+        drop += [k for k in ("password", "password_saved_at") if k in stored]
+    if drop:
+        with _lock:
+            _write(_read())
+
+
+_clean_stored()
