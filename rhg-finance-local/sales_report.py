@@ -515,16 +515,33 @@ class Reporter:
                     entry.get("detail", ""))
         return entry
 
+    @staticmethod
+    def incomplete(r):
+        """The reads a final email waits for: every sales read (Simphony days, Business Central). The category split
+        is an extra: when it alone is missing, the email goes with the note it carries."""
+        return [e for e in (r.get("errors") or []) if "Categories:" not in e]
+
+    def _held(self, kind, label, r):
+        """A scheduled email not sent because its figures are not read in full: logged, and tried again later."""
+        _log({"ts": datetime.now().isoformat(timespec="seconds"), "kind": kind, "target": label, "actor": "scheduler",
+              "status": "waiting", "detail": "Not sent: the read is not complete (" + "; ".join(self.incomplete(r))[:240]
+              + "). It is tried again in 30 minutes."})
+        return {"status": "failed"}
+
     def run(self, key):
-        """The scheduled run: the email of all restaurants, then one per restaurant with people of its own."""
+        """The scheduled run: the email of all restaurants, then one per restaurant with people of its own. An email
+        whose sales were not read in full is not sent as final: the run is tried again later (design standard v1)."""
         with _run_lock:
             results = []
             to, cc, _ = self.group_recipients()
             if to:
                 try:
                     r = build_all(self.client, self.latest_fn, self.parallel_fn, self.currency_of)
-                    body, text = render_all(r)
-                    results.append(self._send("all", "All restaurants", to, cc, body, text, subject_all(r), "scheduler", False, r["period"]))
+                    if self.incomplete(r):
+                        results.append(self._held("all", "All restaurants", r))
+                    else:
+                        body, text = render_all(r)
+                        results.append(self._send("all", "All restaurants", to, cc, body, text, subject_all(r), "scheduler", False, r["period"]))
                 except Exception as exc:                            # noqa: BLE001
                     traceback.print_exc()
                     results.append({"status": "failed"})
@@ -537,6 +554,9 @@ class Reporter:
                 try:
                     r = self.build_location(row)
                     if not r["locations"]:
+                        continue
+                    if self.incomplete(r):
+                        results.append(self._held("location", row.get("name") or row["ref"], r))
                         continue
                     body, text = self.render_location(r)
                     results.append(self._send("location", row.get("name") or row["ref"], lto, lcc, body, text,
@@ -554,7 +574,7 @@ class Reporter:
                 else:
                     t = st.setdefault("tries", {}).setdefault(key, {"count": 0})
                     t.update(count=t["count"] + 1, at=time.time())
-                    if t["count"] >= 3:
+                    if t["count"] >= 6:
                         st.setdefault("done", {})[key] = "gave up"
                 st["done"] = dict(list(st.get("done", {}).items())[-60:])
                 _write_state(st)
@@ -577,6 +597,8 @@ class Reporter:
                     r = build_all(self.client, self.latest_fn, self.parallel_fn, self.currency_of)
                     body, text = render_all(r)
                     subj, label = subject_all(r, test=True), "All restaurants"
+                    if self.incomplete(r):
+                        subj = "[Partial read] " + subj
                 else:
                     row = next((x for x in registry() if x["ref"] == target), None)
                     if not row:
@@ -584,6 +606,8 @@ class Reporter:
                     r = self.build_location(row)
                     body, text = self.render_location(r)
                     subj, label = brand_report.subject(r, test=True), row.get("name") or row["ref"]
+                    if self.incomplete(r):
+                        subj = "[Partial read] " + subj
                 job["html"] = body
                 if only_to:
                     res = self._send("test", label, only_to, [], body, text, subj, actor, True, r["period"])
@@ -623,7 +647,7 @@ class Reporter:
         with _state_lock:
             st = _read_state()
         t = st.get("tries", {}).get(key, {})
-        if st.get("done", {}).get(key) or t.get("count", 0) >= 3 or time.time() - t.get("at", 0) < 1800:
+        if st.get("done", {}).get(key) or t.get("count", 0) >= 6 or time.time() - t.get("at", 0) < 1800:
             return None
         return key
 

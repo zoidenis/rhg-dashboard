@@ -2525,7 +2525,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
     <div class="std-status" id="slStd"></div>
     <div class="card" style="margin-bottom:15px"><div class="card-head"><div><h2>Sales from Simphony</h2>
       <p class="hint" id="slNote">Net sales, checks and guests by restaurant, read from Simphony Reporting and Analytics.</p></div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="mini" id="slEmail" title="The weekly email against last year and budget">Weekly email</button><button class="mini exp" id="slExp" type="button">Export ▾</button><button class="mini dark" id="slLoad" title="Reads the period's daily totals from Simphony again, not only what was kept (Refresh now above reads Business Central and shows what was kept)">Read Simphony again</button></div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="mini" id="slEmail" title="Opens the settings of the weekly email. It reads Simphony itself and is sent only when that read is complete.">Weekly email</button><button class="mini exp" id="slExp" type="button">Export ▾</button><button class="mini dark" id="slLoad" title="Reads the period's daily totals from Simphony again, not only what was kept (Refresh now above reads Business Central and shows what was kept)">Read Simphony again</button></div></div>
       <div class="kpis six std-kpis" id="slKpis"></div></div>
     <div class="card" style="margin-bottom:15px"><h2>By restaurant</h2>
       <p class="hint" id="slLocNote"></p>
@@ -3581,6 +3581,15 @@ function stdChips(m){
   return [m.company, dims.length ? `Departments: ${dims.join(", ")}` : "All departments",
     {text: Pulse.std.vs(m.current, m.compare_range), raw: true}, m.currency || "ALL"];
 }
+// the filters chosen above, in words, for the status when the figures shown are not theirs (last successful read)
+function stdAsked(view){
+  const opt = id => { const o = $(id).selectedOptions && $(id).selectedOptions[0]; return o ? o.textContent.trim() : ""; };
+  const dims = dimValues(), a = $("anchor").value, range = $("mode").value === "range";
+  const per = range ? Pulse.std.range(a, $("anchorTo").value || a) : `${opt("mode")} · ${Pulse.std.date(a)}`;
+  const scope = view === "inventory" ? "Company-wide · every location" : dims.length ? `Departments: ${dims.join(", ")}`
+    : view === "sales" ? "All restaurants" : "All departments";
+  return [$("company").value, scope, per, view === "inventory" ? "" : `Compare: ${opt("cmpMode")}`].filter(Boolean).join(" · ");
+}
 // the export of a screen on the standard is of the figures shown, with their filters written in it: off while they
 // are not those of the filters above
 function stdExport(off){
@@ -3598,7 +3607,7 @@ function ovStd(){
   const st = !data ? ovState.state : ovState.state === "reading" && other ? "reading"
     : ovState.state === "unavailable" || other ? "held" : m.serving ? "held" : bad.length ? "partial" : "ok";
   const scope = m && (other || st === "held") ? stdChips(m).map(x => typeof x === "object" ? x.text : x).join(" · ") : "";
-  Pulse.std.status($("ovStatus"), [{name: "Business Central", state: st, at: m ? m.checked_at : "", scope,
+  Pulse.std.status($("ovStatus"), [{name: "Business Central", state: st, at: m ? m.checked_at : "", scope, asked: other ? stdAsked("overview") : "",
     scopeLabel: "These figures are for",
     note: st === "partial" ? `Not read: ${bad.map(x => x.source).join(", ")}. The figures that depend on them are left out, not zero.`
       : st === "reading" && other ? "Reading the filters chosen above. Until they are read, the figures below are the earlier result; export is off."
@@ -3623,6 +3632,11 @@ function ssChips(ss){
   return [ss.company || (m && m.company), "Company-wide · every location", {text: Pulse.std.range(ss.period[0], ss.period[1]), raw: true},
     ss.currency || (m && m.currency) || "ALL"];
 }
+// the stock read covers the balances; the stock classes (slow stock, provision) are a read of their own, on request: a
+// complete read of the balances is named for what it read, not for the whole screen (design review, 18 Dec 2026)
+const invClasses = () => { const inv = (data && data.inventory) || {};
+  return invPoll ? "reading" : inv.loaded && inv.available !== false ? "read" : inv.loaded ? "failed" : "not read"; };
+const invLabel = st => st === "ok" && invClasses() !== "read" ? "Stock balances read" : undefined;
 function invStd(){
   const ss = data && data.stockSummary, have = !!(ss && ss.available), other = have && stKey(ssShown) !== stKey(params());
   Pulse.std.context($("stdCtx"), ssChips(have ? ss : null));
@@ -3632,7 +3646,10 @@ function invStd(){
     : bad.length || (ss.missing_locations || []).length ? "partial" : "ok";
   const scope = have && (other || st === "held") ? ssChips(ss).map(x => typeof x === "object" ? x.text : x).join(" · ") : "";
   Pulse.std.status($("invStatus"), [{name: "Business Central", state: st, at: ss && ss.checked_at, scope, scopeLabel: "These figures are for",
-    note: st === "partial" ? `Not read: ${bad.map(x => x.source + (x.reason ? ` (${x.reason})` : "")).join("; ") || (ss.missing_locations || []).join(", ")}. What depends on it is left out, not zero.`
+    asked: other ? stdAsked("inventory") : "", label: invLabel(st),
+    note: st === "ok" ? ({"not read": "Stock classes not read yet: slow and non-moving stock and the proposed provision wait for them.",
+                          reading: "Reading the stock classes…", failed: `Stock classes not read: ${((data.inventory || {}).error) || "Business Central did not give them"}.`})[invClasses()] || ""
+      : st === "partial" ? `Not read: ${bad.map(x => x.source + (x.reason ? ` (${x.reason})` : "")).join("; ") || (ss.missing_locations || []).join(", ")}. What depends on it is left out, not zero.`
       : st === "reading" && other ? "Reading the filters chosen above. Until they are read, the figures below are the earlier result; export is off."
       : st === "reading" ? "Reading stock by location and the inventory accounts… the first read of a period takes a minute or two."
       : st === "held" && other ? `The filters chosen above could not be read${ssState.error ? ` (${ssState.error})` : ""}. The figures below are the last successful result; export is off until it matches the filters.`
@@ -5127,7 +5144,7 @@ async function loadInventory(){
   const query = p.toString();
   if (invPoll && invPoll.query === query) return;
   const me = invPoll = {query, started: Date.now()};
-  $("invLoad").disabled = true;
+  $("invLoad").disabled = true; renderStockSummary();         // the cards say the classes are being read
   try{
     while (invPoll === me){
       const r = await fetch("/api/inventory?" + query);
@@ -5142,7 +5159,7 @@ async function loadInventory(){
       await new Promise(res => setTimeout(res, 4000));
     }
   }catch(e){ if (invPoll === me) $("invNote").textContent = "Could not read the inventory: "+e.message; }
-  finally{ if (invPoll === me){ invPoll = null; $("invLoad").disabled = false; } }
+  finally{ if (invPoll === me){ invPoll = null; $("invLoad").disabled = false; renderStockSummary(); } }
 }
 $("invLoad").onclick = ()=>loadInventory();
 function renderInventory(){
@@ -5293,7 +5310,8 @@ $("slExp").onclick = () => {
      rows: (() => { const pv = slPrevDays(d, C); return (d.days || []).map((x, i) => [x.date, x.net[C] || 0, x.checks, x.guests, pv[i] ?? null]); })()},
     {title: "Control signals", header: ["Restaurant", "Signal"], formats: ["text", "text"],
      rows: d.locations.flatMap(l => slSignals(l, d.limits || {}).al.map(a => [l.reg_name || l.name, a[1]]))}],
-    [`${d.company || ""} · ${d.period.label} · ${d.period.from} to ${d.period.to} against ${d.prior.from} to ${d.prior.to}${(d.departments || []).length ? " · departments " + d.departments.join(", ") : ""}`].concat(Object.values(d.definitions || {})));
+    [`${d.company || ""} · ${d.period.label} · ${d.period.from} to ${d.period.to} against ${d.prior.from} to ${d.prior.to}${(d.departments || []).length ? " · departments " + d.departments.join(", ") : ""}`]
+      .concat(slPartialNote(d)).concat(Object.values(d.definitions || {})));
 };
 $("slLiExp").onclick = () => {
   const d = salesData; if (!d || !d.available) { alert("Read the sales first."); return; }
@@ -5361,13 +5379,20 @@ function renderSales(){
   const others = Object.keys(d.totals||{}).filter(c => c !== C);
   // the standard (design audit v1): net sales, checks and the average check first; the change coloured by what is good,
   // against the comparison named; the currency small beside the value
-  const mv = v => `${fmt(v)}<small>${esc(C)}</small>`, vsb = `vs ${base}`;
+  // a partial read: the totals say so, and a change is shown only where both periods cover the same restaurants and
+  // days (the server pairs each restaurant's days and counts a pair only when both were read: days_compared ==
+  // days_prior); otherwise there is no comparison (design review, 18 Dec 2026)
+  const partialRead = d.locations.some(l => l.unavailable || l.days_missing) || (d.errors || []).length > 0;
+  const sameCover = d.locations.every(l => l.days_compared == null || l.days_compared === l.days_prior);
+  const part = partialRead ? `<span class="std-part">Partial total</span> ` : "";
+  const mv = v => `${fmt(v)}<small>${esc(C)}</small>`, vsb = partialRead ? `vs ${base}, same restaurants and days` : `vs ${base}`;
+  const dl = (a, b) => sameCover ? Pulse.std.delta(a, b, "up", vsb) : `<span class="std-d flat">no comparison: the periods cover different days</span>`;
   const prevAvg = t.prev.checks ? t.prev.net / t.prev.checks : null;
   $("slKpis").innerHTML = [
-    k("Net sales", mv(t.cur.net), Pulse.std.delta(t.cur.net, t.prev.net, "up", vsb)),
-    k("Checks", fmt(t.cur.checks), Pulse.std.delta(t.cur.checks, t.prev.checks, "up", vsb)),
-    k("Average check", mv(t.avg_check), Pulse.std.delta(t.avg_check, prevAvg, "up", vsb)),
-    k("Guests", fmt(t.cur.guests), `${fmt(t.prev.guests)}, ${esc(base)}`),
+    k("Net sales", mv(t.cur.net), part + dl(t.cur.net, t.prev.net)),
+    k("Checks", fmt(t.cur.checks), part + dl(t.cur.checks, t.prev.checks)),
+    k("Average check", mv(t.avg_check), part + dl(t.avg_check, prevAvg)),
+    k("Guests", fmt(t.cur.guests), part + `${fmt(t.prev.guests)}, ${esc(base)}`),
     k("Per guest", mv(t.avg_guest), t.cur.checks && t.cur.guests < t.cur.checks
       ? "covers entered on few checks, read with care" : "net per guest"),
     k("Discounts", mv(t.cur.discounts), `${t.cur.gross ? fmt(t.cur.discounts/t.cur.gross*100,1) : "–"}% of gross`),
@@ -5387,7 +5412,7 @@ function renderSales(){
       <td class="num">${fmt(l.avg_check)}</td><td class="num">${fmt(l.avg_guest)}</td>
       <td class="num meta">${l.unavailable ? `<span class="warn">${fcSp("could not be read")}</span>` : fmt(l.days_read)}${!l.unavailable && l.days_missing?` <span class="warn">· ${l.days_missing} not read</span>`:""}${l.last_closed && l.last_closed < d.period.to ? `<div class="meta">${fcSp(`closed to ${l.last_closed}`)}</div>` : ""}</td></tr>`).join("") +
     slOwnRows(d, C, chip) +
-    `<tr class="total"><td>Total ${esc(C)}</td><td></td><td class="num">${fmt(t.cur.net)}</td><td class="num">${fmt(t.prev.net)}</td>
+    `<tr class="total"><td>Total ${esc(C)}${partialRead ? ` <span class="std-part">Partial total</span>` : ""}</td><td></td><td class="num">${fmt(t.cur.net)}</td><td class="num">${fmt(t.prev.net)}</td>
       <td class="num">${chip(t.change_pct)}</td><td class="num">${fmt(t.cur.service)}</td><td class="num">${fmt(t.cur.checks)}</td><td class="num">${fmt(t.cur.guests)}</td>
       <td class="num">${fmt(t.avg_check)}</td><td class="num">${fmt(t.avg_guest)}</td><td></td></tr>`;
   const days = d.days || [], prev = slPrevDays(d, C), wd = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -5408,6 +5433,12 @@ function renderSales(){
   ovStd();
 }
 // ---------- Sales on the standard: Oracle Simphony as the operational source, its read time, the filters read ----------
+// a partial read written into the exports: which restaurants and days are not in the totals
+function slPartialNote(d){
+  const lost = (d.locations || []).filter(l => l.unavailable || l.days_missing);
+  if (!lost.length && !(d.errors || []).length) return [];
+  return [`Partial read: ${lost.map(l => l.unavailable ? `${l.name} not read` : `${l.name} ${l.days_missing} days not read`).join("; ") || (d.errors || []).join("; ")}. Those figures are left out of the totals, not zero; changes compare the same restaurants and days only.`];
+}
 function slChips(d){
   if (!d || !d.period) return [$("company").value || "All restaurants"];
   return [d.company || "All restaurants", (d.departments || []).length ? `Departments: ${d.departments.join(", ")}` : "All restaurants",
@@ -5422,6 +5453,7 @@ function slStd(){
     : errs.length || lost.length ? "partial" : "ok";
   const scope = have && (other || st === "held") ? slChips(d).map(x => typeof x === "object" ? x.text : x).join(" · ") : "";
   Pulse.std.status($("slStd"), [{name: "Oracle Simphony", state: st, at: d && d.read_at, scope, scopeLabel: "These figures are for",
+    asked: other ? stdAsked("sales") : "",
     note: st === "partial" ? `Not read: ${lost.length ? lost.map(l => l.unavailable ? l.name : `${l.name} (${l.days_missing} days)`).join(", ") : `${errs.length} read(s)`}. What depends on it is left out, not zero.`
       : st === "reading" && other ? "Reading the filters chosen above. Until they are read, the figures below are the earlier result; export is off."
       : st === "reading" ? "Reading the daily totals from Simphony… the first read of a period is one call per restaurant and day."
@@ -10089,6 +10121,9 @@ function renderStockSummary(){
   const kpi = (l, v, sub, cls, open) => `<div class="card kpi${open ? " clickable" : ""}"${open ? ` data-pulse="${esc(open)}"` : ""}><div class="l">${l}</div><div class="v ${cls||""}">${v}</div><div class="s">${sub}</div></div>`;
   const money = v => `${fmt(v)}<small>${esc(C)}</small>`, NC = "v std-nr", nrd = inv.loaded && inv.available === false;
   const classesRead = ok, provSet = prov && (prov.lines || []).length;
+  // the action beside the cards that wait for the stock classes
+  const readCls = invPoll ? `<button type="button" class="mini" disabled>Reading stock classes…</button>`
+    : `<button type="button" class="mini dark" data-std-classes>Read stock classes</button>`;
   $("ssNote").textContent = ss.missing_locations.length ? `Not read on this pass: ${ss.missing_locations.join(", ")}` : (ss.settled ? "" : "The period is still open; the closing figures move until it ends.");
   $("ssNote").style.display = $("ssNote").textContent ? "" : "none";
   // no inventory account in Settings: the G/L side of the position cannot be worked out (not a zero)
@@ -10101,9 +10136,9 @@ function renderStockSummary(){
     kpi("Days of inventory", d.state==="ok" ? `${fmt(d.days,1)}<small>days</small>` : d.state==="under_validation" ? "Validation" : "Not configured",
         d.state==="ok" ? `${fmt(d.daily_cogs)} ${esc(C)} COGS / day` : d.state==="under_validation" ? `COGS nets to ${fmt(d.cogs)} over ${d.cogs_days} days` : "Set the inventory accounts in Settings",
         d.state==="ok" ? "" : d.state==="under_validation" ? "warn" : NC),
-    kpi("Slow / non-moving", classesRead ? money(riskVal) : "Not read", classesRead ? `${fmt(risk.reduce((a,c)=>a+c.items,0))} items` : nrd ? esc(inv.error || "Business Central did not give the stock at this date") : "Read the stock classes below (Read inventory)", classesRead ? "" : NC),
+    kpi("Slow / non-moving", classesRead ? money(riskVal) : "Not read", classesRead ? `${fmt(risk.reduce((a,c)=>a+c.items,0))} items` : (nrd ? esc(inv.error || "Business Central did not give the stock at this date") + "<br>" : "") + readCls, classesRead ? "" : NC),
     kpi("Proposed provision", !classesRead ? "Not read" : provSet ? money(prov.total) : "Not configured",
-        !classesRead ? "Needs the stock classes below" : provSet ? `${prov.lines.map(l=>`${esc(l.class.replace("-moving",""))} ${fmt(l.rate)}%`).join(" · ")} · not posted` : "Set the provision rates in Settings", classesRead && provSet ? "" : NC),
+        !classesRead ? readCls : provSet ? `${prov.lines.map(l=>`${esc(l.class.replace("-moving",""))} ${fmt(l.rate)}%`).join(" · ")} · not posted` : "Set the provision rates in Settings", classesRead && provSet ? "" : NC),
     kpi("Negative stock", `${fmt(t.negative_locations)}<small>${t.negative_locations===1?"location":"locations"}</small>`, `${fmt(ss.locations.reduce((a,r)=>a+r.negative_items,0))} items · ${fmt(t.negative_value)} ${esc(C)}`, t.negative_locations ? "up" : "", t.negative_locations ? "ssneg|" : ""),
   ].join("");
   // one chart: the closing stock of every location (opening beside it in the table below); a bar opens the location
@@ -10173,6 +10208,7 @@ function ssNegPop(){
       L.map(x => ({cells: [esc(x.location), fmt(x.negative_items), fmt(x.negative_value)], open: `ssloc|${x.location}`})), {none: "None."}))});
 }
 Pulse.on("ssloc", code => ssLocPop(code));
+document.addEventListener("click", e => { if (e.target.closest("[data-std-classes]")) loadInventory(); });
 Pulse.on("ssneg", () => ssNegPop());
 
 // ---------- month-end close ----------
@@ -14132,7 +14168,12 @@ bindGotoViews(document);
 // Export CSV: the tables of the open screen, one block each; Export PDF: the open screen
 // Export ▾ of the header: what the open screen shows (its KPIs and tables) as Excel, PDF or by email; CSV as before
 // the filters in force as the chips of the standard show them: written in the file, so it says what it covers
-const stdNote = () => document.body.classList.contains("std1") ? Array.from($("stdCtx").querySelectorAll(".std-chip:not(.std-filt)")).map(c => c.textContent).join(" · ") : "";
+const stdNote = () => {
+  if (!document.body.classList.contains("std1")) return "";
+  const chips = Array.from($("stdCtx").querySelectorAll(".std-chip:not(.std-filt)")).map(c => c.textContent).join(" · ");
+  const p = document.querySelector(".view.on .std-src.partial .std-note");     // a partial read is written in the file
+  return chips + (p ? ` · Partial read: ${p.textContent}` : "");
+};
 $("exportBtn").onclick = () => {
   const view = document.querySelector(".view.on"); if (!view) return;
   if (pdData && $("slPdView").style.display !== "none" && view.contains($("slPdView"))) return pdExport();   // the price proposals

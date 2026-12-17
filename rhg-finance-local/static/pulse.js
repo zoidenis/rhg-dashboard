@@ -444,13 +444,15 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
     return d.toDateString() === now.toDateString() ? hm
       : `${hm}, ${stdDate(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, d.getFullYear() === now.getFullYear())}`;
   }
-  // list: [{name, state: ok | reading | partial | held | unavailable, at: ISO time of the read, note, retry}]
+  // list: [{name, state: ok | reading | partial | held | unavailable, at: ISO time of the read, note, retry,
+  //         label (a state named after the part read), asked (the filters chosen), scope (the filters of the figures shown)}]
   function stdStatus(el, list) {
     if (!el) return;
     el.innerHTML = (list || []).map(x => `<div class="std-src ${esc(x.state)}"><span class="dot" aria-hidden="true"></span>
-      <span><b>${esc(STD_STATE[x.state] || x.state)}</b> · ${esc(x.name)}${x.at ? ` · <span class="std-at">read at <span data-no-i18n>${esc(stdAt(x.at))}</span></span>` : ""}${x.note ? `<br><span class="std-note">${esc(x.note)}</span>` : ""}${x.scope ? `<br><span class="std-note">${esc(x.scopeLabel || "This result is for")}: <span data-no-i18n>${esc(x.scope)}</span></span>` : ""}</span>
+      <span><b>${esc(x.label || STD_STATE[x.state] || x.state)}</b> · ${esc(x.name)}${x.at ? ` · <span class="std-at">read at <span data-no-i18n>${esc(stdAt(x.at))}</span></span>` : ""}${x.note ? `<br><span class="std-note">${esc(x.note)}</span>` : ""}${x.asked ? `<br><span class="std-note std-asked"><b>Filters chosen</b>: <span>${esc(x.asked)}</span></span>` : ""}${x.scope ? `<br><span class="std-note std-shown"><b>${esc(x.asked ? "Figures shown" : (x.scopeLabel || "This result is for"))}</b>: <span>${esc(x.scope)}</span></span>` : ""}</span>
       ${x.retry ? `<button type="button" class="mini" data-std-retry="1">Retry</button>` : ""}</div>`).join("");
     el.setAttribute("role", "status");
+    document.body.classList.toggle("std-other", (list || []).some(x => x.asked));
   }
   // the filters of the figures shown, in the order of the filter bar: [company, scope, period vs comparison, currency].
   // A part is a text, or {text, raw: true} for one already in the page's language (dates). On a phone the last chip

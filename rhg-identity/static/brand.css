@@ -388,6 +388,13 @@ body.std1 #sourceBanner{ display: none !important; }
 .std-kpis .kpi.clickable .l{ padding-right: 18px; }
 .std-kpis .kpi.clickable::after{ content: "↗"; position: absolute; top: 10px; right: 12px; color: var(--sub); font-size: 13px; }
 .std-kpis .kpi.clickable:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+.std-note b{ font-weight: 600; color: var(--ink); }
+.std-part{ display: inline-block; padding: 0 6px; margin-right: 4px; border-radius: 6px; background: var(--warn-bg); color: var(--warn);
+  font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+/* the figures shown are not those of the filters chosen (last successful read): a print carries their context only,
+   the chips and the status, not the filters above them */
+@media print{ body.std-other main > .filters{ display: none !important; } }
+body.std-other.printing main > .filters{ display: none !important; }
 /* a print item in the Export menu, for the phone where Print is not in the header */
 .exp-menu .exp-print{ display: none !important; }
 @media (max-width: 950px){

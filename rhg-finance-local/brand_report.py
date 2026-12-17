@@ -128,8 +128,10 @@ def _wait(fn, what):
         time.sleep(10)
 
 
-def _simphony_days(refs, days, latest_fn, parallel_fn):
-    """{ref: {iso day: figures}} for the days asked (Simphony keeps them on disk once final)."""
+def _simphony_days(refs, days, latest_fn, parallel_fn, failed=None):
+    """{ref: {iso day: figures}} for the days asked (Simphony keeps them on disk once final).
+    failed: a list that receives (ref, iso day) for every day Simphony did not give: a day not read is never taken
+    for a day of zero sales, and a report sent as final waits for it (design standard v1)."""
     if not refs or not simphony.info().get("configured"):
         return {}
     latest = {r: (v if not e else None) for r, (v, e) in parallel_fn({r: (lambda x=r: latest_fn(x)) for r in refs}).items()}
@@ -146,7 +148,17 @@ def _simphony_days(refs, days, latest_fn, parallel_fn):
     for (ref, iso), (v, e) in res.items():
         if v and not e:
             out.setdefault(ref, {})[iso] = simphony.day_figures(v.get("rvcs") or [])
+        elif e and failed is not None:
+            failed.append((ref, iso))
     return out
+
+
+def unread_message(failed):
+    """One line for the days Simphony did not give: "Simphony: 3 restaurant-days not read (SALT-BLL 2026-12-14, …)"."""
+    if not failed:
+        return ""
+    shown = ", ".join(f"{r} {d}" for r, d in sorted(failed)[:6]) + (" …" if len(failed) > 6 else "")
+    return f"Simphony: {len(failed)} restaurant-day{'s' if len(failed) != 1 else ''} not read ({shown})"
 
 
 def _sales(figs, days):
@@ -242,8 +254,11 @@ def build(kind, brand, client, latest_fn, parallel_fn, currency_of, today=None, 
         pml = (pm[0].replace(year=pe.year - 1), date(pe.year - 1, pe.month, monthrange(pe.year - 1, pe.month)[1]))
         need |= set(_days(*pm)) | set(_days(*pml))
     refs = [r["ref"] for r in rows]
+    unread = []
     try:
-        sim = _simphony_days(refs, sorted(need), latest_fn, parallel_fn)
+        sim = _simphony_days(refs, sorted(need), latest_fn, parallel_fn, unread)
+        if unread:
+            errors.append(unread_message(unread))
     except Exception as exc:                                        # noqa: BLE001
         traceback.print_exc()
         sim, errors = {}, errors + [f"Simphony: {str(exc)[:200]}"]

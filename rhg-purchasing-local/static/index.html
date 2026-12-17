@@ -1927,6 +1927,13 @@ function stdChips(m){
   return [m.company, m.location ? `Location: ${m.location}` : m.scope ? `Your locations: ${m.scope.join(", ")}` : "All locations",
     {text: Pulse.std.vs(m.current, m.prior), raw: true}, m.currency || CUR];
 }
+// the filters chosen above, in words, for the status when the figures shown are not theirs (last successful read)
+function stdAsked(){
+  const opt = id => { const o = $(id).selectedOptions && $(id).selectedOptions[0]; return o ? o.textContent.trim() : ""; };
+  const w = $("week").value, range = $("mode").value === "range";
+  return [$("company").value, $("location").value ? `Location: ${$("location").value}` : opt("location") || "All locations",
+    range ? Pulse.std.range(w, $("weekTo").value || w) : `${opt("mode")} · ${Pulse.std.date(w)}`, `Compare: ${opt("cmpMode")}`].filter(Boolean).join(" · ");
+}
 function ovStd(){
   if (!stdOn()) return;
   const m = data && data.meta, other = !!data && shownQ !== params();
@@ -1936,7 +1943,7 @@ function ovStd(){
     : ovState.state === "unavailable" || other || m.refresh_error || m.serving ? "held" : part.length ? "partial" : "ok";
   const scope = m && (other || st === "held") ? stdChips(m).map(x => typeof x === "object" ? x.text : x).join(" · ") : "";
   const err = ovState.error || (m && m.refresh_error) || "";
-  Pulse.std.status($("ovStatus"), [{name: "Business Central", state: st, at: m ? m.checked_at : "", scope,
+  Pulse.std.status($("ovStatus"), [{name: "Business Central", state: st, at: m ? m.checked_at : "", scope, asked: other ? stdAsked() : "",
     scopeLabel: "These figures are for",
     note: st === "partial" ? `Not read: ${part.map(x => x.source).join("; ")}. These figures are left out, not zero.`
       : st === "reading" && other ? "Reading the filters chosen above. Until they are read, the figures below are the earlier result; export is off."
@@ -5126,7 +5133,12 @@ window.addEventListener("hashchange", openFromHash);
 $("refreshBtn").onclick = () => load(true);
 // Export ▾ of the header: what the open screen shows (its KPIs and tables) as Excel, PDF or by email; CSV as before
 // the filters in force as the chips of the standard show them: written in the file, so it says what it covers
-const stdNote = () => document.body.classList.contains("std1") ? Array.from($("stdCtx").querySelectorAll(".std-chip:not(.std-filt)")).map(c => c.textContent).join(" · ") : "";
+const stdNote = () => {
+  if (!document.body.classList.contains("std1")) return "";
+  const chips = Array.from($("stdCtx").querySelectorAll(".std-chip:not(.std-filt)")).map(c => c.textContent).join(" · ");
+  const p = document.querySelector(".view.on .std-src.partial .std-note");     // a partial read is written in the file
+  return chips + (p ? ` · Partial read: ${p.textContent}` : "");
+};
 $("exportBtn").onclick = () => {
   const view = document.querySelector(".view.on"); if (!view) return;
   const v = currentView(), co = (data && data.meta && data.meta.company) || $("company").value || "";
