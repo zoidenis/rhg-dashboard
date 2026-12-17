@@ -234,7 +234,8 @@ def purchase_orders(po_rows, settings, today=None):
             "order_date": str(r.get("Order_Date") or r.get("Document_Date") or "")[:10],
             "posting_date": r.get("Posting_Date"), "amount": _f(r.get("Amount")),
             "received_not_invoiced": pending, "age_days": age,
-            "currency": r.get("Currency_Code") or "ALL",
+            # the order's own currency: blank is the company's (EUR for the Kosovo company, not ALL), audit R07
+            "currency": (r.get("Currency_Code") or currency.code()).upper(),
             "assigned_user": r.get("Assigned_User_ID") or "",
             "flag": ("invoice_due" if pending > 0 and (age or 0) * 24 > th["receipt_to_invoice_hours"]
                      else "stale" if (age or 0) > th["po_open_days"] else ""),

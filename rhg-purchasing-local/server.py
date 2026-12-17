@@ -16,6 +16,7 @@ from collections import defaultdict
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
+import contextvars
 import threading
 import time
 import traceback
@@ -117,7 +118,9 @@ def _period(start, mode="week"):
         anchor = date.fromisoformat(a_txt.strip()[:10]) if a_txt.strip() else None
         until = date.fromisoformat(b_txt.strip()[:10]) if b_txt.strip() else None
     except ValueError:
-        anchor = until = None
+        # a date that cannot be read is refused (HTTP 400): it silently gave this week's figures under the
+        # period asked for (audit R25, 17 Dec 2026); no date at all still means today
+        raise ValueError(f"The date {str(start)[:40]!r} cannot be read: use YYYY-MM-DD.") from None
     return analytics.periods_for(anchor, mode, end=until)
 
 
@@ -145,7 +148,8 @@ def in_parallel(jobs, workers=6):
     """
     out = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {name: pool.submit(fn) for name, fn in jobs.items()}
+        # each job runs in a copy of the request's context, so it keeps the request's currency label (audit R07)
+        futures = {name: pool.submit(contextvars.copy_context().run, fn) for name, fn in jobs.items()}
         for name, fut in futures.items():
             try:
                 out[name] = (fut.result(), None)
@@ -526,7 +530,8 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
                     continue
                 o = rec.setdefault("orders", {"open": 0, "value": 0.0, "awaiting": 0.0, "awaiting_orders": 0, "stale": 0})
                 o["open"] += 1
-                o["value"] += p.get("amount") or 0
+                if p.get("currency", currency.code()) == currency.code():   # one currency in a sum (R07)
+                    o["value"] += p.get("amount") or 0
                 o["awaiting"] += p["received_not_invoiced"]
                 o["awaiting_orders"] += 1 if p["received_not_invoiced"] > 0 else 0
                 o["stale"] += 1 if p.get("flag") else 0
@@ -621,7 +626,11 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
                 "open_status": sum(1 for p in pos if p.get("status") == "Open"),
                 "awaiting_invoice": sum(p["received_not_invoiced"] for p in pos),
                 "awaiting_invoice_orders": sum(1 for p in pos if p["received_not_invoiced"] > 0),
-                "value": sum(p.get("amount") or 0 for p in pos),
+                # orders in the company's currency only; an order in another currency is never added to them
+                # (audit R07): their totals by currency are below
+                "value": sum(p.get("amount") or 0 for p in pos if p.get("currency", currency.code()) == currency.code()),
+                "other_currencies": {c: round(sum(p.get("amount") or 0 for p in pos if p.get("currency") == c), 2)
+                                     for c in sorted({p.get("currency") for p in pos} - {currency.code(), None})},
                 "shown": min(len(pos), 500),
                 "invoice_due": sum(1 for p in pos if p.get("flag") == "invoice_due"),
                 "stale": sum(1 for p in pos if p.get("flag") == "stale"),
@@ -1425,7 +1434,8 @@ def drill(kind, key, company=None, week=None, location="", mode="week"):
         title = "Open purchase orders"
         out = [{"Order": p["no"], "Supplier": p["supplier"], "Location": p["location"], "Status": p["status"],
                 "Document date": p["document_date"], "Age (working days)": p["age_days"],
-                "Order amount": round(p["amount"]), "Received not invoiced (ALL)": round(p["received_not_invoiced"])}
+                "Order amount": round(p["amount"]), "Currency": p.get("currency") or currency.code(),
+                f"Received not invoiced ({currency.code()})": round(p["received_not_invoiced"])}
                for p in pos]
     elif kind == "suppliers":
         title = "Suppliers by posted value"
@@ -2318,6 +2328,7 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         self._scope_filter = None
         self._scope_set = None
+        self._currency_for(q.get("company"))
         if url.path == "/internal/recipients":
             if not self._service_call():
                 self._send(403, {"error": "Forbidden."})
@@ -2868,9 +2879,18 @@ class Handler(BaseHTTPRequestHandler):
         store.audit("internal mail", source, "service", {}, {"to": to, "cc": cc, "status": "sent"}, subject)
         self._send(200, {"ok": True, "from": smtp_config.current().get("from")})
 
+    def _currency_for(self, company):
+        """The currency label of this request's company, held for this request only (currency.py, audit R07)."""
+        try:
+            currency.set_current(company_currency(str(company or config.BC_COMPANY)))
+        except Exception:                                          # noqa: BLE001
+            currency.set_current("ALL")
+
     def do_POST(self):
         url = urlparse(self.path)
         body = self._body()
+        self._currency_for(parse_qs(url.query).get("company", [None])[0]
+                           or (body.get("company") if isinstance(body, dict) else None))
         if url.path == "/internal/mail":
             self._internal_mail(body)
             return

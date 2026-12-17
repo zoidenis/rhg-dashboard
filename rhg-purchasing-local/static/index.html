@@ -2404,7 +2404,7 @@ function lvLocRows(){
   const at = c => L[c || "–"] = L[c || "–"] || {code: c || "–", req_open: 0, req_done: 0, req_risk: 0, oldest: null, po: 0, po_value: 0, stale: 0, rni: 0, receipts: 0, spend: 0, prev: 0, pct: null};
   (R.locations || []).forEach(l => { const x = at(l.location); x.req_open += l.open || 0; x.req_done += l.converted || 0; x.req_risk += l.at_risk || 0; x.oldest = l.oldest ?? x.oldest; });
   (ops.events || []).forEach(e => { if (e.kind === "Requisition carried out") at(e.location).req_done += 1; if (e.kind === "Goods receipt posted") String(e.location || "").split(", ").forEach(c => at(c).receipts += 1); });
-  (ops.purchase_orders || []).forEach(p => { const x = at(p.location); x.po += 1; x.po_value += p.amount || 0; x.rni += p.received_not_invoiced || 0; x.stale += p.flag === "stale" ? 1 : 0; });
+  (ops.purchase_orders || []).forEach(p => { const x = at(p.location); x.po += 1; if (!p.currency || p.currency === CUR) x.po_value += p.amount || 0; x.rni += p.received_not_invoiced || 0; x.stale += p.flag === "stale" ? 1 : 0; });
   Object.entries(B).forEach(([c, v]) => { if (c === "?") c = ""; const x = at(c); x.spend = v.cur || 0; x.prev = v.prev || 0; x.pct = v.pct; });
   return Object.values(L).filter(x => x.req_open || x.req_done || x.po || x.spend).sort((a, b) => b.spend - a.spend);
 }
@@ -4824,7 +4824,7 @@ function plDraw(code, j){
         ${tile("Documents · items", `${fmt(k.documents || 0)} · ${fmt(k.items || 0)}`, `${fmt(k.lines || 0)} lines`)}
         ${tile("Suppliers", B.suppliers != null ? fmt(B.suppliers) : fmt(sup.length), B.top_supplier && B.top_supplier[0] ? `top ${esc(B.top_supplier[0])} ${B.top_supplier[2] != null ? Math.round(B.top_supplier[2]) + "%" : ""}` : "")}
         ${tile("Price rises", k.increases ? "+" + plM(k.increase_impact) : "–", `${fmt(k.increases || 0)} items dearer · ${fmt(k.decreases || 0)} cheaper (${plM(k.saving)} saved)`, k.increase_impact > 0 ? "up" : "")}
-        ${tile("Open purchase orders", fmt(po.orders || 0), `${plM(po.value)} · ${fmt(po.released || 0)} released`)}
+        ${tile("Open purchase orders", fmt(po.orders || 0), `${plM(po.value)}${Object.entries(po.other_currencies || {}).map(([c, v]) => ` + ${fmt(v)} ${esc(c)}`).join("")} · ${fmt(po.released || 0)} released`)}
         ${tile("Received, not invoiced", plM(po.awaiting_invoice), `${fmt(po.awaiting_invoice_orders || 0)} orders`, po.awaiting_invoice > 0 ? "warn" : "")}
         ${tile("Uninvoiced receipts in the period", plM(k.uninvoiced_in_period), `${fmt(k.uninvoiced_receipts || 0)} receipts at expected cost`)}
         ${tile("Exceptions", fmt((ops.sla || []).length), `${fmt((ops.sla || []).filter(e => e.severity === "critical").length)} critical`, (ops.sla || []).some(e => e.severity === "critical") ? "up" : "")}
