@@ -376,7 +376,7 @@ body.std1 #sourceBanner{ display: none !important; }
 .std-kpis .kpi .l{ font-size: 13px; }
 .std-kpis .kpi .v{ font-size: clamp(20px, 1.65vw, 26px); white-space: nowrap; }
 .std-kpis .kpi .v small{ font-family: var(--rhg-font-body, inherit); font-size: 13px; font-weight: 600; color: var(--sub);
-  margin-left: 5px; letter-spacing: 0; }
+  margin-left: 5px; letter-spacing: 0; white-space: nowrap; display: inline-block; }
 .std-kpis .kpi .v.std-nr{ font-size: 18px; color: var(--warn); }
 .std-kpis .kpi .s{ font-size: 12px; }
 .std-d{ font-weight: 700; white-space: nowrap; }
@@ -418,6 +418,7 @@ body.std1 #sourceBanner{ display: none !important; }
   .std-src{ padding: 7px 10px; font-size: 12.5px; }
   .std-kpis{ gap: 10px !important; }
   .std-kpis > .kpi{ min-width: 0; padding: 12px 12px; }
-  .std-kpis .kpi .v{ font-size: 19px; white-space: normal; overflow-wrap: anywhere; }
+  .std-kpis .kpi .v{ font-size: 19px; white-space: normal; overflow-wrap: normal; }
+  .card .std-kpis .kpi .v{ font-size: 17px; }                  /* cards inside a card (Sales): narrower columns */
   .std-kpis .kpi .v small{ margin-left: 3px; font-size: 11px; }
 }
