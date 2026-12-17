@@ -11,6 +11,7 @@ carries the share of spend it was measured on.
 from collections import defaultdict
 
 import currency
+import operations
 
 
 def _f(v):
@@ -61,7 +62,13 @@ def build(rows, prices, price_status, catalog, settings, period_label="", suppli
         else:
             s["vendor"] = name((prices.get(item) or {}).get("vendor")) or name(s.get("card_vendor"))
 
+    # like for like only (audit R09): each item's agreed lines and the suppliers' own invoiced prices
+    lines_by_item = {}
+    for x in price_status.get("_lines") or []:
+        lines_by_item.setdefault(str(x.get("item")), []).append(x)
+    vavg = operations.vendor_averages(rows, suppliers)
     covered_cost = uncovered_cost = 0.0
+    indicative_cost = 0.0
     above_value = below_value = 0.0
     covered_items = []
     uncovered = []
@@ -84,15 +91,27 @@ def build(rows, prices, price_status, catalog, settings, period_label="", suppli
                               "paid_unit": paid_unit, "vendor": s["vendor"], "category": s["category"],
                               "locations": sorted(s["locations"]), "status": "none"})
             continue
-        agreed = _f(contract.get("price"))
+        line, why = operations.contract_match(lines_by_item.get(item) or [contract],
+                                              ((catalog or {}).get(item) or {}).get("uom") or "")
+        agreed = operations.agreed_net(line)
+        qty = s["qty"]
+        if line.get("vendor"):
+            got = vavg.get((item, str(line["vendor"])))
+            if got:
+                paid_unit, qty = got
+            else:
+                why.append(f"not invoiced by {name(line['vendor'])} in the period")
         covered_cost += s["cost"]
         sup["covered"] += s["cost"]
         cat["covered"] += s["cost"]
         gap_unit = paid_unit - agreed
-        gap_value = gap_unit * s["qty"]
+        gap_value = gap_unit * qty
         pct = (gap_unit / agreed * 100) if agreed else 0
         status = "within"
-        if agreed and pct > tolerance:
+        if why:
+            status = "indicative"             # not like for like: shown, never counted above or below
+            indicative_cost += s["cost"]
+        elif agreed and pct > tolerance:
             above_value += gap_value
             sup["above"] += gap_value
             cat["above"] += gap_value
@@ -107,7 +126,8 @@ def build(rows, prices, price_status, catalog, settings, period_label="", suppli
                               "gap_value": gap_value, "vendor": s["vendor"],
                               "category": s["category"], "status": status, "locations": sorted(s["locations"]),
                               "contract_vendor": name(contract.get("vendor")), "uom": contract.get("uom") or "",
-                              "list": contract.get("list") or "", "alternatives": contract.get("alternatives") or 0})
+                              "list": contract.get("list") or "", "alternatives": contract.get("alternatives") or 0,
+                              "why": "; ".join(why)})
 
     total_cost = covered_cost + uncovered_cost
     uncovered.sort(key=lambda u: -u["cost"])
@@ -130,6 +150,7 @@ def build(rows, prices, price_status, catalog, settings, period_label="", suppli
             "above_value": above_value, "below_value": below_value,
             "above_pct": (above_value / covered_cost * 100) if covered_cost else 0,
             "agreed_items": lines,
+            "indicative_cost": indicative_cost,
             "tolerance": tolerance,
         },
         "definitions": {
@@ -138,8 +159,11 @@ def build(rows, prices, price_status, catalog, settings, period_label="", suppli
             "adherence": f"Paid unit cost against the agreed price, measured only on the covered spend and "
                          f"only outside a {tolerance:g}% tolerance. It is a management comparison: the paid "
                          f"cost is the period's average for the item, not a single invoice.",
-            "limits": "Unit of measure is not reconciled between the price list and the posting, so an "
-                      "agreed price per case compared with a cost per kilo would show a false gap. "
+            "limits": "Above or below is counted only like for like: the agreed supplier's own invoices against its "
+                      "one agreed line, in the company's currency, per the unit the item is bought in, for any "
+                      "quantity, after the line discount. Anything else (several agreed prices, a price per case "
+                      "against a cost per kilo, a quantity tier, another currency, no invoice from that supplier) "
+                      "is shown as indicative with the reason, and counted neither way. "
                       "The supplier of an item is the one that invoiced most of it in the period; for goods "
                       "received and not yet invoiced, the agreed price's supplier, else the item card's.",
             "vat": (price_status.get("vat_note") or "")
@@ -149,7 +173,7 @@ def build(rows, prices, price_status, catalog, settings, period_label="", suppli
         },
         "suppliers": suppliers, "categories": categories,
         "biggest_uncovered": uncovered[:8],
-        "biggest_gaps": sorted([c for c in covered_items if c["pct"] > tolerance],
+        "biggest_gaps": sorted([c for c in covered_items if c["status"] == "above"],
                                key=lambda c: -c["gap_value"])[:8],
         # every item bought, for the pop-ups (by status, supplier and category), largest spend first
         "items": sorted(covered_items + uncovered, key=lambda c: -c["cost"])[:600],

@@ -52,10 +52,15 @@ def order_from_card(r, vat):
     bus = r.get("VAT_Bus_Posting_Group") or ""
     amount = amount_vat = received = invoiced = outstanding = rni = 0.0
     lines, expected = [], []
+    vat_unknown = 0
     for l in r.get(config.BC_PO_LINES_PART) or []:
         qty = _num(l.get("Quantity"))
         la = _num(l.get("Line_Amount"))
-        pct = vat.get((bus, l.get("VAT_Prod_Posting_Group") or ""), 0.0)
+        pct = vat.get((bus, l.get("VAT_Prod_Posting_Group") or ""))
+        if pct is None:
+            pct = 0.0
+            if incl and (l.get("Type") or l.get("No")):
+                vat_unknown += 1                     # a price with VAT whose rate is not known (audit R09)
         pct = pct if 0 < pct <= 30 else 0.0          # full-VAT setups (100%) carry no price
         excl = la / (1 + pct / 100) if incl else la
         with_vat = la if incl else la * (1 + pct / 100)
@@ -89,6 +94,8 @@ def order_from_card(r, vat):
         "received": round(received, 2), "invoiced": round(invoiced, 2), "outstanding": round(outstanding, 2),
         "received_not_invoiced": round(rni, 2), "expected": min(expected) if expected else head_expected,
         "lines": lines, "line_count": len(lines),
+        # prices with VAT whose rate is not in the VAT Posting Setup: their amounts still carry the VAT
+        "vat_unknown_lines": vat_unknown,
         "qty": sum(x["qty"] for x in lines), "qty_received": sum(x["received"] for x in lines),
         "qty_invoiced": sum(x["invoiced"] for x in lines),
     }

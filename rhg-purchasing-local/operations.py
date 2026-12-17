@@ -192,34 +192,94 @@ def item_averages(ve_rows):
             for k, v in agg.items() if v["qty"] > 0 and v["cost"] > 0}
 
 
-def contract_exceptions(items, prices, settings):
-    """Flags items paid above the contracted purchase price beyond the tolerance."""
+def vendor_averages(ve_rows, suppliers):
+    """{(item, vendor no): (paid unit cost, quantity)} from the invoice lines of the period: what each supplier
+    actually invoiced, to set against that supplier's agreed price (audit R09)."""
+    agg = defaultdict(lambda: [0.0, 0.0])
+    for r in ve_rows:
+        if r.get("Document_Type") != INV:
+            continue
+        v = (suppliers.get(str(r.get("Document_No"))) or {}).get("vendor_no")
+        if not v:
+            continue
+        a = agg[(str(r.get("Item_No")), str(v))]
+        a[0] += _f(r.get("Cost_Amount_Actual"))
+        a[1] += _f(r.get("Item_Ledger_Entry_Quantity"))
+    return {k: (c / q, q) for k, (c, q) in agg.items() if q > 0 and c > 0}
+
+
+def contract_match(lines, base_uom, period_end=""):
+    """The agreed price line an item's purchases can be held against, and why not when it cannot: (line, reasons).
+    A paid average is compared with an agreed price only like for like (audit R09, 17 Dec 2026): one agreed line,
+    in the company's currency, per the unit the item is bought in, for any quantity, for the item itself (no
+    variant), in force in the period. Otherwise the comparison is indicative and raises no exception."""
+    if not lines:
+        return None, ["no agreed price"]
+    lines = sorted(lines, key=lambda x: (x.get("currency") != "", x.get("min_qty") or 0, x.get("starting") or ""))
+    c, why = lines[0], []
+    if len(lines) > 1:
+        why.append(f"{len(lines)} agreed prices (suppliers, quantity tiers or variants)")
+    if c.get("currency") and c["currency"].upper() != currency.code():
+        why.append(f"agreed in {c['currency']}")
+    if c.get("uom") and base_uom and c["uom"].upper() != base_uom.upper():
+        why.append(f"agreed per {c['uom']}, bought in {base_uom}")
+    if (c.get("min_qty") or 0) > 1:
+        why.append(f"agreed for {c['min_qty']:g} or more")
+    if c.get("variant"):
+        why.append(f"agreed for variant {c['variant']}")
+    if period_end and c.get("starting") and c["starting"][:4] > "0001" and c["starting"] > period_end:
+        why.append(f"agreed from {c['starting']}, after the period")
+    return c, why
+
+
+def agreed_net(c):
+    """The agreed unit price after its line discount, excluding VAT (bc_client takes VAT out)."""
+    return _f(c.get("price")) * (1 - _f(c.get("line_disc")) / 100)
+
+
+def contract_exceptions(items, prices, settings, lines_by_item=None, vendor_avgs=None, catalog=None, period_end=""):
+    """Items paid above the agreed purchase price beyond the tolerance. Each row says its basis: "matched" (like for
+    like: the same supplier's invoices against its one agreed line, same currency, unit and quantity basis) or
+    "indicative" (with the reason); only matched rows raise an exception (audit R09)."""
     if not prices:
         return [], []
     tol = settings["thresholds"].get("price_above_contract_pct", 2)
+    lines_by_item, vendor_avgs, catalog = lines_by_item or {}, vendor_avgs or {}, catalog or {}
     rows, out = [], []
     for item_no, a in items.items():
-        c = prices.get(str(item_no))
-        if not c or not c.get("price"):
+        if not prices.get(str(item_no)) or not prices[str(item_no)].get("price"):
             continue
-        pct = (a["avg"] - c["price"]) / c["price"] * 100
-        over = (a["avg"] - c["price"]) * a["qty"]
-        rows.append({"item_no": item_no, "desc": a["desc"], "paid": a["avg"], "contract": c["price"],
-                     "pct": pct, "overpaid": over, "qty": a["qty"], "vendor": c.get("vendor", ""),
-                     "locations": a["locations"]})
-        if pct > tol:
+        c, why = contract_match(lines_by_item.get(str(item_no)) or [prices[str(item_no)]],
+                                ((catalog.get(str(item_no)) or {}).get("uom") or ""), period_end)
+        agreed = agreed_net(c)
+        if not agreed:
+            continue
+        paid, qty = a["avg"], a["qty"]
+        if c.get("vendor"):
+            got = vendor_avgs.get((str(item_no), str(c["vendor"])))
+            if got:
+                paid, qty = got
+            else:
+                why.append(f"not invoiced by {c['vendor']} in the period")
+        pct = (paid - agreed) / agreed * 100
+        over = (paid - agreed) * qty
+        basis = "indicative" if why else "matched"
+        rows.append({"item_no": item_no, "desc": a["desc"], "paid": paid, "contract": agreed,
+                     "pct": pct, "overpaid": over, "qty": qty, "vendor": c.get("vendor", ""),
+                     "locations": a["locations"], "basis": basis, "why": "; ".join(why)})
+        if pct > tol and basis == "matched":
             out.append({
                 "code": f"contract-{item_no}", "rule": "Paid above the contracted price",
                 "severity": "critical" if pct > tol * 3 else "warning",
                 "title": f"{a['desc'] or item_no}: paid {pct:+.1f}% above the agreed price",
-                "detail": f"Agreed {c['price']:,.2f}, paid {a['avg']:,.2f} {currency.code()} on {a['qty']:,.2f} units "
-                          f"({over:+,.0f} {currency.code()}). Tolerance {tol:.0f}%.",
+                "detail": f"Agreed {agreed:,.2f}, paid {paid:,.2f} {currency.code()} on {qty:,.2f} units "
+                          f"({over:+,.0f} {currency.code()}), on {c.get('vendor')}'s invoices. Tolerance {tol:.0f}%.",
                 "impact": over, "owner": settings["owners"].get("price", ""),
                 "document": item_no, "document_type": "Item", "supplier": c.get("vendor", ""),
                 "location": ", ".join(a["locations"]), "drill": {"kind": "item", "key": item_no},
                 "next_action": "Charge back the difference or update the price list if the agreement changed.",
             })
-    rows.sort(key=lambda r: r["overpaid"], reverse=True)
+    rows.sort(key=lambda r: (r["basis"] != "matched", -r["overpaid"]))
     return rows, out
 
 

@@ -3854,8 +3854,9 @@ function ctViz(){
 }
 // ---- Contract prices as pop-ups: the items by status (all, no agreed price, above, below), a category, a supplier
 const CT_ST = {all: "Every item bought", none: "Bought with no agreed price", above: "Paid above the agreed price",
-  below: "Paid below the agreed price", within: "Within the tolerance"};
-const ctSt = x => x.status === "none" ? `<span class="meta">no agreed price</span>` : x.status === "above" ? `<span class="up">+${fmt(x.pct, 1)}%</span>`
+  below: "Paid below the agreed price", within: "Within the tolerance", indicative: "Not like for like (indicative)"};
+// not like for like (audit R09): shown with the reason, counted neither above nor below
+const ctSt = x => x.status === "none" ? `<span class="meta">no agreed price</span>` : x.status === "indicative" ? `<span class="meta" title="${esc(x.why || "")}">${x.pct > 0 ? "+" : ""}${fmt(x.pct, 1)}% · indicative</span>` : x.status === "above" ? `<span class="up">+${fmt(x.pct, 1)}%</span>`
   : x.status === "below" ? `<span class="down">${fmt(x.pct, 1)}%</span>` : `<span class="meta">${x.pct > 0 ? "+" : ""}${fmt(x.pct, 1)}%</span>`;
 function ctItems(f){ return ((data.contracts || {}).items || []).filter(x => (!f.category || (x.category || "(no category)") === f.category) && (!f.supplier || (x.vendor || "(supplier not known)") === f.supplier)); }
 function ctListBody(el, f, st){
@@ -3864,7 +3865,7 @@ function ctListBody(el, f, st){
   const cost = s => (s === "all" ? all : all.filter(x => x.status === s)).reduce((a, x) => a + x.cost, 0);
   const rows = (st === "all" ? all : all.filter(x => x.status === st)).slice()
     .sort((a, b) => st === "above" || st === "below" ? Math.abs(b.gap_value || 0) - Math.abs(a.gap_value || 0) : b.cost - a.cost);
-  const chips = ["all", "none", "above", "below", "within"].map(s => `<button type="button" class="${s === st ? "on" : ""}" data-ctst="${s}">${esc(CT_ST[s])} · ${fmt(n(s))}</button>`).join("");
+  const chips = ["all", "none", "above", "below", "within", "indicative"].map(s => `<button type="button" class="${s === st ? "on" : ""}" data-ctst="${s}">${esc(CT_ST[s])} · ${fmt(n(s))}</button>`).join("");
   const tot = cost("all"), cov = tot - cost("none");
   el.innerHTML = Pulse.tiles([{l: "Bought", v: plM(tot), s: `${fmt(all.length)} items`}, {l: "Under an agreed price", v: tot ? fmt(cov / tot * 100, 1) + "%" : "–", s: plM(cov)},
       {l: "Paid above", v: plM(all.filter(x => x.status === "above").reduce((a, x) => a + x.gap_value, 0)), cls: n("above") ? "up" : "", s: `outside ${fmt(k.tolerance, 0)}%`},

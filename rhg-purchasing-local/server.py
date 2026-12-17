@@ -418,9 +418,11 @@ def _contract_above(rows, settings):
     """Purchasing charts → price variance: the items paid above the contracted price beyond the tolerance, every one
     counted (the screen lists the largest), and those paid below it."""
     tol = float(settings["thresholds"].get("price_above_contract_pct", 2) or 0)
-    up = [r for r in rows if r["pct"] > tol]
-    down = [r for r in rows if r["pct"] < -tol]
-    return {"tolerance": tol, "compared": len(rows), "count": len(up), "value": round(sum(r["overpaid"] for r in up), 2),
+    matched = [r for r in rows if r.get("basis", "matched") == "matched"]      # like for like only (audit R09)
+    up = [r for r in matched if r["pct"] > tol]
+    down = [r for r in matched if r["pct"] < -tol]
+    return {"tolerance": tol, "compared": len(matched), "indicative": len(rows) - len(matched),
+            "count": len(up), "value": round(sum(r["overpaid"] for r in up), 2),
             "below": len(down), "below_value": round(-sum(r["overpaid"] for r in down), 2),
             "items": [{k: r[k] for k in ("item_no", "desc", "paid", "contract", "pct", "overpaid", "qty", "vendor", "locations")}
                       for r in sorted(up, key=lambda r: -r["overpaid"])[:25]]}
@@ -620,11 +622,17 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         prices, price_status = (first["prices"][0] if not first["prices"][1]
                                 else (None, {"available": False, "reason": str(first["prices"][1])[:300]}))
         item_avg = operations.item_averages(ve_cur)
-        contract_rows, contract_exceptions = operations.contract_exceptions(item_avg, prices, settings)
         try:
             catalog = client.item_catalog(company)
         except BCError:
             catalog = {}
+        # like for like only (audit R09): each item's agreed lines, the suppliers' own invoiced prices, its unit
+        lines_by_item = {}
+        for x in (price_status or {}).get("_lines") or []:
+            lines_by_item.setdefault(str(x.get("item")), []).append(x)
+        contract_rows, contract_exceptions = operations.contract_exceptions(
+            item_avg, prices, settings, lines_by_item, operations.vendor_averages(ve_cur, suppliers), catalog,
+            c_to.isoformat())
         try:
             vendor_names = {str(v.get("No") or ""): v.get("Name") or "" for v in client.vendor_cards(company)}
         except BCError:
@@ -1577,7 +1585,8 @@ def drill(kind, key, company=None, week=None, location="", mode="week"):
         out = [{"Item": r["item_no"], "Description": r["desc"], "Contracted": round(r["contract"], 2),
                 "Paid (avg)": round(r["paid"], 2), "Difference %": round(r["pct"], 1),
                 "Quantity": round(r["qty"], 2), "Over/under paid (ALL)": round(r["overpaid"]),
-                "Supplier": r["vendor"], "Locations": ", ".join(r["locations"])}
+                "Supplier": r["vendor"], "Locations": ", ".join(r["locations"]),
+                "Basis": "like for like" if r.get("basis", "matched") == "matched" else "indicative: " + (r.get("why") or "")}
                for r in ops.get("contract_prices", [])]
     elif kind == "gaps":
         title = "KPIs that BC does not currently expose"
