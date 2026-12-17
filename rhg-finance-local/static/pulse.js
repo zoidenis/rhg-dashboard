@@ -77,9 +77,10 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
     ph.insertBefore(b, close || null);
   }
   // the text of a cell: lines kept apart with " · ", buttons and inputs left out
-  function cellText(el){
+  function cellText(el, value){
     const c = el.cloneNode(true);
-    c.querySelectorAll("button, input, select, textarea, svg, .pz-sw").forEach(x => x.remove());
+    // value: a card's figure, whose currency is written small beside it (the standard of the overviews), stays a number
+    c.querySelectorAll("button, input, select, textarea, svg, .pz-sw" + (value ? ", small" : "")).forEach(x => x.remove());
     const h = c.innerHTML.replace(/<(br|\/?div|\/?p|\/li|\/h[1-6])\b[^>]*>/gi, " · ").replace(/<[^>]+>/g, " ");
     const t = document.createElement("textarea"); t.innerHTML = h;
     return t.value.replace(/\s+/g, " ").replace(/( · )+/g, " · ").replace(/^\s*·\s*|\s*·\s*$/g, "").replace(/\s+·/g, " ·").trim();
@@ -126,7 +127,7 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
     const popTitle = cellText(pop.querySelector(".ph h2") || document.createElement("i")) || "Table";
     const tiles = [...body.querySelectorAll(".pz-tile, .pl-tile, .kpi")].filter(t => !t.closest("table") && shownEl(t, body));
     if (tiles.length) out.push(sheetOf("Summary", ["Figure", "Value", "Note"], tiles.map(t =>
-      [cellText(t.querySelector(".l") || t), cellValue(cellText(t.querySelector(".v") || t)), cellText(t.querySelector(".s") || document.createElement("i"))])));
+      [cellText(t.querySelector(".l") || t), cellValue(cellText(t.querySelector(".v") || t, true)), cellText(t.querySelector(".s") || document.createElement("i"))])));
     // the Summary's values mix numbers and text: a percentage there stays as written
     body.querySelectorAll("table, .pz-hb, .pz-cols").forEach(el => {
       if (el.closest(".pz-tile, .pl-tile") || (el.tagName === "TABLE" && el.parentElement.closest("table")) || !shownEl(el, body)) return;
@@ -397,7 +398,54 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
   // the tower's export of sheets (xlsxTable) and who may use it; every pop-up open now gets the button too
   function exporterInit(fn, allowed){ exporter = fn; exportAllowed = allowed || (() => true); shown().forEach(addExport); }
 
+  // ---------------------------------------------------------------- the standard of the overviews (design audit v1)
+  // Finance and Purchasing Overview, 17 Dec 2026: one line of context under the title, the source status in four
+  // states, and a change that says its direction in words and an arrow, coloured by what is good for that figure.
+  // The texts are whole English phrases, so the Albanian runtime (i18n-runtime.js) translates each one whole.
+  const STD_STATE = {ok: "Complete read", reading: "Reading", partial: "Partial read", held: "Last successful read",
+                     unavailable: "Unavailable"};
+  // good: "up" when a rise is good (revenue, profit, cash), "down" when a fall is (costs, overdue, exceptions),
+  // "neutral" when neither (D04: a fall in revenue was green)
+  function stdDelta(now, base, good, vs) {
+    const tail = vs ? ` <span class="std-vs">${esc(vs)}</span>` : "";
+    if (now == null || base == null || !isFinite(now) || !isFinite(base) || base === 0)
+      return `<span class="std-d flat">no comparison</span>`;
+    const p = (now - base) / Math.abs(base) * 100, r = Math.abs(p) < 0.05 ? 0 : p;
+    const cls = r === 0 || good === "neutral" ? "flat" : ((r > 0) === (good !== "down") ? "good" : "bad");
+    const word = r > 0 ? "up" : r < 0 ? "down" : "unchanged";
+    return `<span class="std-d ${cls}" title="${word}"><span aria-hidden="true">${r > 0 ? "↑" : r < 0 ? "↓" : "→"}</span> ${r > 0 ? "+" : r < 0 ? "−" : ""}${num(Math.abs(r), 1)}%</span>${tail}`;
+  }
+  // a read time: today as 21:45, another day as 21:45 · 16.12
+  function stdAt(iso) {
+    const d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d)) return "";
+    const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, now = new Date();
+    return d.toDateString() === now.toDateString() ? hm : `${hm} · ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+  // list: [{name, state: ok | reading | partial | held | unavailable, at: ISO time of the read, note, retry}]
+  function stdStatus(el, list) {
+    if (!el) return;
+    el.innerHTML = (list || []).map(x => `<div class="std-src ${esc(x.state)}"><span class="dot" aria-hidden="true"></span>
+      <span><b>${esc(STD_STATE[x.state] || x.state)}</b> · ${esc(x.name)}${x.at ? ` · <span class="std-at">read at ${esc(stdAt(x.at))}</span>` : ""}${x.note ? `<br><span class="std-note">${esc(x.note)}</span>` : ""}</span>
+      ${x.retry ? `<button type="button" class="mini" data-std-retry="1">Retry</button>` : ""}</div>`).join("");
+    el.setAttribute("role", "status");
+  }
+  // the filters in force, in the order of the filter bar: [company, scope, period, comparison, currency]
+  function stdContext(el, parts) {
+    if (!el) return;
+    el.innerHTML = (parts || []).filter(Boolean).map(p => `<span class="std-chip">${esc(p)}</span>`).join("");
+  }
+  // KPI cards that open something: reachable and opened with the keyboard as a button (D14, D23)
+  function stdCards(root) {
+    (root || document).querySelectorAll(".kpi.clickable").forEach(c => {
+      if (c.dataset.stdCard) return;
+      c.dataset.stdCard = "1"; c.tabIndex = 0; c.setAttribute("role", "button");
+      c.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); c.click(); } });
+    });
+  }
+
   window.Pulse = {pop, on, open, tiles, panel, legend, bars, cols, list, fold, foldEl, cases, esc, num, money, scan, places: placesInit,
-    exporter: exporterInit, sheets: popSheets};
+    exporter: exporterInit, sheets: popSheets,
+    std: {delta: stdDelta, status: stdStatus, context: stdContext, cards: stdCards, at: stdAt}};
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan); else scan();
 })();

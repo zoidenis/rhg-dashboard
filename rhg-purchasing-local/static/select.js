@@ -89,22 +89,39 @@
 
     btn.onclick = e => { e.preventDefault(); e.stopPropagation(); wrap.classList.contains("open") ? close() : open(); };
 
+    // Keyboard (design audit D10, 17 Dec 2026): the arrows move through the list without choosing, so a filter is
+    // not applied (and Business Central not read) at every step; Enter or Space chooses the option marked.
+    function mark(step) {
+      const items = Array.from(list.querySelectorAll(".rsel-opt:not(.off)"));
+      if (!items.length) return;
+      let cur = items.findIndex(x => x.classList.contains("hi"));
+      if (cur < 0) cur = items.findIndex(x => x.classList.contains("on"));
+      const next = Math.max(0, Math.min(items.length - 1, cur + step));
+      items.forEach((x, i) => x.classList.toggle("hi", i === next));
+      items[next].scrollIntoView({ block: "nearest" });
+    }
     btn.onkeydown = e => {
       const openNow = wrap.classList.contains("open");
-      if (e.key === "Escape") { close(); return; }
+      if (e.key === "Escape") { if (openNow) { e.preventDefault(); e.stopPropagation(); } close(); return; }
+      if (e.key === "Tab") { close(); return; }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         if (!openNow) { open(); return; }
-        const items = Array.from(list.querySelectorAll(".rsel-opt:not(.off)"));
-        const cur = items.findIndex(x => x.classList.contains("on"));
-        const next = e.key === "ArrowDown" ? Math.min(cur + 1, items.length - 1) : Math.max(cur - 1, 0);
-        choose(Array.from(sel.options).indexOf(
-          Array.from(sel.options).filter(o => !o.disabled)[next]));
-        open();
+        mark(e.key === "ArrowDown" ? 1 : -1);
       } else if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault(); openNow ? close() : open();
+        e.preventDefault();
+        if (!openNow) { open(); return; }
+        const hi = list.querySelector(".rsel-opt.hi");
+        if (hi) choose(Array.from(list.querySelectorAll(".rsel-opt")).indexOf(hi) - groupsBefore(hi));
+        else close();
       }
     };
+    // the list may carry <optgroup> headings: an option's place among the options leaves them out
+    function groupsBefore(item) {
+      let n = 0;
+      for (let x = item.previousElementSibling; x; x = x.previousElementSibling) if (x.classList.contains("rsel-grp")) n++;
+      return n;
+    }
 
     // The page may set .value directly; keep the label honest.
     sel.addEventListener("change", sync);

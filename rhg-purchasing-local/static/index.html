@@ -659,6 +659,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
       <div class="eyebrow">RHG Purchasing / Business Central, live</div>
       <h1 id="title">Purchasing overview</h1>
       <div class="period" id="period">Loading your data…</div>
+      <div class="std-ctx" id="stdCtx" hidden></div>
     </div>
     <div class="hdr-side status">
       <div class="hdr-btns">
@@ -695,14 +696,14 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
   <section class="view on" id="v-overview">
     <div class="ov-tabs" id="ovTabs" role="tablist"><button class="on" data-t="overview" role="tab" aria-selected="true">Overview</button><button data-t="loc" role="tab" aria-selected="false">Location intelligence</button></div>
     <div id="ovMain">
-    <div class="brief" id="brief"></div>
-    <div class="kpis five">
+    <div class="std-status" id="ovStatus"></div>
+    <div class="kpis std-kpis" id="ovKpis">
       <div class="card kpi clickable" data-drill="purchases"><div class="l" id="kTotalL">Purchase spend this week</div><div class="v" id="kTotal">–</div><div class="s" id="kTotalS"></div></div>
       <div class="card kpi clickable" data-goto-view="po"><div class="l">Open purchase orders</div><div class="v" id="kPo">–</div><div class="s" id="kPoS"></div></div>
       <div class="card kpi clickable" data-drill="po_pending"><div class="l">Awaiting invoice</div><div class="v" id="kPend">–</div><div class="s" id="kPendS"></div></div>
       <div class="card kpi clickable" data-goto-view="register"><div class="l">Open exceptions</div><div class="v" id="kExc">–</div><div class="s" id="kExcS"></div></div>
-      <div class="card kpi"><div class="l">Data updated at</div><div class="v" id="kTime">–</div><div class="s" id="kTimeS"></div></div>
     </div>
+    <div class="brief" id="brief"></div>
     <div class="grid">
       <div class="card"><h2>Spend by location</h2>
         <p class="hint rhg-legend">This period <i></i> &nbsp; Comparison <i class="prev"></i></p>
@@ -1855,6 +1856,7 @@ async function load(manual){
   showLoading(true);
   clearTimeout(pendingTimer);
   const asked = params();
+  ovState = {state: "reading", error: ""}; if (!data) ovStd();
   try{
     const r = await fetch("/api/dashboard?" + asked);
     if (r.status === 401) { location.href = "/login"; return; }
@@ -1877,18 +1879,53 @@ async function load(manual){
       warn.push(`Not read from Business Central: ${j.meta.partial.map(x => x.source).join("; ")}. These figures are left out, not zero, and nothing is compared against them.`);
     if (j.meta.refresh_error)
       warn.push(`These figures are ${fmt(Math.round((j.meta.held_seconds || 0) / 60))} min old: the latest read failed (${j.meta.refresh_error}).`);
-    if (warn.length) { $("banner").textContent = warn.join(" "); $("banner").style.display = "block"; }
+    if (warn.length && !document.body.classList.contains("std1")) { $("banner").textContent = warn.join(" "); $("banner").style.display = "block"; }
   }catch(e){
     $("banner").textContent = "Couldn't refresh from Business Central: " + e.message + " The last good numbers stay on screen; retrying automatically.";
     $("banner").style.display = "block";
     setPill("err", "Connection problem");
+    ovState = {state: "unavailable", error: e.message}; ovStd();
+    if (document.body.classList.contains("std1")) $("banner").style.display = "none";   // said in the status
   }finally{
     busy = false; countdown = refreshSec; showLoading(false);
     if (loadAgain) { loadAgain = false; setTimeout(() => load(true), 0); }
   }
 }
 
+// ---------- the standard of the overviews (design audit v1, 17 Dec 2026): header context, source status ----------
+// On the Overview tab only (body.std1) for now; the other screens keep their own until the standard is approved.
+const stdDmy = iso => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "";
+const stdSpan = (a, b) => a && b ? (a.slice(0, 4) === b.slice(0, 4) ? `${stdDmy(a).slice(0, 5)}–${stdDmy(b)}` : `${stdDmy(a)}–${stdDmy(b)}`) : "";
+let ovState = {state: "reading", error: ""};
+function stdOn(){
+  let tab = "overview"; try { tab = plTab; } catch (e) { /* declared further down: not read yet at start */ }
+  const on = currentView().id === "overview" && tab === "overview";
+  document.body.classList.toggle("std1", on);
+  $("stdCtx").hidden = !on;
+  return on;
+}
+function ovStd(){
+  if (!stdOn()) return;
+  const m = data && data.meta, mine = myLocs(), loc = $("location").value;
+  Pulse.std.context($("stdCtx"), m ? [m.company,
+    loc ? `Location: ${loc}` : mine ? `Your locations: ${mine.join(", ")}` : "All locations",
+    `${stdSpan(m.current[0], m.current[1])} vs ${stdSpan(m.prior[0], m.prior[1])}`, CUR]
+    : [$("company").value]);
+  const part = m ? (m.partial || []) : [];
+  const st = !data ? ovState.state : ovState.state === "unavailable" || m.refresh_error || m.serving ? "held" : part.length ? "partial" : "ok";
+  Pulse.std.status($("ovStatus"), [{name: "Business Central", state: st, at: m ? m.checked_at : "",
+    note: st === "partial" ? `Not read: ${part.map(x => x.source).join("; ")}. These figures are left out, not zero.`
+      : st === "held" && (ovState.error || m.refresh_error) ? `The latest read failed (${ovState.error || m.refresh_error}); these are the figures of the last successful read.`
+      : st === "held" ? "Showing the last figures while the new ones are read."
+      : st === "unavailable" ? `${ovState.error} No figures are shown until it answers.`
+      : st === "reading" ? "Reading the period chosen above…" : "",
+    retry: st === "unavailable" || (st === "held" && !!(ovState.error || m.refresh_error))}]);
+  Pulse.std.cards($("v-overview"));
+}
+document.addEventListener("click", e => { if (e.target.closest("#ovStatus [data-std-retry]")) load(true); });
+
 function setHeader(){
+  stdOn();
   if (!data) return;
   const m = data.meta, lfl = m.like_for_like ? " (like for like, period to date)" : "";
   // the year is written when the two periods are not in the same one (a year, the same dates last year)
@@ -1897,6 +1934,9 @@ function setHeader(){
   $("period").textContent = `${m.period_label ? m.period_label + " · " : ""}${dn(m.current[0])} – ${dn(m.current[1])} vs ${dn(m.prior[0])} – ${dn(m.prior[1])}${lfl}`;
   const v = currentView();
   $("title").textContent = (v.id === "overview" ? "Purchasing overview" : v.label) + " · " + m.company + (m.location ? " · " + m.location : "");
+  // the standard: the title names the screen, the line under it the period; company, location, dates and currency
+  // are the chips of the filters in force
+  if (document.body.classList.contains("std1")) { $("title").textContent = "Purchasing overview"; $("period").textContent = (m.period_label || "") + lfl; }
 }
 function render(){
   CUR = (data.meta && data.meta.currency) || "ALL";
@@ -1911,17 +1951,18 @@ function render(){
   const ops = data.operations || {}, po = ops.po_summary || {}, sla = ops.sla || [];
   const per = perWord(m), vs = vsWord(m);
   $("kTotalL").textContent = "Purchase spend " + per;
-  $("kTotal").textContent = fmt(k.total_cur);
-  $("kTotalS").innerHTML = k.total_pct == null ? `${CUR} · no comparison data`
-    : `${CUR} · <span class="${k.total_pct>0?"up":"down"}">${k.total_pct>0?"+":"−"}${fmt(Math.abs(k.total_pct),1)}%</span> vs ${vs}`;
+  // the cards of the standard (design audit v1): the value with its currency; the change of spend in grey, since a
+  // rise is neither good nor bad by itself (it follows the covers), and the comparison it is measured against
+  const kv = (id, v) => { $(id).innerHTML = v == null ? "–" : `${fmt(v)}<small>${esc(CUR)}</small>`; };
+  kv("kTotal", k.total_cur);
+  $("kTotalS").innerHTML = k.total_pct == null ? `<span class="std-d flat">no comparison</span>`
+    : Pulse.std.delta(100 + k.total_pct, 100, "neutral", `vs ${vs}`);
   $("kPo").textContent = ops.po_error ? "–" : fmt(ops.open_orders || po.orders || 0);
   $("kPoS").textContent = ops.po_error ? "PurchaseOrderList unavailable" : `${fmt(po.released||0)} released · ${fmt(po.open_status||0)} open`;
-  $("kPend").textContent = fmt(ops.pending_invoice_value || 0);
-  $("kPendS").textContent = `${CUR} · receipt not invoiced`;
+  kv("kPend", ops.pending_invoice_value || 0);
+  $("kPendS").textContent = "received, not invoiced yet";
   $("kExc").textContent = fmt(sla.length);
   $("kExcS").textContent = `${fmt(sla.filter(e=>e.severity==="critical").length)} critical · ${fmt(sla.filter(e=>e.severity==="warning").length)} warning`;
-  $("kTime").textContent = new Date(m.checked_at).toLocaleTimeString("en-GB");
-  $("kTimeS").textContent = `Every ${m.refresh_seconds || 30} seconds`;
   { const R = Object.values(data.register || {}); $("regCount").textContent = R.filter(x => x.overdue).length || R.length; }
 
   renderDaily(); renderMini(); renderBars("topSpend", data.top_spend.slice(0,10).map(t => ({l:t.desc||t.item_no, v:t.cost, p:t.prev_cost})));
@@ -1934,6 +1975,7 @@ function render(){
   if ($("v-buycharts").classList.contains("on")) renderBuyCharts();
   if ($("v-suploc").classList.contains("on") || $("v-supco").classList.contains("on")) loadSp(false);
 
+  ovStd();
   const t = new Date(m.checked_at);
   setPill(m.serving ? "load" : "", m.serving
     ? `Showing figures from ${t.toLocaleTimeString("en-GB")} · reading the new ones now`
@@ -4710,6 +4752,7 @@ function plShowTab(tab){
   plTab = tab;
   document.querySelectorAll("#ovTabs button").forEach(b => { b.classList.toggle("on", b.dataset.t === tab); b.setAttribute("aria-selected", b.dataset.t === tab); });
   $("ovMain").style.display = tab === "loc" ? "none" : "";
+  if (data && !$("v-exdetail").classList.contains("on")) setHeader(); else stdOn();
   $("ovLoc").style.display = tab === "loc" ? "" : "none";
   if (tab === "loc") { plLoadNames(); plRender(); }
 }
@@ -5039,11 +5082,13 @@ function openFromHash(){
 window.addEventListener("hashchange", openFromHash);
 $("refreshBtn").onclick = () => load(true);
 // Export ▾ of the header: what the open screen shows (its KPIs and tables) as Excel, PDF or by email; CSV as before
+// the filters in force as the chips of the standard show them: written in the file, so it says what it covers
+const stdNote = () => document.body.classList.contains("std1") ? Array.from($("stdCtx").children).map(c => c.textContent).join(" · ") : "";
 $("exportBtn").onclick = () => {
   const view = document.querySelector(".view.on"); if (!view) return;
   const v = currentView(), co = (data && data.meta && data.meta.company) || $("company").value || "";
   return xlsxTable(`${v.label}${co ? " · " + co : ""}`, Pulse.sheets(view),
-    [`${v.label}${co ? " · " + co : ""}`, ($("period") || {}).textContent || "", "What the screen showed, " + new Date().toLocaleString("en-GB"),
+    [`${v.label}${co ? " · " + co : ""}`, ($("period") || {}).textContent || "", stdNote(), "What the screen showed, " + new Date().toLocaleString("en-GB"),
      "Read from the tower; nothing was changed in Business Central."].filter(Boolean)).catch(e => alert("Could not export: " + e.message));
 };
 $("exportBtn").__csv = exportCsv;

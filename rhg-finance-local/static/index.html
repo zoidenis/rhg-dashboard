@@ -1134,7 +1134,8 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
   <button class="mnav-btn no-report" id="mnavBtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span></button>
   <header>
     <div><div class="eyebrow" id="eyebrow">RHG Finance / Business Central, read-only</div>
-      <h1 id="title">Executive overview</h1><div class="period" id="period">Loading your data…</div></div>
+      <h1 id="title">Executive overview</h1><div class="period" id="period">Loading your data…</div>
+      <div class="std-ctx" id="stdCtx" hidden></div></div>
     <div class="hdr-side">
       <div class="hdr-btns">
         <button class="btn exp" id="exportBtn" title="Excel, PDF or send by email: what this screen shows">Export ▾</button>
@@ -1152,16 +1153,16 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
 
   <div class="filters">
     <label>Company <select id="company"></select></label>
-    <label>Period <select id="mode">
-      <option value="month">Month</option><option value="quarter">Quarter</option><option value="ytd">Year to date</option><option value="range">Custom range (from – until)</option>
-    </select></label>
-    <label id="anchorLabel">Month starting <input type="date" id="anchor"></label><button type="button" class="mini" id="rangeBtn" title="Choose the first and the last day">Range…</button>
-    <label id="toLabel" style="display:none">Until <input type="date" id="anchorTo"></label>
     <div class="dimf" id="dimPick"><span>Department</span>
       <button type="button" class="dimf-btn" id="dimBtn" aria-haspopup="listbox" aria-expanded="false"><span id="dimText">All departments</span><span class="dimf-caret" aria-hidden="true">▾</span></button>
       <div class="dimf-list" id="dimList" hidden></div>
       <select id="dimension" multiple hidden><option value="">All departments</option></select>
       <span class="dimf-na" id="dimNa" hidden>not used</span></div>
+    <label>Period <select id="mode">
+      <option value="month">Month</option><option value="quarter">Quarter</option><option value="ytd">Year to date</option><option value="range">Custom range (from – until)</option>
+    </select></label>
+    <label id="anchorLabel">Month starting <input type="date" id="anchor"></label><button type="button" class="mini" id="rangeBtn" title="Choose the first and the last day">Range…</button>
+    <label id="toLabel" style="display:none">Until <input type="date" id="anchorTo"></label>
     <label id="cmpLabel">Compare <select id="cmpMode">
       <option value="prior">Period before</option>
       <option value="last_year">Same dates last year</option>
@@ -1188,8 +1189,8 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
         <div class="hint" id="flDefs" style="margin-top:12px;line-height:1.55"></div></details></div>
     </div>
     <div id="ovFMain">
-    <div class="brief" id="brief"></div>
-    <div class="kpis six" id="ovKpis">
+    <div class="std-status" id="ovStatus"></div>
+    <div class="kpis six std-kpis" id="ovKpis">
       <div class="card kpi clickable" data-drill="pl"><div class="l">Revenue</div><div class="v" id="kRev">–</div><div class="s" id="kRevS"></div></div>
       <div class="card kpi clickable" data-drill="pl"><div class="l">Gross profit</div><div class="v" id="kGross">–</div><div class="s" id="kGrossS"></div></div>
       <div class="card kpi clickable" data-drill="pl"><div class="l">EBITDA</div><div class="v" id="kEbitda">–</div><div class="s" id="kEbitdaS"></div></div>
@@ -1198,6 +1199,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
       <div class="card kpi clickable" data-drill="ar"><div class="l" id="kArL">AR overdue &gt;30d</div><div class="v" id="kAr">–</div><div class="s" id="kArS"></div></div>
     </div>
     <div class="card" id="validation" style="display:none"></div>
+    <div class="brief" id="brief"></div>
     <div class="card"><div class="card-head"><h2 id="plSumTitle">P&amp;L summary</h2><button class="mini" data-drill="pl">Open accounts</button></div>
       <p class="hint" id="cmpNote"></p>
       <div class="scroll"><table id="plMini"></table></div></div>
@@ -3485,6 +3487,7 @@ async function load(){
   if(busy) return;
   if(myLocs()){ accessNote(); return; }
   busy = true; setPill("load","Reading Business Central…");
+  ovState = {state: "reading", error: ""}; if (!data) ovStd();
   try{
     const r = await fetch("/api/dashboard?"+params());
     if (r.status === 401) { location.href = "/login"; return; }
@@ -3500,6 +3503,8 @@ async function load(){
   }catch(e){
     $("banner").textContent = "Could not read Business Central: "+e.message+" The last good figures stay on screen.";
     $("banner").style.display="block"; setPill("err","Connection problem");
+    ovState = {state: "unavailable", error: e.message}; ovStd();
+    if (document.body.classList.contains("std1")) $("banner").style.display = "none";   // said in the status
   }finally{ busy=false; }
 }
 
@@ -3524,36 +3529,73 @@ function renderAgeing(kind){
   if (P.length) $(kind+"Age").innerHTML += `<h3 style="font-size:13px;margin:14px 0 4px">${fcSp("Most overdue")}</h3>` + Pulse.bars(P.map(([p, o]) => ({key: p.party,
     segs: [[o, "var(--ch-1)", "overdue"], [Math.max(0, p.total - o), "var(--ch-0)", "not due"]], text: `${fmt(o)} <span class="meta">${p.oldest_days == null ? "" : fmt(p.oldest_days) + " d"}</span>`, open: `${kind}|${p.no}`})));
 }
+// ---------- the standard of the overviews (design audit v1, 17 Dec 2026): header context, source status ----------
+// On the Overview only (body.std1) for now; Inventory and Sales follow once it is approved.
+const stdDmy = iso => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "";
+const stdSpan = (a, b) => a && b ? (a.slice(0, 4) === b.slice(0, 4) ? `${stdDmy(a).slice(0, 5)}–${stdDmy(b)}` : `${stdDmy(a)}–${stdDmy(b)}`) : "";
+let ovState = {state: "reading", error: ""};
+function stdOn(){
+  let tab = "overview"; try { tab = flTab; } catch (e) { /* declared further down: not read yet at start */ }
+  const v = currentView(), on = v.id === "overview" && tab !== "loc";
+  document.body.classList.toggle("std1", on);
+  $("stdCtx").hidden = !on;
+  if (on) $("sourceBanner").style.display = "none";            // its message is in the status of the overview
+  return on;
+}
+function ovStd(){
+  if (!stdOn()) return;
+  const m = data && data.meta, mine = myLocs(), dims = dimValues();
+  Pulse.std.context($("stdCtx"), m ? [m.company,
+    mine ? `Your locations: ${mine.join(", ")}` : dims.length ? `Departments: ${dims.join(", ")}` : "All departments",
+    `${stdSpan(m.current[0], m.current[1])} vs ${stdSpan(m.compare_range[0], m.compare_range[1])}`, m.currency || "ALL"]
+    : [$("company").value]);
+  const bad = data ? (data.sources || []).filter(x => x.status !== "ok") : [];
+  const st = !data ? ovState.state : ovState.state === "unavailable" ? "held" : m.serving ? "held" : bad.length ? "partial" : "ok";
+  Pulse.std.status($("ovStatus"), [{name: "Business Central", state: st, at: m ? m.checked_at : "",
+    note: st === "partial" ? `Not read: ${bad.map(x => x.source).join(", ")}. The figures that depend on them are left out, not zero.`
+      : st === "held" && ovState.error ? `The latest read failed (${ovState.error}); these are the figures of the last successful read.`
+      : st === "held" ? "Showing the last figures while the new ones are read."
+      : st === "unavailable" ? `${ovState.error} No figures are shown until it answers.`
+      : st === "reading" ? "Reading the period chosen above…" : "",
+    retry: st === "unavailable" || (st === "held" && !!ovState.error)}]);
+  Pulse.std.cards($("v-overview"));
+}
+document.addEventListener("click", e => { if (e.target.closest("#ovStatus [data-std-retry]")) load(); });
+
 function render(){
   const m = data.meta, k = data.kpis;
   $("cmpNote").textContent = `${m.current[0]} to ${m.current[1]} against ${m.compare_range[0]} to ${m.compare_range[1]}, ${m.compare_label}. ${m.compare_rule}`;
   const base = m.compare === "last_year" ? "ly" : "prev";
   setHeader();
   const C = m.currency || "ALL";
-  $("kRev").textContent = fmt(k.revenue);
+  // the cards of the standard (design audit v1): the value with its currency, the change in words and an arrow coloured
+  // by what is good for that figure (a fall in revenue is red, D04) and the comparison it is measured against
+  const vs = m.compare === "last_year" ? "vs the same dates last year" : "vs the period before";
+  const kv = (id, v) => { $(id).innerHTML = v == null ? "–" : `${fmt(v)}<small>${esc(C)}</small>`; };
+  kv("kRev", k.revenue);
   const revBase = base === "ly" ? k.revenue_ly : k.revenue_prev;
-  $("kRevS").innerHTML = revBase
-    ? `${C} · ${pctChip((k.revenue-revBase)/Math.abs(revBase)*100)} vs ${esc(m.compare === "last_year" ? "last year" : "period before")}`
-    : `${C} · no comparison base`;
+  $("kRevS").innerHTML = Pulse.std.delta(k.revenue, revBase, "up", vs);
   const v = (data.pl && data.pl.validation) || [];
   const suppressed = new Set(v.flatMap(x => x.suppressed || []));
   const grossHidden = suppressed.has("Gross profit") || suppressed.has("Gross margin");
-  $("kGross").textContent = suppressed.has("Gross profit") ? "Validation" : fmt(k.gross);
+  if (suppressed.has("Gross profit")) $("kGross").textContent = "Validation"; else kv("kGross", k.gross);
   $("kGross").className = "v" + (suppressed.has("Gross profit") ? " warn" : "");
-  $("kGrossS").textContent = grossHidden ? "Margin hidden" : (k.gross_margin==null ? C : `${C} · margin ${fmt(k.gross_margin,1)}%`);
-  $("kEbitda").textContent = k.ebitda==null ? "Review pending" : fmt(k.ebitda);
+  $("kGrossS").innerHTML = grossHidden ? esc("Margin hidden")
+    : (k.gross_margin == null ? "" : `${esc(`margin ${fmt(k.gross_margin, 1)}%`)} · `)
+      + (m.compare === "last_year" ? `<span class="std-d flat">no comparison</span>` : Pulse.std.delta(k.gross, k.gross_prev, "up", vs));
+  if (k.ebitda == null) $("kEbitda").textContent = "Review pending"; else kv("kEbitda", k.ebitda);
   $("kEbitdaS").textContent = k.ebitda==null || suppressed.has("EBITDA margin") ? "Depends on COGS"
-    : (k.ebitda_margin==null ? C : `${C} · margin ${fmt(k.ebitda_margin,1)}%`);
-  $("kCash").textContent = fmt(k.cash);
-  $("kCashS").textContent = `${C} · cash and bank accounts`;
+    : (k.ebitda_margin==null ? "" : `margin ${fmt(k.ebitda_margin,1)}%`);
+  kv("kCash", k.cash);
+  $("kCashS").textContent = "cash and bank accounts, at the end of the period";
   const th = data.settings.thresholds;
   const over = (d, days) => (d.buckets||[]).filter(b => bucketFrom(b.label) > days).reduce((a,b)=>a+(+b.value||0),0);
   $("kApL").textContent = `AP overdue >${fmt(th.ap_critical_days)}d`;
-  $("kAp").textContent = fmt(over(data.payables, th.ap_critical_days));
-  $("kApS").textContent = `${C} · of ${fmt(data.payables.overdue)} overdue`;
+  kv("kAp", over(data.payables, th.ap_critical_days));
+  $("kApS").textContent = `of ${fmt(data.payables.overdue)} overdue`;
   $("kArL").textContent = `AR overdue >${fmt(th.ar_warning_days)}d`;
-  $("kAr").textContent = fmt(over(data.receivables, th.ar_warning_days));
-  $("kArS").textContent = `${C} · of ${fmt(data.receivables.overdue)} overdue`;
+  kv("kAr", over(data.receivables, th.ar_warning_days));
+  $("kArS").textContent = `of ${fmt(data.receivables.overdue)} overdue`;
   $("validation").style.display = v.length ? "block" : "none";
   $("validation").innerHTML = v.map(x => `<span class="rhg-pill warning">${esc(x.state)}</span>
     <p class="rhg-caution" style="margin:12px 0 0;font-size:14px">${esc(x.figure)}: ${esc(x.reason)}</p>
@@ -3603,6 +3645,7 @@ function render(){
       Array.from($("dimension").options).slice(1).map(o=>`<option value="${esc(o.value)}">${esc(o.text)}</option>`).join("");
   }
   if (m.serving) $("pillText").textContent = "Showing held figures · reading the new ones now";
+  ovStd();
   $("foot").textContent = `Source: Business Central company ${m.company}, read-only. ${m.currency_note||""} Period figures come from the chart-of-accounts flow fields calculated by BC; ledger entries are read only where the volume allows. Amounts in ${m.currency}.`;
 }
 
@@ -10117,7 +10160,8 @@ function openDrill(kind, key, context){
       el.innerHTML = `<p class="meta">${fcSp("Reading…")}</p>`;
       const pop = el.closest(".pl-pop");
       try{
-        const j = await readJSON(await fetch(`/api/drill?kind=${encodeURIComponent(kind)}&key=${encodeURIComponent(key || "")}`));
+        // the records of this screen's company, period and departments (the filters above), not the last read
+        const j = await readJSON(await fetch(`/api/drill?kind=${encodeURIComponent(kind)}&key=${encodeURIComponent(key || "")}&${params()}`));
         modalRows = j.rows; modalCols = j.columns; modalName = j.kind;
         pop.querySelector("h2").textContent = j.title;
         pop.querySelector(".sub").textContent = `${j.count} record${j.count === 1 ? "" : "s"} · ${period}${context ? " · " + context : ""}`;
@@ -13737,7 +13781,7 @@ function navTo(view){
   if (b) { if (b.classList.contains("on") && view === "kartela") kaShow(kaTab); else b.click(); }
 }
 function setHeader(){
-  dimNaSync();
+  dimNaSync(); stdOn();
   const v = currentView();
   const inv = v.id === "inventory", invTower = inv || INV_TABS.has(v.id);
   const salesTower = v.id === "sales" || v.id === "marketing", opsTower = v.id === "opsexec", pplTower = v.id === "people", finTower = !invTower && !salesTower && !opsTower && !pplTower;
@@ -13783,6 +13827,9 @@ function setHeader(){
   $("period").textContent = inv && ss && ss.available
     ? `Stock position · company-wide · Opening ${ss.opening_date} → closing ${ss.as_of}`
     : `${m.period_label} · against ${m.compare_label}${dimOn ? " · " + m.dimension.split(",").join(" + ") : ""} · ${m.currency}`;
+  // the standard: the title names the screen, the line under it the period; company, departments, dates and currency
+  // are the chips of the filters in force
+  if (document.body.classList.contains("std1")) { $("title").textContent = v.label; $("period").textContent = m.period_label; }
   if (v.id === "salesrec" && typeof sxData !== "undefined" && sxData && sxData.from)
     $("period").textContent = `${sxData.from} → ${sxData.to} · ${sxData.custom ? "the range chosen" : `the last ${sxData.settings.days} days`}${dimOn ? " · " + m.dimension.split(",").join(" + ") : ""} · ${sxData.currency}`;
 }
@@ -13836,12 +13883,14 @@ function bindGotoViews(root){
 bindGotoViews(document);
 // Export CSV: the tables of the open screen, one block each; Export PDF: the open screen
 // Export ▾ of the header: what the open screen shows (its KPIs and tables) as Excel, PDF or by email; CSV as before
+// the filters in force as the chips of the standard show them: written in the file, so it says what it covers
+const stdNote = () => document.body.classList.contains("std1") ? Array.from($("stdCtx").children).map(c => c.textContent).join(" · ") : "";
 $("exportBtn").onclick = () => {
   const view = document.querySelector(".view.on"); if (!view) return;
   if (pdData && $("slPdView").style.display !== "none" && view.contains($("slPdView"))) return pdExport();   // the price proposals
   const v = currentView(), co = (data && data.meta && data.meta.company) || $("company").value || "";
   return xlsxTable(`${v.label}${co ? " · " + co : ""}`, Pulse.sheets(view),
-    [`${v.label}${co ? " · " + co : ""}`, ($("period") || {}).textContent || "", "What the screen showed, " + new Date().toLocaleString("en-GB"),
+    [`${v.label}${co ? " · " + co : ""}`, ($("period") || {}).textContent || "", stdNote(), "What the screen showed, " + new Date().toLocaleString("en-GB"),
      "Read from the tower; nothing was changed in Business Central."].filter(Boolean)).catch(e => alert("Could not export: " + e.message));
 };
 $("exportBtn").__csv = () => {
@@ -13852,7 +13901,7 @@ $("exportBtn").__csv = () => {
     return [[cell(h ? h.textContent : "")]].concat(Array.from(t.rows).map(r => Array.from(r.cells).map(c => cell(c.textContent))));
   });
   if (!blocks.length) return;
-  const head = [[cell(`${currentView().label} · ${data.meta.company}`)], [cell($("period").textContent)], []];
+  const head = [[cell(`${currentView().label} · ${data.meta.company}`)], [cell($("period").textContent)], [cell(stdNote())], []];
   const csv = head.concat(...blocks.map(b => b.concat([[]]))).map(r => r.join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], {type: "text/csv"}));
@@ -14365,6 +14414,7 @@ function flShowTab(tab){
   document.querySelectorAll("#ovFTabs button").forEach(b => { b.classList.toggle("on", b.dataset.t === tab); b.setAttribute("aria-selected", b.dataset.t === tab); });
   $("ovFMain").style.display = tab === "loc" ? "none" : "";
   $("flView").style.display = tab === "loc" ? "" : "none";
+  setHeader();
   if (tab === "loc") { if (!flData || flKey !== flQuery()) loadFl(false); else flRender(); }
 }
 document.querySelectorAll("#ovFTabs button").forEach(b => b.onclick = () => flShowTab(b.dataset.t));

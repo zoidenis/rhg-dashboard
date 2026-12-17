@@ -1686,6 +1686,8 @@ def _headline(pl, bs, ap, ar, cash, exceptions):
     k = pl["kpis"]
     working_capital = cash["total"] + ar["total"] - ap["total"]
     return {"revenue": k["revenue"], "revenue_prev": k["revenue_prev"], "gross": k["gross"],
+            # the comparison bases of the overview's cards (design audit v1): last year's revenue, the gross before
+            "revenue_ly": k.get("revenue_ly"), "gross_prev": k.get("gross_prev"),
             "gross_margin": k["gross_margin"], "opex": k["opex"], "ebitda": k["ebitda"],
             "ebitda_margin": k["ebitda_margin"], "ebit": k["ebit"],
             "cash": cash["total"], "receivables": ar["total"], "payables": ap["total"],
@@ -1812,10 +1814,17 @@ def send_exception_email(body, user):
     return 200, {"ok": True, "sent": entry, "log": exmail.log(company)}
 
 
-def drill(kind, key):
-    with _last_lock:
-        d = _last.get("data") or {}
-        company = _last.get("company") or config.BC_COMPANY
+def drill(kind, key, scope=None):
+    """The records behind a figure. scope: (company, period, mode, dimension, compare) of the screen it is opened
+    from, so a pop-up shows the company, period and departments of its own screen (design audit: the KPI, the
+    chart, the table, the pop-up and the export follow one filter); without it, the last summary read."""
+    if scope:
+        d = dashboard(*scope)
+        company = scope[0]
+    else:
+        with _last_lock:
+            d = _last.get("data") or {}
+            company = _last.get("company") or config.BC_COMPANY
     title, rows = kind, []
     if kind == "pl":
         title = "Profit and loss by account"
@@ -4773,7 +4782,9 @@ class Handler(BaseHTTPRequestHandler):
                                  "mail": arap_notify.mail_status(), "can_send": auth.can(user, "actions"),
                                  "me": {"name": user.get("name") or user.get("username"), "email": user.get("email") or ""}})
             elif url.path == "/api/drill":
-                self._send(200, drill(q.get("kind", "pl"), q.get("key", "")))
+                scope = ((q.get("company") or config.BC_COMPANY, q.get("period"), q.get("mode", "month"),
+                          q.get("dimension"), q.get("compare") or "prior") if q.get("mode") else None)
+                self._send(200, drill(q.get("kind", "pl"), q.get("key", ""), scope))
             elif url.path == "/api/recipients/locations":
                 try:
                     locs = client.locations(q.get("company") or config.BC_COMPANY)
