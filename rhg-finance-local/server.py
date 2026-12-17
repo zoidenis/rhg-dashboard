@@ -2685,6 +2685,8 @@ class Handler(BaseHTTPRequestHandler):
         if not multi and not access.company_ok(user, company):
             return access.refuse_company(company)
         L = access.locations(user, company)
+        if L is not None and not L:           # an access with no location of this company left (audit R02)
+            return access.refuse_company(company)
         if L is not None and not multi:
             if body is not None or path not in ACCESS_LOCATION_PATHS:
                 return access.refuse_company_wide(user, company)

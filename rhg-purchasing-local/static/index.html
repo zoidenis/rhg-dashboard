@@ -2068,7 +2068,7 @@ async function openException(i){
   $("exRecords").innerHTML = ""; exRows = []; exCols = [];
   if (!d) return;
   try{
-    const r = await fetch(`/api/drill?kind=${encodeURIComponent(d.kind)}&key=${encodeURIComponent(d.key||"")}`);
+    const r = await fetch(`/api/drill?kind=${encodeURIComponent(d.kind)}&key=${encodeURIComponent(d.key||"")}&${params()}`);
     const j = await r.json();
     if (exCurrent !== e) return;
     exRows = j.rows || []; exCols = j.columns || [];
@@ -2201,6 +2201,8 @@ function renderInvoices(){
   const I = data.invoices, k = I.kpis;
   $("iInv").textContent = fmt(k.invoices);
   $("iInvS").innerHTML = `${delta(k.invoices, k.invoices_prev)} · ${all(k.value)}, ${fmt(k.vendors)} vendors`;
+  // a location's read: invoices split with other locations or for services are not in these figures (audit R01)
+  if (I.scope_note) $("iInvS").innerHTML += `<div class="meta" style="margin-top:4px">${esc(I.scope_note)}</div>`;
   $("iCm").textContent = fmt(k.credit_memos);
   $("iCmS").innerHTML = `${fmt(k.credit_ratio,1)}% of invoices · last period ${fmt(k.credit_memos_prev)}`;
   $("iLines").textContent = fmt(k.avg_lines,1);
@@ -2276,7 +2278,7 @@ async function openDrill(kind, key, context){
   $("modalTitle").textContent = "Loading…"; $("modalBody").innerHTML = ""; $("modalHint").textContent = "";
   bg.classList.add("on");
   try{
-    const r = await fetch(`/api/drill?kind=${encodeURIComponent(kind)}&key=${encodeURIComponent(key||"")}`);
+    const r = await fetch(`/api/drill?kind=${encodeURIComponent(kind)}&key=${encodeURIComponent(key||"")}&${params()}`);
     const j = await r.json();
     modalRows = j.rows; modalCols = j.columns; modalName = j.kind;
     $("modalTitle").textContent = j.title;

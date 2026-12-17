@@ -8,6 +8,7 @@ which a cookie alone cannot supply.
 import hashlib
 import hmac
 import json
+import sys
 import re
 import secrets
 import time
@@ -44,6 +45,21 @@ def password_problem(password):
 
 # ---------------------------------------------------------------- accounts
 ALL_SCOPE = {"companies": "*", "locations": {}}
+# what a stored access that cannot be read gives: nothing. It used to give everything, so a damaged account or role
+# restriction disappeared (audit R02, 17 Dec 2026); an empty access (never set) still means everything.
+NO_SCOPE = {"companies": [], "locations": {}}
+
+
+def _stored_scope(raw, what):
+    """A stored access: everything when none is set, NO_SCOPE (and a line in the log) when it cannot be read."""
+    if not raw:
+        return dict(ALL_SCOPE)
+    try:
+        return clean_scope(json.loads(raw))
+    except (ValueError, TypeError, AttributeError):
+        print(f"[access] the stored access of {what} cannot be read: nothing is allowed until it is saved again",
+              file=sys.stderr)
+        return {"companies": [], "locations": {}}
 
 
 def clean_scope(scope):
@@ -77,9 +93,10 @@ def scope_of(row):
     except (IndexError, KeyError):
         raw = None
     try:
-        return clean_scope(json.loads(raw)) if raw else dict(ALL_SCOPE)
-    except ValueError:
-        return dict(ALL_SCOPE)
+        who = row["username"]
+    except (IndexError, KeyError):
+        who = "an account"
+    return _stored_scope(raw, who)
 
 
 def intersect(a, b):
@@ -97,11 +114,7 @@ def intersect(a, b):
 
 def role_scope(role):
     """The companies and locations a role may see (Admin → Roles & permissions); everything when none is set."""
-    raw = store.role_scope(role)
-    try:
-        return clean_scope(json.loads(raw)) if raw else dict(ALL_SCOPE)
-    except ValueError:
-        return dict(ALL_SCOPE)
+    return _stored_scope(store.role_scope(role), f"the role {role}")
 
 
 def effective_scope(row):
@@ -359,11 +372,13 @@ def session(token):
         u["permissions"] = [p for p in u["permissions"] if p not in permissions.ACTIONS or p in READ_ONLY_KEEP]
         u["report"] = True
         try:
-            cut = json.loads(s["scope"]) if s["scope"] else None
-        except (IndexError, KeyError, ValueError):
-            cut = None
-        if cut:
-            u["scope"] = cut
+            raw = s["scope"]
+        except (IndexError, KeyError):
+            raw = None
+        if raw:
+            # the report's chosen locations, always within what the person may see now: an access narrowed after
+            # the report was claimed narrows the report too (audit R02)
+            u["scope"] = intersect(u.get("scope") or dict(ALL_SCOPE), _stored_scope(raw, "a report session"))
     return u
 
 

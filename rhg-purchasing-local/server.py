@@ -392,6 +392,10 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
     cur = first["cur"][0]
     prev = first["prev"][0] if not first["prev"][1] else {"rows": [], "checked_at": time.time(),
                                                           "new_since_last": 0}
+    # the locations this read is for: a person's set, or the one chosen above, or None for the whole company. Every
+    # source below is cut to it before anything is summed (audit R01, 17 Dec 2026)
+    scope = only if only is not None else ({location.upper()} if location else None)
+    cur_all, prev_all = cur["rows"], prev["rows"]       # every location: which documents are split across others
     if only is not None:                    # some locations only: everything below is built from their entries
         cur = dict(cur, rows=[r for r in cur["rows"] if _in_scope(only, r.get("Location_Code"))])
         prev = dict(prev, rows=[r for r in prev["rows"] if _in_scope(only, r.get("Location_Code"))])
@@ -422,11 +426,25 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
             raise first["vcur"][1]
         vcur = first["vcur"][0]
         vprev = first["vprev"][0] if not first["vprev"][1] else {"rows": []}
-        if only is not None:                # the supplier documents of those locations' entries only
-            dn = {str(r.get("Document_No")) for r in cur["rows"]}
-            dp = {str(r.get("Document_No")) for r in prev["rows"]}
-            vcur = dict(vcur, rows=[r for r in vcur["rows"] if str(r.get("Document_No")) in dn])
-            vprev = dict(vprev, rows=[r for r in vprev["rows"] if str(r.get("Document_No")) in dp])
+        split_docs = 0
+        v_named = vcur["rows"]              # the vendor of each document, for naming it (never its amount)
+        if scope is not None:
+            # A vendor ledger entry is a whole invoice: its amount can hold lines of other locations and services
+            # with no location at all. Only invoices whose item lines are all at these locations count in the
+            # supplier figures; an invoice split with other locations keeps its item lines (above) and is left out
+            # of the invoice totals, said on the screen (audit R01).
+            def pure_and_touched(rows_all):
+                inside, outside = set(), set()
+                for r in rows_all:
+                    (inside if _in_scope(scope, r.get("Location_Code")) else outside).add(str(r.get("Document_No")))
+                return inside - outside, inside
+            pc, tc = pure_and_touched(cur_all)
+            pp, _tp = pure_and_touched(prev_all)
+            split_docs = len({str(r.get("Document_No")) for r in vcur["rows"]
+                              if str(r.get("Document_No")) in tc - pc and r.get("Document_Type") == "Invoice"})
+            v_named = [dict(r, Amount_LCY=None) for r in vcur["rows"] if str(r.get("Document_No")) in tc]
+            vcur = dict(vcur, rows=[r for r in vcur["rows"] if str(r.get("Document_No")) in pc])
+            vprev = dict(vprev, rows=[r for r in vprev["rows"] if str(r.get("Document_No")) in pp])
         registers, reg_status = None, None
         entries = [r.get("Entry_No") or 0 for r in cur["rows"]]
         if entries:
@@ -439,8 +457,14 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
             registers = [] if reg_status and "error" not in reg_status else None
         inv_data = invoices.build(vcur["rows"], vprev["rows"], cur["rows"], prev["rows"],
                                   registers, reg_status, location or None)
+        if scope is not None:
+            inv_data["kpis"]["split_left_out"] = split_docs
+            inv_data["scope_note"] = (
+                "Supplier invoice figures count only the invoices whose item lines are all at "
+                + ", ".join(sorted(scope)) + "; invoices for services and " + f"{split_docs} invoices shared with "
+                "other locations are left out of them (their item lines are in the purchase figures).")
 
-        suppliers = operations.supplier_index(vcur["rows"])
+        suppliers = operations.supplier_index(v_named)
         lookup = None
         if registers:
             starts = [r["from"] for r in registers]
@@ -459,8 +483,8 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         else:
             po_error = None
         pos = operations.purchase_orders(po_rows, settings)
-        if only is not None:
-            pos = [p for p in pos if _in_scope(only, p.get("location"))]
+        if scope is not None:
+            pos = [p for p in pos if _in_scope(scope, p.get("location"))]
         if data.get("by_location") is not None:
             # suppliers and open orders of every location, for the location squares
             from collections import defaultdict as _dd
@@ -605,7 +629,7 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
                                               [r for r in prev["rows"] if r.get("Location_Code") == location])
         free_text = []
         for l in (first["lines"][0] or []) if not first["lines"][1] else []:
-            if only is not None and not _in_scope(only, l.get("Location_Code")):
+            if scope is not None and not _in_scope(scope, l.get("Location_Code")):
                 continue
             if l.get("Document_Type") == "Order" and not (l.get("No_") or "").strip() and (l.get("Description") or "").strip():
                 free_text.append({"Description": (l.get("Description") or "").strip(),
@@ -633,7 +657,7 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
     # the Exceptions register: what it holds of the company (found by the daily run or tracked by hand)
     week_ago = (date.today() - timedelta(days=7)).isoformat()
     reg_all = [x for x in exreg.query("all", company=company, limit=100000)["items"]
-               if (only is None or _in_scope(only, x.get("location")))
+               if (scope is None or _in_scope(scope, x.get("location")))
                and (x["status"] in exreg.ACTIVE or (x["closed_at"] or "") >= week_ago)]
     reg = [x for x in reg_all if x["status"] in exreg.ACTIVE]
     data["register"] = {x["subject"]: {"id": x["id"], "status": x["status"], "owner": x["owner"], "due": x["due"],
@@ -662,13 +686,8 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
     meta["query_ms"] = int((time.time() - t0) * 1000)
     data["meta"] = meta
 
-    if only is not None or not remember:    # the drill-down (and the daily run) keep the read of every location
-        return data
-    with _last_lock:
-        _last["rows"] = ve_cur
-        _last["prev"] = prev["rows"]
-        _last["data"] = {k: data.get(k) for k in ("movers", "spreads", "top_spend", "invoices",
-                                                  "operations", "meta", "quality")}
+    # the drill-down no longer reads the last result built by anyone: it asks for the read of the company, period
+    # and location of the screen it is opened from (drill(), audit R12, 17 Dec 2026)
     return data
 
 
@@ -1241,8 +1260,6 @@ def streams(company, week, location, mode="week", _fresh=False):
         },
     }
     _streams_cache[key] = (time.time(), out)
-    with _last_lock:
-        _last["streams"] = out
     return out
 
 
@@ -1311,11 +1328,17 @@ def compare(company, week, location, mode="week"):
     return out
 
 
-def drill(kind, key):
-    """Returns the underlying BC records behind any KPI, card or exception."""
-    with _last_lock:
-        rows = list(_last.get("rows") or [])
-        snap = _last.get("data") or {}
+def drill(kind, key, company=None, week=None, location="", mode="week"):
+    """Returns the underlying BC records behind any KPI, card or exception, of the company, period and location of
+    the screen it is opened from: the held figures of that read (dashboard) and its value entries (period_rows).
+    It used to read the last result built by anyone, which a second person's read could replace before the pop-up
+    opened (audit R12)."""
+    company = company or config.BC_COMPANY
+    snap = dashboard(company, week, location or "", mode, wait=None)
+    snap = snap if isinstance(snap, dict) else {}
+    c_from, c_to = _period(week, mode)[:2]
+    rows = [r for r in period_rows(company, c_from, c_to, 600)["rows"]
+            if not location or r.get("Location_Code") == location]
     inv = (snap.get("invoices") or {}) if isinstance(snap.get("invoices"), dict) else {}
     ops = snap.get("operations") or {}
     cols, out, title = [], [], kind
@@ -1429,8 +1452,7 @@ def drill(kind, key):
         title = check["title"] if check else "Data quality finding"
         out = check["rows"] if check else []
     elif kind in ("services", "capex", "stream_items", "unclassified"):
-        with _last_lock:
-            st = _last.get("streams") or {}
+        st = streams(company, week, location or "", mode) or {}
         if kind == "services":
             title = "Service and other non-item purchase postings"
             out = [{"Document": r["document"], "Posted": r["posting"], "Supplier": r["supplier"],
@@ -2639,7 +2661,8 @@ class Handler(BaseHTTPRequestHandler):
                                        self._scope_set or q.get("location"), mode)
                     self._send(200, reports.weekly(full, cmp_data))
             elif url.path == "/api/drill":
-                self._send(200, drill(q.get("kind", "purchases"), q.get("key", "")))
+                self._send(200, drill(q.get("kind", "purchases"), q.get("key", ""), q.get("company") or config.BC_COMPANY,
+                                      q.get("week"), q.get("location") or "", mode_of(q)))
             elif url.path == "/api/actions":
                 # the Action center is the Exceptions register now: its items tracked by hand
                 d = exreg.query("all", source="manual", allow=register_allow(user))
@@ -2740,6 +2763,8 @@ class Handler(BaseHTTPRequestHandler):
         if not access.company_ok(user, company):
             return access.refuse_company(company)
         L = access.locations(user, company)
+        if L is not None and not L:           # an access with no location of this company left (audit R02)
+            return access.refuse_company(company)
         if L is not None and path in ACCESS_SELF_CUT:
             return None                                 # the handler cuts to the locations itself
         if L is not None:
