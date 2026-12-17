@@ -1,15 +1,12 @@
-"""Control → EMC privileges: what one Simphony user can do in EMC and at the POS against another.
+"""Control → EMC privileges: what one Simphony role can do in EMC and at the POS against another.
 
 Read from the Simphony Configuration and Content API (CCAPI), only read (get calls, never add, update or delete):
-  * getEmployees: each employee's name, EMC user name and roles, each role at a level of the hierarchy (enterprise,
-    property, revenue centre); the PIN and the other personal fields Simphony returns are dropped on reading and
-    never kept;
   * getRoles: each role's EMC control level, its EMC modules with view / edit / add / delete, its field controls
     (editable / view only / excluded), its actions and operations privileges (the POS: voids, returns, reopening
     closed checks, discounts…), and the hierarchy it sees.
-A user's privileges are those of all of their roles together (a right any role gives, the user has). Two users are
-compared privilege by privilege: only the first, only the second, both, or different (a module one can only view
-and the other can edit).
+Two roles are compared privilege by privilege: only the first, only the second, both, or different (a module one
+can only view and the other can edit). Employees are not read: the screen showed each employee's name, EMC user
+name and number, personal data the towers do not show (audit R03, 17 Dec 2026). Roles only, by decision.
 
 The CCAPI needs its own API account, made in Reporting and Analytics (API Account Type: Simphony Configuration
 API), signed in the same way as the BI API account of Settings → Simphony (OpenID Connect with PKCE). The account is
@@ -38,11 +35,15 @@ DEFAULTS = {"auth_server": "", "cc_server": "", "org": "", "client_id": "", "use
 KEEP = 6 * 3600
 TIMEOUT = 90
 PAGE = 200
-# the employee fields kept: nothing else (the PIN, IDs, payroll, fingerprints are dropped as they come)
-EMP_KEEP = ("objectNum", "firstName", "lastName", "checkName", "userName", "email", "isDeleted", "terminationDate",
-            "level", "group", "roles", "emcVisibility")
 _lock, _auth_lock = threading.Lock(), threading.Lock()
-_held = heldjob.Held("emcpriv", KEEP)
+_held = heldjob.Held("emcpriv_roles", KEEP)
+# the held read of before (roles and employees) is removed from the data folder: it named employees (audit R03)
+for _old in store.DATA_DIR.glob("emcpriv_*.json.gz"):
+    if not _old.name.startswith("emcpriv_roles_"):
+        try:
+            _old.unlink()
+        except OSError:
+            pass
 
 
 class Error(Exception):
@@ -213,12 +214,6 @@ def _all(paths, body, progress, what, clean=None):
     raise last or Error(f"{what} could not be read.")
 
 
-def _emp(x):
-    e = {k: x.get(k) for k in EMP_KEEP if k in x}
-    e["roles"] = [{k: r.get(k) for k in ("roleObjNum", "roleName", "hierUnitId", "hierUnitObjNum", "hierUnitName")}
-                  for r in (x.get("roles") or []) if isinstance(r, dict)]
-    return e
-
 
 # ---------------------------------------------------------------- the read
 def build(progress=lambda s: None):
@@ -229,9 +224,7 @@ def build(progress=lambda s: None):
         if " answered 400" not in str(exc):
             raise
         roles = _all(["v1/employees/getRoles", "v2/employees/getRoles"], {}, progress, "roles")
-    emps = _all(["v1/employees/getEmployees", "v2/employees/getEmployees2"],
-                {"include": ",".join(EMP_KEEP)}, progress, "employees", _emp)
-    return model(emps, roles) | {"available": True, "read_at": datetime.now().isoformat(timespec="seconds")}
+    return model(roles) | {"available": True, "read_at": datetime.now().isoformat(timespec="seconds")}
 
 
 def _rights(m):
@@ -248,8 +241,8 @@ def _field(c):
     return "editable" if p.get("editable") else "view only" if p.get("viewOnly") else "excluded" if p.get("exclude") else ""
 
 
-def model(emps, roles):
-    """The roles as privilege maps, and the employees with their roles: what the screen compares."""
+def model(roles):
+    """The roles as privilege maps: what the screen compares."""
     R = {}
     for r in roles:
         key = str(r.get("objectNum"))
@@ -286,29 +279,20 @@ def model(emps, roles):
         for v in r.get("visibility") or []:
             names[f"vis:{v.get('hierUnitId') or v.get('hierUnitObjNum')}"] = (
                 "Visibility", v.get("hierUnitName") or f"Hierarchy {v.get('hierUnitObjNum') or v.get('hierUnitId')}")
-    E = []
-    for e in emps:
-        if e.get("isDeleted"):
-            continue
-        rs = [r for r in e.get("roles") or [] if str(r.get("roleObjNum")) in R]
-        E.append({"num": e.get("objectNum"), "name": " ".join(x for x in (e.get("firstName"), e.get("lastName")) if x) or e.get("checkName") or "",
-                  "user": e.get("userName") or "", "emc": bool(e.get("userName")), "ended": e.get("terminationDate") or "",
-                  "roles": [{"num": r.get("roleObjNum"), "name": r.get("roleName") or R[str(r.get("roleObjNum"))]["name"],
-                             "where": r.get("hierUnitName") or str(r.get("hierUnitObjNum") or "")} for r in rs]})
-    E.sort(key=lambda x: (not x["emc"], x["name"].lower()))
-    return {"roles": R, "names": names, "employees": E,
-            "counts": {"employees": len(E), "emc_users": sum(1 for e in E if e["emc"]), "roles": len(R)}}
+    for r in R.values():
+        r["count"] = len(r["priv"])
+    return {"roles": R, "names": names, "counts": {"roles": len(R)}}
 
 
 RANK = {"view": 1, "add": 2, "edit": 3, "delete": 4}
 FLD = {"excluded": 0, "view only": 1, "editable": 2}
 
 
-def effective(m, emp):
-    """A user's privileges: every right of any of their roles (the widest wins)."""
+def effective(m, role_nums):
+    """The privileges of one or more roles together: every right any of them gives (the widest wins)."""
     out = {}
-    for r in emp["roles"]:
-        for k, v in (m["roles"].get(str(r["num"])) or {}).get("priv", {}).items():
+    for num in role_nums:
+        for k, v in (m["roles"].get(str(num)) or {}).get("priv", {}).items():
             if isinstance(v, list):
                 out[k] = sorted(set(out.get(k) or []) | set(v), key=lambda x: RANK.get(x, 9))
             elif isinstance(v, str):
@@ -320,7 +304,7 @@ def effective(m, emp):
 
 
 def compare(m, a, b):
-    """Privilege by privilege: only a, only b, both, different."""
+    """Privilege by privilege between two roles (or sets of roles): only a, only b, both, different."""
     A, B = effective(m, a), effective(m, b)
     rows = []
     for k in sorted(set(A) | set(B), key=lambda k: (k.split(":")[0], (m["names"].get(k) or ("", k))[1].lower())):
@@ -336,7 +320,7 @@ def request(refresh=False):
     if not info()["configured"]:
         return {"available": False, "setup": True, "error": "The Configuration API account is not set yet."}
     return _held.request("all", lambda p: build(p), refresh,
-                         note="Reading the employees and roles from the Simphony Configuration API…")
+                         note="Reading the roles from the Simphony Configuration API…")
 
 
 def check():

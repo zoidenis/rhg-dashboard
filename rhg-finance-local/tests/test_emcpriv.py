@@ -1,4 +1,4 @@
-"""Control → EMC privileges: a user's rights are those of all their roles; two users compared right by right."""
+"""Control → EMC privileges: roles only (audit R03): two roles, or sets of roles, compared right by right."""
 import json
 import sys
 import tempfile
@@ -19,25 +19,27 @@ ROLES = [{"objectNum": 1, "name": "Manager",
           "fields": [{"moduleNum": 20, "moduleName": "Menu Items", "controls": [{"controlNum": 1, "controlName": "Price", "privilegesExt": {"viewOnly": True}}]}]},
          {"objectNum": 3, "name": "Supervisor", "operations": [{"privilegeNum": 102, "name": "Reopen closed checks", "enable": True}],
           "emcModules": [{"moduleNum": 20, "moduleName": "Menu Items", "privilegesExt": {"add": True}}]}]
-EMPS = [emcpriv._emp(x) for x in [
-    {"objectNum": 1, "firstName": "A", "userName": "a", "pin": "1234", "payrollId": "X", "roles": [{"roleObjNum": 1}]},
-    {"objectNum": 2, "firstName": "B", "userName": "b", "pin": "9999", "roles": [{"roleObjNum": 2}, {"roleObjNum": 3}]},
-    {"objectNum": 3, "firstName": "Gone", "isDeleted": True, "roles": [{"roleObjNum": 1}]}]]
-
-
 class EmcPriv(unittest.TestCase):
-    def test_the_pin_is_never_kept(self):
-        self.assertNotIn("pin", json.dumps(EMPS))
-        self.assertNotIn("payrollId", json.dumps(EMPS))
+    def test_no_employee_is_read_or_kept(self):
+        calls = []
 
-    def test_rights_of_all_roles_together_and_compared(self):
-        m = emcpriv.model(EMPS, ROLES)
-        self.assertEqual([e["num"] for e in m["employees"]], [1, 2])          # the deleted one left out
-        b = emcpriv.effective(m, m["employees"][1])
+        def fake_all(paths, body, progress, what, clean=None):
+            calls.append(what)
+            return ROLES
+        with patch.object(emcpriv, "_all", fake_all):
+            m = emcpriv.build()
+        self.assertEqual(calls, ["roles"])
+        self.assertNotIn("employees", m)
+        self.assertEqual(m["counts"], {"roles": 3})
+        self.assertEqual(m["roles"]["1"]["count"], 3)
+
+    def test_roles_together_and_compared(self):
+        m = emcpriv.model(ROLES)
+        b = emcpriv.effective(m, [2, 3])
         self.assertEqual(b["emc:20"], ["view", "add"])                         # Cashier view + Supervisor add
         self.assertEqual(b["fld:20:1"], "view only")
         self.assertNotIn("op:101", b)                                           # a privilege switched off
-        rows = {r["key"]: r["st"] for r in emcpriv.compare(m, m["employees"][0], m["employees"][1])}
+        rows = {r["key"]: r["st"] for r in emcpriv.compare(m, [1], [2, 3])}
         self.assertEqual(rows, {"emc:20": "diff", "fld:20:1": "diff", "op:102": "same", "op:104": "b"})
 
     def test_the_password_stays_on_the_server(self):

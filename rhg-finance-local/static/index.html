@@ -2616,7 +2616,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
   <section class="view" id="v-emcpriv">
     <div class="card">
       <div class="card-head"><div><h2>EMC privileges</h2>
-        <p class="hint"><span>What one Simphony user can do in EMC and at the POS against another: their roles, and each role's EMC modules (view, edit, add, delete), field controls, actions and operations privileges (voids, returns, reopening closed checks, discounts…) and the hierarchy they see.</span> <span>A user has every right any of their roles gives.</span> <span>Read from the Simphony Configuration API; nothing is changed in Simphony.</span></p></div>
+        <p class="hint"><span>What one Simphony role can do in EMC and at the POS against another: its EMC modules (view, edit, add, delete), field controls, actions and operations privileges (voids, returns, reopening closed checks, discounts…) and the hierarchy it sees.</span> <span>Roles only: employees are not read or shown.</span> <span>Read from the Simphony Configuration API; nothing is changed in Simphony.</span></p></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="mini dark" id="epRead" type="button">Read again</button><button class="mini exp" id="epExp" type="button">Export ▾</button><button class="mini" id="epSetBtn" type="button" hidden>Connection</button></div></div>
       <p class="meta" id="epStatus">Reading…</p>
     </div>
@@ -2640,9 +2640,9 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
       <p class="meta" id="eaStatus"></p></div>
     <div class="card" id="epCmp" hidden>
       <div class="ep-pick">
-        <div><label class="meta" for="epQa">User A</label><input id="epQa" placeholder="find by name, EMC user or number" autocomplete="off"><select id="epA" size="6" aria-label="User A"></select><div class="ep-who" id="epWa"></div></div>
+        <div><label class="meta" for="epQa">Role A</label><input id="epQa" placeholder="find a role by name or number" autocomplete="off"><select id="epA" size="6" aria-label="Role A"></select><div class="ep-who" id="epWa"></div></div>
         <button class="mini" id="epSwap" type="button" title="Swap A and B" aria-label="Swap A and B">⇄</button>
-        <div><label class="meta" for="epQb">User B</label><input id="epQb" placeholder="find by name, EMC user or number" autocomplete="off"><select id="epB" size="6" aria-label="User B"></select><div class="ep-who" id="epWb"></div></div>
+        <div><label class="meta" for="epQb">Role B</label><input id="epQb" placeholder="find a role by name or number" autocomplete="off"><select id="epB" size="6" aria-label="Role B"></select><div class="ep-who" id="epWb"></div></div>
       </div>
       <div class="kpis" id="epK" style="margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div>
       <div class="sk-chips" id="epChips"></div>
@@ -10166,7 +10166,7 @@ Pulse.on("ar", no => kaPartyPop("ar", no));
 document.addEventListener("click", e => { const b = e.target.closest("[data-kago]"); if (!b) return;
   const [kind, no] = b.dataset.kago.split("|"); $("pzBd").classList.remove("show"); navTo(kind); KA[kind].open = no; renderLedger(kind); if (!KA[kind].ent[no]) kaLoad(kind, no); });
 // ---------------------------------------------------------------- Simphony ↔ Billy
-// ---------- Control → EMC privileges (emcpriv.py): one Simphony user against another ----------
+// ---------- Control → EMC privileges (emcpriv.py): one Simphony role against another (roles only, audit R03) ----------
 let epData = null, epTimer = null, epF = "diff", epA = "", epB = "";
 const EP_RANK = {view: 1, add: 2, edit: 3, "delete": 4}, EP_FLD = {excluded: 0, "view only": 1, editable: 2};
 // EMC audit: the configuration read into one file (emcaudit.py), for whoever holds Settings
@@ -10211,9 +10211,11 @@ function epConn(c){
   $("epCid").value = c.client_id || ""; $("epUser").value = c.username || "";
   $("epPw").value = ""; $("epPw").placeholder = c.has_password ? `saved ${c.password_saved_at || ""} · type to change` : "password";
 }
-function epEff(u){
+const epRole = num => (epData.roles || {})[String(num)] || null;
+const epList = () => Object.values(epData.roles || {}).sort((x, y) => (x.name || "").localeCompare(y.name || ""));
+function epEff(role){
   const out = {};
-  (u ? u.roles : []).forEach(r => Object.entries((epData.roles[String(r.num)] || {}).priv || {}).forEach(([k, v]) => {
+  (role ? [role] : []).forEach(r => Object.entries(r.priv || {}).forEach(([k, v]) => {
     if (Array.isArray(v)) out[k] = [...new Set([...(out[k] || []), ...v])].sort((a, b) => (EP_RANK[a] || 9) - (EP_RANK[b] || 9));
     else if (typeof v === "string") out[k] = out[k] == null || (EP_FLD[v] ?? -1) > (EP_FLD[out[k]] ?? -1) ? v : out[k];
     else out[k] = true;
@@ -10221,7 +10223,7 @@ function epEff(u){
   return out;
 }
 function epRows(){
-  const E = epData.employees, a = E.find(e => String(e.num) === epA), b = E.find(e => String(e.num) === epB);
+  const a = epRole(epA), b = epRole(epB);
   const A = epEff(a), B = epEff(b), same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   return [...new Set([...Object.keys(A), ...Object.keys(B)])].map(k => { const n = epData.names[k] || ["Other", k];
     return {k, cat: n[0], name: n[1], a: A[k], b: B[k], st: B[k] == null ? "a" : A[k] == null ? "b" : same(A[k], B[k]) ? "same" : "diff"}; })
@@ -10230,27 +10232,25 @@ function epRows(){
 const epV = v => v == null ? `<span class="meta">–</span>` : v === true ? "✓" : Array.isArray(v) ? esc(v.join(" · ")) : esc(v);
 function epPick(side){
   const q = ($(side === "a" ? "epQa" : "epQb").value || "").trim().toLowerCase(), cur = side === "a" ? epA : epB, sel = $(side === "a" ? "epA" : "epB");
-  const E = epData.employees.filter(e => !q || `${e.name} ${e.user} ${e.num}`.toLowerCase().includes(q));
-  const opt = e => `<option value="${esc(String(e.num))}"${String(e.num) === cur ? " selected" : ""}>${esc(e.name || "–")}${e.user ? " · " + esc(e.user) : ""} · ${esc(String(e.num))}${e.ended ? " · ended " + esc(e.ended.slice(0, 10)) : ""}</option>`;
-  const emc = E.filter(e => e.emc), pos = E.filter(e => !e.emc);
-  sel.innerHTML = (emc.length ? `<optgroup label="EMC users">${emc.slice(0, 400).map(opt).join("")}</optgroup>` : "") + (pos.length ? `<optgroup label="Other employees">${pos.slice(0, 400).map(opt).join("")}</optgroup>` : "");
+  const R = epList().filter(r => !q || `${r.name} ${r.num}`.toLowerCase().includes(q));
+  sel.innerHTML = R.slice(0, 600).map(r => `<option value="${esc(String(r.num))}"${String(r.num) === cur ? " selected" : ""}>${esc(r.name || "–")} · #${esc(String(r.num))} · ${fcSp(`${fmt(r.count ?? Object.keys(r.priv || {}).length)} privileges`)}</option>`).join("");
 }
-function epWho(u, el){
-  el.innerHTML = u ? `<b>${esc(u.name || "–")}</b>${u.user ? ` · EMC user <b>${esc(u.user)}</b>` : ` · ${fcSp("no EMC user name")}`} · #${esc(String(u.num))}<br>` +
-    (u.roles.length ? u.roles.map(r => `<span class="r">${esc(r.name)}${r.where ? " · " + esc(r.where) : ""}</span>`).join("") : `<span class="meta">${fcSp("no role")}</span>`) : "";
+function epWho(r, el){
+  el.innerHTML = r ? `<b>${esc(r.name || "–")}</b> · #${esc(String(r.num))}<br><span class="r">${fcSp(`${fmt(r.count ?? Object.keys(r.priv || {}).length)} privileges`)}</span>` +
+    (r.level != null ? `<span class="r">${fcSp("EMC control level")} ${esc(String(r.level))}</span>` : "") + (r.rvc_security ? `<span class="r">${fcSp("revenue centre security")}</span>` : "") : "";
 }
 function epRender(){
   const d = epData, c = d.counts;
   readBanner("epStatus", {src: "Simphony (Configuration API)", at: d.read_at, reading: d.reading,
-    lines: [fcSp(`${fmt(c.emc_users)} EMC users and ${fmt(c.employees - c.emc_users)} other employees · ${fmt(c.roles)} roles`)]});
+    lines: [fcSp(`${fmt(c.roles)} roles`)]});
   $("epCmp").hidden = false;
-  const E = d.employees;
-  if (!E.some(e => String(e.num) === epA)) epA = E[0] ? String(E[0].num) : "";
-  if (!E.some(e => String(e.num) === epB)) epB = E[1] ? String(E[1].num) : epA;
+  const R = epList();
+  if (!epRole(epA)) epA = R[0] ? String(R[0].num) : "";
+  if (!epRole(epB)) epB = R[1] ? String(R[1].num) : epA;
   epPick("a"); epPick("b"); epCmp();
 }
 function epCmp(){
-  const d = epData, E = d.employees, a = E.find(e => String(e.num) === epA), b = E.find(e => String(e.num) === epB);
+  const a = epRole(epA), b = epRole(epB);
   epWho(a, $("epWa")); epWho(b, $("epWb"));
   const all = epRows(), n = f => all.filter(f).length;
   const card = (l, v, sub, cls) => `<div class="card kpi"><div class="l">${fcSp(l)}</div><div class="v ${cls || ""}">${v}</div><div class="s">${sub}</div></div>`;
@@ -10265,7 +10265,7 @@ function epCmp(){
   const pill = {a: ["medium", "only A"], b: ["medium", "only B"], diff: ["critical", "different"], same: ["low", "same"]};
   $("epT").innerHTML = `<tr><th>Kind</th><th>Privilege</th><th>A · ${esc(a ? a.name : "")}</th><th>B · ${esc(b ? b.name : "")}</th><th></th></tr>` +
     (rows.slice(0, 1500).map(r => `<tr><td class="meta">${fcSp(r.cat)}</td><td><b>${esc(r.name)}</b></td><td>${epV(r.a)}</td><td>${epV(r.b)}</td><td><span class="rhg-pill ${pill[r.st][0]}">${fcSp(pill[r.st][1])}</span></td></tr>`).join("")
-      || `<tr><td colspan="5" class="meta">${fcSp(epA === epB ? "Choose two different users." : "No privilege with this filter.")}</td></tr>`);
+      || `<tr><td colspan="5" class="meta">${fcSp(epA === epB ? "Choose two different roles." : "No privilege with this filter.")}</td></tr>`);
   $("epMore").textContent = rows.length > 1500 ? `${fmt(rows.length)} privileges; 1,500 are shown, the Export has every one.` : "";
 }
 function epFiltered(all){
@@ -10298,14 +10298,14 @@ $("epCheck").onclick = async () => {
 };
 $("epExp").onclick = () => {
   if (!epData) return;
-  const E = epData.employees, a = E.find(e => String(e.num) === epA), b = E.find(e => String(e.num) === epB), rows = epFiltered(epRows());
+  const a = epRole(epA), b = epRole(epB), rows = epFiltered(epRows());
   const val = v => v == null ? "" : v === true ? "yes" : Array.isArray(v) ? v.join(", ") : v;
-  const who = u => u ? `${u.name}${u.user ? " (" + u.user + ")" : ""} #${u.num}: ` + (u.roles.map(r => r.name + (r.where ? " @ " + r.where : "")).join("; ") || "no role") : "";
+  const who = r => r ? `${r.name} #${r.num}: ${r.count ?? Object.keys(r.priv || {}).length} privileges` : "";
   return xlsxTable(`RHG EMC privileges ${a ? a.name : ""} vs ${b ? b.name : ""}`, [{title: "Privileges", widths: [14, 46, 24, 24, 12],
     header: ["Kind", "Privilege", "A · " + (a ? a.name : ""), "B · " + (b ? b.name : ""), "Compared"],
     rows: rows.map(r => [r.cat, r.name, val(r.a), val(r.b), {a: "only A", b: "only B", diff: "different", same: "same"}[r.st]])}],
     [`EMC privileges: A against B, read from the Simphony Configuration API ${(epData.read_at || "").replace("T", " ").slice(0, 16)} (read only).`,
-     "A · " + who(a), "B · " + who(b), "A user has every right any of their roles gives."]);
+     "A · " + who(a), "B · " + who(b), "Roles only: employees are not read or shown."]);
 };
 let biData = null, biTimer = null, biTab = "checks", biBookErr = "", biCfg = null;
 let biRng = null;            // a range asked here ({from, to}); none: the last days of Settings
