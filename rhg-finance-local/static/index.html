@@ -5226,7 +5226,7 @@ function renderSales(){
       <td class="meta">${esc(l.bc||"")}</td><td class="num"><b>${fmt(l.cur.net)}</b></td><td class="num">${fmt(l.prev.net)}</td>
       <td class="num">${chip(l.change_pct)}</td><td class="num">${fmt(l.cur.service)}</td><td class="num">${fmt(l.cur.checks)}</td><td class="num">${fmt(l.cur.guests)}</td>
       <td class="num">${fmt(l.avg_check)}</td><td class="num">${fmt(l.avg_guest)}</td>
-      <td class="num meta">${fmt(l.days_read)}${l.days_missing?` <span class="warn">· ${l.days_missing} not read</span>`:""}</td></tr>`).join("") +
+      <td class="num meta">${l.unavailable ? `<span class="warn">${fcSp("could not be read")}</span>` : fmt(l.days_read)}${!l.unavailable && l.days_missing?` <span class="warn">· ${l.days_missing} not read</span>`:""}${l.last_closed && l.last_closed < d.period.to ? `<div class="meta">${fcSp(`closed to ${l.last_closed}`)}</div>` : ""}</td></tr>`).join("") +
     slOwnRows(d, C, chip) +
     `<tr class="total"><td>Total ${esc(C)}</td><td></td><td class="num">${fmt(t.cur.net)}</td><td class="num">${fmt(t.prev.net)}</td>
       <td class="num">${chip(t.change_pct)}</td><td class="num">${fmt(t.cur.service)}</td><td class="num">${fmt(t.cur.checks)}</td><td class="num">${fmt(t.cur.guests)}</td>

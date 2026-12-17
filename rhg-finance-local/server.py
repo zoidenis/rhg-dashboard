@@ -688,6 +688,7 @@ def sales_totals(rows):
         t = totals.setdefault(r["currency"] or "?", {"cur": dict.fromkeys(SALES_KEYS, 0),
                                                        "prev": dict.fromkeys(SALES_KEYS, 0), "locations": 0})
         t["locations"] += 1
+        t["unavailable"] = t.get("unavailable", 0) + (1 if r.get("unavailable") else 0)
         for k in SALES_KEYS:
             t["cur"][k] += r["cur"].get(k) or 0
             t["prev"][k] += r["prev"].get(k) or 0
@@ -828,25 +829,46 @@ def sales_screen(anchor, mode, compare="prior"):
         prev = dict.fromkeys(keys, 0)
         read = missing = 0
         daily_cur, daily_prev, daily_cg = {}, {}, {}           # for Location intelligence's lines
-        for d in cur_days + prev_days:
-            value, err = results.get((l["locRef"], d), (None, None))
-            if value is None:
-                if (l["locRef"], d) in jobs:
-                    missing += 1
-                continue
-            fig = simphony.day_figures(value.get("rvcs") or [])
-            target = cur if d in cur_days else prev
+        # Each restaurant is compared on its own days (audit R10, 17 Dec 2026): its current days stop at the last
+        # business day it has closed, and the period before loses as many days from its end; a day pairs with the
+        # day at the same place of the other period, and a pair counts only when both days were read, so a day
+        # that could not be read is never taken as a day of zero sales. A day in both periods (overlapping
+        # ranges) counts in each as that period's day.
+        last = latest.get(l["locRef"])
+        c_loc = [d for d in cur_days if not last or d <= last]
+        p_loc = prev_days[:max(0, len(prev_days) - (len(cur_days) - len(c_loc)))]
+        paired = len(c_loc) == len(p_loc)
+
+        def got(d):
+            value, _err = results.get((l["locRef"], d), (None, None))
+            return value
+        ok_c = {d: got(d) for d in c_loc}
+        ok_p = {d: got(d) for d in p_loc}
+        if paired:
+            pairs = [(c, p) for c, p in zip(c_loc, p_loc) if ok_c[c] is not None and ok_p[p] is not None]
+            use_c, use_p = [c for c, _ in pairs], [p for _, p in pairs]
+        else:                                   # periods of a different length (a month against the one before)
+            use_c = [d for d in c_loc if ok_c[d] is not None]
+            use_p = [d for d in p_loc if ok_p[d] is not None]
+        missing = sum(1 for d in c_loc if ok_c[d] is None) + sum(1 for d in p_loc if ok_p[d] is None)
+        for d in use_p:
+            fig = simphony.day_figures(ok_p[d].get("rvcs") or [])
             for k in keys:
-                target[k] += fig[k]
-            (daily_cur if d in cur_days else daily_prev)[d] = round(fig["net"])
-            if d in cur_days:
-                daily_cg[d] = [fig["checks"], fig["guests"]]
-                read += 1
-                day = by_day.setdefault(d, {"date": d, "net": {}, "checks": 0, "guests": 0})
-                day["net"][l["currency"] or "?"] = day["net"].get(l["currency"] or "?", 0) + fig["net"]
-                day["checks"] += fig["checks"]
-                day["guests"] += fig["guests"]
-        if not read and not cur["net"] and not prev["net"]:
+                prev[k] += fig[k]
+            daily_prev[d] = round(fig["net"])
+        for d in use_c:
+            fig = simphony.day_figures(ok_c[d].get("rvcs") or [])
+            for k in keys:
+                cur[k] += fig[k]
+            daily_cur[d] = round(fig["net"])
+            daily_cg[d] = [fig["checks"], fig["guests"]]
+            read += 1
+            day = by_day.setdefault(d, {"date": d, "net": {}, "checks": 0, "guests": 0})
+            day["net"][l["currency"] or "?"] = day["net"].get(l["currency"] or "?", 0) + fig["net"]
+            day["checks"] += fig["checks"]
+            day["guests"] += fig["guests"]
+        unread = missing and not read and not use_p
+        if not read and not cur["net"] and not prev["net"] and not unread:
             continue                             # a location that sold nothing in either period
         rg = reg.get(l["locRef"]) or {}
         rows.append({"locRef": l["locRef"], "name": l["name"], "currency": l["currency"],
@@ -856,6 +878,9 @@ def sales_screen(anchor, mode, compare="prior"):
                      "daily": daily_cur, "daily_prev": daily_prev, "daily_cg": daily_cg,
                      "bc": mapping.get(l["locRef"], ""), "latest": latest.get(l["locRef"]),
                      "days_read": read, "days_missing": missing, "cur": cur, "prev": prev,
+                     # what this restaurant is compared on: its own closed days, the pairs read on both sides
+                     "days_compared": len(use_c), "days_prior": len(use_p), "last_closed": last,
+                     "unavailable": bool(unread),
                      "change_pct": ((cur["net"] - prev["net"]) / abs(prev["net"]) * 100) if prev["net"] else None,
                      "avg_check": cur["net"] / cur["checks"] if cur["checks"] else None,
                      "avg_guest": cur["net"] / cur["guests"] if cur["guests"] else None,
@@ -885,8 +910,11 @@ def sales_screen(anchor, mode, compare="prior"):
             "currency": "Each location reports in its own currency; totals are kept apart by currency "
                         "and never converted. Where Simphony gives no currency for a location, the tower's "
                         "default currency is assumed.",
-            "period": "The current period stops at the last business day Simphony has closed, and the "
-                      "period before is cut to the same number of days, so the comparison is like for like.",
+            "period": "Each restaurant is compared on its own days: the current period stops at the last business "
+                      "day it has closed, the period before is cut to the same number of days, and a day counts only "
+                      "when it and its day in the other period were both read. A day that could not be read is "
+                      "never a day of zero sales; a restaurant that could not be read at all is listed as "
+                      "unavailable.",
             "guests": "Average per guest is only meaningful where covers are entered at the POS; the "
                       "screen shows how many checks carry a guest count.",
         },
