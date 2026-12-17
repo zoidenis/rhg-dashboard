@@ -20,7 +20,7 @@ def _f(v):
         return 0.0
 
 
-def snapshot(rows):
+def snapshot(rows, historical=False):
     """Item card rows -> {item_no: {...}} for the items that carry stock.
 
     InventorybyDate answers the Date_Filter that was asked for; InventoryField ignores
@@ -28,8 +28,14 @@ def snapshot(rows):
     snapshot identical to the present, which made the slow-moving and dead-stock split
     meaningless. The date-aware field is used, and the other only as a fallback for a
     snapshot taken as at today.
+
+    historical: a snapshot at a past date. Then InventorybyDate is required: when Business Central does not give
+    it (the field was dropped from the read), the snapshot is unknown (None), never today's stock taken for that
+    date (audit R13, 17 Dec 2026).
     """
     out = {}
+    if historical and any(r.get("InventorybyDate") is None for r in rows or []):
+        return None
     for r in rows or []:
         qty = _f(r.get("InventorybyDate") if r.get("InventorybyDate") is not None
                  else r.get("InventoryField"))
@@ -68,7 +74,7 @@ def movement_summary(entries):
         cost = _f(e.get("Cost_Amount_Actual"))
         date_text = str(e.get("Posting_Date") or "")[:10]
         rec = out.setdefault(item, {"out_qty": 0.0, "in_qty": 0.0, "out_cost": 0.0, "in_cost": 0.0,
-                                    "last_out": "", "last_in": "", "entries": 0})
+                                    "last_out": "", "last_in": "", "first_in": "", "entries": 0})
         rec["entries"] += 1
         leaving = (kind in OUT_TYPES or (kind == "Sale" and qty < 0)
                    or (kind == "Transfer" and qty < 0) or (kind == "Purchase" and qty < 0))
@@ -82,6 +88,7 @@ def movement_summary(entries):
             rec["in_qty"] += abs(qty)
             rec["in_cost"] += abs(cost)
             rec["last_in"] = max(rec["last_in"], date_text)
+            rec["first_in"] = min(rec["first_in"] or date_text, date_text)
     return out
 
 
@@ -112,6 +119,7 @@ def overview(cur, history, settings, gl_inventory=None, location="", movements=N
 
     # --- movement and stillness, measured from the snapshots ---
     aged, moved_value = [], 0.0
+    history = {d: h for d, h in (history or {}).items() if h is not None}     # unknown dates say nothing
     for i in items:
         entry = {"still_days": None, "change_30": None}
         for days in sorted(history):
@@ -132,13 +140,25 @@ def overview(cur, history, settings, gl_inventory=None, location="", movements=N
             row["last_out"] = (m or {}).get("last_out") or ""
             row["out_qty"] = (m or {}).get("out_qty") or 0.0
             row["in_qty"] = (m or {}).get("in_qty") or 0.0
+            row["first_in"] = (m or {}).get("first_in") or ""
             if row["last_out"]:
                 try:
                     row["still_days"] = (today - date.fromisoformat(row["last_out"])).days
                 except ValueError:
                     pass
+                row["age_basis"] = "since the last time something left it"
+            elif row["in_qty"] and row["in_qty"] >= row["quantity"] - 1e-9 and row["first_in"]:
+                # all of the stock arrived in the window and nothing has left yet: it is as old as its first
+                # receipt, not the whole window (audit R13)
+                try:
+                    row["still_days"] = (today - date.fromisoformat(row["first_in"])).days
+                except ValueError:
+                    row["still_days"] = None
+                row["age_basis"] = "received in the window, nothing out yet: as old as its first receipt"
+                row["recent_receipt"] = True
             else:
                 row["still_days"] = th["stock_dead_days"]      # nothing left it in the window
+                row["age_basis"] = "nothing left it in the window"
             row["movement_basis"] = "posted ledger movements"
 
     def classify(row):

@@ -506,13 +506,21 @@ def inventory_screen(company, anchor, mode, dimension, location=None):
     cur_rows, err = results["cur"]
     sources.append({"source": "Item cards, stock on hand", "status": "unavailable" if err else "ok",
                     "required": True, **({"reason": str(err)[:300]} if err else {})})
-    cur = inventory.snapshot(cur_rows or [])
+    cur = inventory.snapshot(cur_rows or [], historical=c_to < date.today())
+    if cur is None:                           # stock at a past date that BC does not give (audit R13)
+        return {"loaded": True, "available": False, "sources": sources, "as_of": c_to.isoformat(),
+                "error": "Business Central does not give the stock at that date (InventorybyDate): it is not "
+                         "shown, rather than today's stock under that date."}
     history = {}
     for days in day_marks:
         rows, err = results[f"h{days}"]
-        sources.append({"source": f"Item cards, {days} days earlier", "status": "unavailable" if err else "ok",
-                        "required": False, **({"reason": str(err)[:300]} if err else {})})
-        history[days] = inventory.snapshot(rows or [])
+        snap = None if err else inventory.snapshot(rows or [], historical=True)
+        sources.append({"source": f"Item cards, {days} days earlier",
+                        "status": "unavailable" if err else "unknown" if snap is None else "ok", "required": False,
+                        **({"reason": str(err)[:300]} if err else
+                           {"reason": "Business Central does not give the stock at that date (InventorybyDate)."}
+                           if snap is None else {})})
+        history[days] = snap
     gl_balance, gl_note = None, ""
     gl, err = results["gl"]
     if err:

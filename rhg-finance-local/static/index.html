@@ -5014,6 +5014,12 @@ async function loadInventory(){
 $("invLoad").onclick = ()=>loadInventory();
 function renderInventory(){
   const inv = data.inventory||{}, th = data.settings.thresholds;
+  if(inv.loaded && inv.available === false){      // stock at a date BC does not give (audit R13)
+    $("invNote").textContent = inv.error || "";
+    $("invClasses").innerHTML = `<tr><td class="empty">${esc(inv.error || "")}</td></tr>`;
+    $("invCats").innerHTML = ""; $("invRisk").innerHTML = ""; $("invRecLine").textContent = ""; $("invRecNote").textContent = "";
+    return;
+  }
   if(!inv.loaded){
     $("invNote").textContent = inv.note||"";
     $("invClasses").innerHTML = `<tr><td class="empty">Choose a location if you want one, then press "Read inventory".</td></tr>`;
@@ -5041,7 +5047,7 @@ function renderInventory(){
   const NEXT = {neg: "Post the missing receipt or check transfers", zero: "Validate the unit cost", "Non-moving": "Provision review", "Slow-moving": "Rebalance or use first", "Monitor": "Watch"};
   const rows = inv.negative.slice(0,10).map(i => ({i, issue: "Negative stock", next: NEXT.neg, cls: "up"}))
     .concat(inv.zero_cost.slice(0,6).map(i => ({i, issue: "Zero cost", next: NEXT.zero})))
-    .concat(inv.risk.slice(0,30).map(i => ({i, issue: `${i.class}${i.still_days!=null?` · ${i.still_days}d`:""}`, next: NEXT[i.class]||""})));
+    .concat(inv.risk.slice(0,30).map(i => ({i, issue: `${i.class}${i.still_days!=null?` · ${i.still_days}d`:""}${i.recent_receipt?" · received in the window":""}`, next: NEXT[i.class]||""})));
   $("invRisk").innerHTML = `<tr><th>Item</th><th class="num">Issue</th><th class="num">Quantity</th><th class="num">Value ${data.meta.currency}</th><th class="num">Next step</th></tr>` +
     (rows.length ? rows.map(r=>`<tr><td class="name">${esc(r.i.description||r.i.item)} <span class="meta">${esc(r.i.item)}${r.i.category?" · "+esc(r.i.category):""}</span></td>
       <td class="num">${esc(r.issue)}</td><td class="num ${r.cls||""}">${fmt(r.i.quantity, r.i.quantity%1?2:0)}</td>
@@ -9832,8 +9838,8 @@ function renderStockSummary(){
     ["ssKpis","ssLoc","ssAcc"].forEach(id => $(id).innerHTML = ""); return;
   }
   const t = ss.totals, d = ss.dio, th = data.settings.thresholds;
-  const inv = data.inventory||{}, prov = inv.loaded ? inv.provision : null;
-  const risk = inv.loaded ? inv.classes.filter(c=>c.class==="Slow-moving"||c.class==="Non-moving") : [];
+  const inv = data.inventory||{}, ok = inv.loaded && inv.available !== false, prov = ok ? inv.provision : null;
+  const risk = ok ? inv.classes.filter(c=>c.class==="Slow-moving"||c.class==="Non-moving") : [];
   const riskVal = risk.reduce((a,c)=>a+c.value,0);
   const worst = ss.accounts.filter(a => a.found).sort((a,b) => Math.abs(b.difference)-Math.abs(a.difference))[0];
   const diffBad = Math.abs(t.difference) >= th.inventory_difference;
@@ -9846,7 +9852,7 @@ function renderStockSummary(){
     kpi("Days of inventory", d.state==="ok" ? `${fmt(d.days,1)} days` : d.state==="under_validation" ? "Validation" : "Not configured",
         d.state==="ok" ? `${fmt(d.daily_cogs)} ${C} COGS / day` : d.state==="under_validation" ? `COGS nets to ${fmt(d.cogs)} over ${d.cogs_days} days` : "Set the inventory accounts in Settings",
         d.state==="ok" ? "" : "warn"),
-    kpi("Slow / non-moving", inv.loaded ? fmt(riskVal) : "Review list", inv.loaded ? `${C} · ${fmt(risk.reduce((a,c)=>a+c.items,0))} items` : "Classification below"),
+    kpi("Slow / non-moving", ok ? fmt(riskVal) : "Review list", ok ? `${C} · ${fmt(risk.reduce((a,c)=>a+c.items,0))} items` : "Classification below"),
     kpi("Proposed provision", prov ? fmt(prov.total) : "Not posted", prov ? `${C} · ${prov.lines.map(l=>`${esc(l.class.replace("-moving",""))} ${fmt(l.rate)}%`).join(" · ")} · not posted` : "Rates in Settings"),
     kpi("Negative stock", `${fmt(t.negative_locations)} location${t.negative_locations===1?"":"s"}`, `${fmt(ss.locations.reduce((a,r)=>a+r.negative_items,0))} items · ${fmt(t.negative_value)} ${C}`, t.negative_locations ? "up" : ""),
   ].join("");
