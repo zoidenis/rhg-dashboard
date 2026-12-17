@@ -201,7 +201,9 @@ def dashboard(company, week, location, mode="week", wait=FIRST_WAIT):
             return held[1]
         building = key in _dash_building
         failed = _dash_failed.get(key)
-        if not building and (held or not failed or time.time() - failed[0] > 30):
+        # after a failed read, wait before the next one even while older figures are held (audit R21): every
+        # request of every open screen started a new read of Business Central
+        if not building and (not failed or time.time() - failed[0] > (60 if held else 30)):
             _dash_building.add(key)
             _dash_failed.pop(key, None)
             building = True
@@ -211,6 +213,8 @@ def dashboard(company, week, location, mode="week", wait=FIRST_WAIT):
         payload = dict(held[1])
         payload["meta"] = {**payload["meta"], "serving": "held figures, refreshing now",
                            "held_seconds": int(age)}
+        if failed:
+            payload["meta"]["refresh_error"] = str(failed[1])[:200]
         return payload
     started = time.time()
     while wait is None or time.time() - started < wait:
@@ -390,6 +394,13 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
     if first["cur"][1]:
         raise first["cur"][1]
     cur = first["cur"][0]
+    # a source that could not be read is said, never shown as zero (audit R06, 17 Dec 2026)
+    partial = []
+
+    def missing(name, exc):
+        partial.append({"source": name, "error": str(exc)[:200]})
+    if first["prev"][1]:
+        missing("the comparison period", first["prev"][1])
     prev = first["prev"][0] if not first["prev"][1] else {"rows": [], "checked_at": time.time(),
                                                           "new_since_last": 0}
     # the locations this read is for: a person's set, or the one chosen above, or None for the whole company. Every
@@ -400,6 +411,9 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         cur = dict(cur, rows=[r for r in cur["rows"] if _in_scope(only, r.get("Location_Code"))])
         prev = dict(prev, rows=[r for r in prev["rows"] if _in_scope(only, r.get("Location_Code"))])
     data = analytics.build(cur["rows"], prev["rows"], location or None)
+    if first["prev"][1]:
+        # with no comparison period every large item would read as "new": no comparison exception is raised
+        data["exceptions"] = [e for e in data.get("exceptions") or [] if e.get("type") not in ("new", "missing", "price")]
     # Location intelligence (Overview): every location's purchase figures, on the all-locations read
     data["by_location"] = analytics.by_location(cur["rows"], prev["rows"]) if not location else None
 
@@ -425,6 +439,8 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         if first["vcur"][1]:
             raise first["vcur"][1]
         vcur = first["vcur"][0]
+        if first["vprev"][1]:
+            missing("the comparison period's supplier invoices", first["vprev"][1])
         vprev = first["vprev"][0] if not first["vprev"][1] else {"rows": []}
         split_docs = 0
         v_named = vcur["rows"]              # the vendor of each document, for naming it (never its amount)
@@ -476,12 +492,11 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
                     return registers[i]["user"]
                 return ""
         docs = operations.documents(ve_cur, suppliers, lookup)
-        try:
-            po_rows = first["po"][0] if not first["po"][1] else []
-        except BCError as exc:
-            po_rows, po_error = [], str(exc)
-        else:
-            po_error = None
+        # an order list that could not be read was taken as no open orders: po_error stayed empty, so the
+        # daily run could close the orders' exceptions as resolved (audit R06)
+        po_rows, po_error = (first["po"][0] or [], None) if not first["po"][1] else ([], str(first["po"][1])[:300])
+        if po_error:
+            missing("the open purchase orders", po_error)
         pos = operations.purchase_orders(po_rows, settings)
         if scope is not None:
             pos = [p for p in pos if _in_scope(scope, p.get("location"))]
@@ -628,6 +643,8 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         prev_items = operations.item_averages(prev["rows"] if not location else
                                               [r for r in prev["rows"] if r.get("Location_Code") == location])
         free_text = []
+        if first["lines"][1]:
+            missing("the purchase order lines (free-text lines)", first["lines"][1])
         for l in (first["lines"][0] or []) if not first["lines"][1] else []:
             if scope is not None and not _in_scope(scope, l.get("Location_Code")):
                 continue
@@ -684,6 +701,7 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
     if "error" not in ops:
         data["brief"] = brief.build(data, inv_data, ops, settings, meta, len(operations.DATA_GAPS))
     meta["query_ms"] = int((time.time() - t0) * 1000)
+    meta["partial"] = partial
     data["meta"] = meta
 
     # the drill-down no longer reads the last result built by anyone: it asks for the read of the company, period

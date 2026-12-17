@@ -84,6 +84,35 @@ class DashboardScope(unittest.TestCase):
         self.assertEqual(sorted(d["register"]), ["SECRET-B", "only-A"])
 
 
+class SourcesThatFail(unittest.TestCase):
+    """A source that could not be read is said, never shown as zero (audit R06)."""
+    def setUp(self):
+        DashboardScope.setUp(self)
+
+    def test_order_list_failure_is_an_error_not_zero_orders(self):
+        server.client.purchase_order_list.side_effect = server.BCError("PurchaseOrderList unavailable")
+        d = server._dashboard_build("SALT", D, "", "week", remember=False)
+        self.assertIn("PurchaseOrderList", d["operations"]["po_error"])
+        self.assertIn("the open purchase orders", [x["source"] for x in d["meta"]["partial"]])
+
+    def test_comparison_failure_raises_no_new_item_exceptions(self):
+        def rows_prev_fails(company, a, b, max_age, kind="value"):
+            if a < date(2026, 12, 7):
+                raise server.BCError("timeout")
+            return rows(company, a, b, max_age, kind)
+        with mock.patch.object(server, "period_rows", rows_prev_fails), \
+                mock.patch.object(server.config, "EXCEPTION_SPEND", 10.0):
+            d = server._dashboard_build("SALT", D, "", "week", remember=False)
+            with mock.patch.object(server, "period_rows", rows):
+                ok = server._dashboard_build("SALT", D, "", "week", remember=False)
+        self.assertTrue(ok["exceptions"] is not None)
+        self.assertEqual([e for e in d["exceptions"] if e["type"] in ("new", "missing", "price")], [])
+        self.assertIn("the comparison period", [x["source"] for x in d["meta"]["partial"]])
+
+    def test_all_read(self):
+        self.assertEqual(server._dashboard_build("SALT", D, "", "week", remember=False)["meta"]["partial"], [])
+
+
 class DrillOwnRead(unittest.TestCase):
     """The pop-up reads the company, period and location of its own screen, not the last result built by anyone
     (audit R12)."""

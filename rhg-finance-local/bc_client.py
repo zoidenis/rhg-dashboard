@@ -187,13 +187,20 @@ class BCClient:
         marker = localdb.period_loaded(kind, company, date_from, date_to)
         if stored and marker:
             highest = max((r.get("Entry_No") or 0 for r in stored), default=0)
+            failed = False
             try:
                 newer = [r for r in producer(highest) if (r.get("Entry_No") or 0) > highest]
             except BCError:
-                newer = []
+                newer, failed = [], True
             if newer:
                 localdb.store(kind, company, newer)
                 stored.extend(newer)
+            if failed:
+                # the entries held are served, but the period is not marked as read now and is asked again within a
+                # minute; it was marked read, so a failed top-up looked like a complete one (audit R06, 17 Dec 2026)
+                with self._lock:
+                    self._cache[key] = (time.time() - 240, stored)
+                return stored
             localdb.mark_period(kind, company, date_from, date_to, len(stored))
             rows = stored
         else:

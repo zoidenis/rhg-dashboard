@@ -1870,6 +1870,13 @@ async function load(manual){
     data = j; refreshSec = j.meta.refresh_seconds || 30;
     $("banner").style.display = "none";
     render();
+    // a source that could not be read is said, never shown as zero; held figures say their age (audit R06, R21)
+    const warn = [];
+    if ((j.meta.partial || []).length)
+      warn.push(`Not read from Business Central: ${j.meta.partial.map(x => x.source).join("; ")}. These figures are left out, not zero, and nothing is compared against them.`);
+    if (j.meta.refresh_error)
+      warn.push(`These figures are ${fmt(Math.round((j.meta.held_seconds || 0) / 60))} min old: the latest read failed (${j.meta.refresh_error}).`);
+    if (warn.length) { $("banner").textContent = warn.join(" "); $("banner").style.display = "block"; }
   }catch(e){
     $("banner").textContent = "Couldn't refresh from Business Central: " + e.message + " The last good numbers stay on screen; retrying automatically.";
     $("banner").style.display = "block";
