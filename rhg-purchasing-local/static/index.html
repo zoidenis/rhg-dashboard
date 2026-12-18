@@ -344,6 +344,8 @@ td.num,th.num{text-align:right}
 }
 
 .foot{color:var(--sub);font-size:12px;line-height:1.6;margin-top:22px}
+.rhg-bars .row.clickable{cursor:pointer;border-radius:6px}.rhg-bars .row.clickable:hover{background:rgba(127,127,127,.08)}
+.rhg-bars .row.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* Overview → Location intelligence */
 .ov-tabs{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;margin-bottom:14px;width:max-content;max-width:100%}
 .ov-tabs button{border:0;background:transparent;padding:7px 14px;border-radius:8px;cursor:pointer;color:var(--sub);font-weight:600;font:inherit}
@@ -1585,6 +1587,7 @@ tr.pr-late td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 </div>
 
 <script src="pulse.js"></script><!-- the shared pop-ups, Back and small charts -->
+<script src="locdialog.js"></script><!-- the shared location dialog (Purchasing first here) -->
 <script>
 const $ = id => document.getElementById(id);
 // ---------- Export: every export of the tower as Excel or PDF, or sent by email ----------
@@ -2010,7 +2013,7 @@ function render(){
   { const R = Object.values(data.register || {}); $("regCount").textContent = R.filter(x => x.overdue).length || R.length; }
 
   renderDaily(); renderMini(); renderBars("topSpend", data.top_spend.slice(0,10).map(t => ({l:t.desc||t.item_no, v:t.cost, p:t.prev_cost})));
-  renderBars("byLoc", data.locations.slice(0,12).map(t => ({l:t.code, v:t.cur, p:t.prev})));
+  renderBars("byLoc", data.locations.slice(0,12).map(t => ({l:t.code, v:t.cur, p:t.prev, open: t.code && t.code !== "?" ? `purloc|${t.code}` : ""})));
   renderOvExceptions(); renderOvPostings(); bindGotoViews($("v-overview"));
   renderMovers(); renderSpreads(); renderExceptions(); renderPostings(); renderContracts(); renderInvoices(); renderUsers();
   renderBrief(); renderLive(); renderReqs(); renderPOs(); renderContract(); renderQuality(); renderSuppliers(); if ($("v-items").classList.contains("on")) ihLoad(false); renderGaps(); renderSettings();
@@ -2066,7 +2069,7 @@ function renderMini(){
 
 function renderBars(id, rows){
   const max = Math.max(1, ...rows.map(r => Math.max(r.v, r.p||0)));
-  $(id).innerHTML = rows.length ? rows.map(r => `<div class="row" title="${esc(r.l)}: ${fmt(r.v)} ${CUR} this period, ${fmt(r.p||0)} in the comparison">
+  $(id).innerHTML = rows.length ? rows.map(r => `<div class="row${r.open ? " clickable" : ""}" title="${esc(r.l)}: ${fmt(r.v)} ${CUR} this period, ${fmt(r.p||0)} in the comparison"${r.open ? ` data-pulse="${esc(r.open)}" role="button" tabindex="0" aria-label="${esc(r.l)}: the location dialog"` : ""}>
     <div class="lbl">${esc(r.l)}</div>
     <div class="pair"><i style="width:${Math.max(0,r.v)/max*100}%"></i><i style="width:${Math.max(0,r.p||0)/max*100}%"></i></div>
     <div class="amt">${fmt(r.v)}</div></div>`).join("") : '<div class="empty">Nothing to show yet.</div>';
@@ -4936,13 +4939,26 @@ function plDraw(code, j){
 document.addEventListener("click", e => {
   const c = e.target.closest("[data-plclose]"); if (c) { $("plBd").classList.remove("show"); return; }
   const f = e.target.closest("[data-plopen]"); if (f) { $("plBd").classList.remove("show"); $("location").value = f.dataset.plopen; plShowTab("overview"); load(true); return; }
-  const s = e.target.closest("[data-plloc]"); if (s) { plOpen(s.dataset.plloc); return; }
+  const s = e.target.closest("[data-plloc]"); if (s) { purLoc(s.dataset.plloc); return; }
   if (e.target === $("plBd")) $("plBd").classList.remove("show");
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && $("plBd").classList.contains("show")) { $("plBd").classList.remove("show"); return; }
-  if ((e.key === "Enter" || e.key === " ") && e.target.dataset && e.target.dataset.plloc) { e.preventDefault(); plOpen(e.target.dataset.plloc); }
+  if ((e.key === "Enter" || e.key === " ") && e.target.dataset && e.target.dataset.plloc) { e.preventDefault(); purLoc(e.target.dataset.plloc); }
 });
+// ---------- one dialog per location (design standard v1.3): Spend by location and Location intelligence open the shared
+// location dialog (locdialog.js) with Purchasing first, for the company, dates and comparison of the figures in view (a
+// last successful read included). Its Finance, Sales and Inventory sections open the same dialog in the Finance tower.
+function purCtx(from){
+  const m = (data && data.meta) || {}, q = new URLSearchParams(shownQ || params());
+  return {from, company: m.company || q.get("company") || $("company").value, a: (m.current || [])[0], b: (m.current || [])[1],
+    cmp: m.prior || null, mode: m.mode || "", compare: m.compare || "", currency: m.currency || CUR,
+    held: !!shownQ && shownQ !== params()};
+}
+const purLoc = code => locOpen({bc: code, from: "purchasing", name: plName(code) || code});
+Pulse.on("purloc", code => purLoc(code));
+ldConfig({reg: "/finance/api/locations/registry", pur: "/api/location/purchases", fin: "/finance/", ctx: purCtx,
+  canPur: () => true, detail: code => plOpen(code)});
 // ---------- Buying → Purchasing charts: spend by location, price above the contract, suppliers by share (Pareto) ----------
 const pcSp = t => `<span>${esc(t)}</span>`;
 const pcK = (l, v, s, c) => `<div class="card kpi"><div class="l">${pcSp(l)}</div><div class="v ${c || ""}">${v}</div><div class="s">${s}</div></div>`;

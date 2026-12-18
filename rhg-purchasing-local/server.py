@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
 import analytics
+import locpur
 import xlsxpdf
 import xlsxtable
 import exportmail
@@ -88,6 +89,7 @@ STATIC_FILES = {"brand.css": "text/css; charset=utf-8", "logo.svg": "image/svg+x
                 "select.css": "text/css; charset=utf-8",
                 "tables.js": "application/javascript; charset=utf-8",
                 "pulse.js": "application/javascript; charset=utf-8",
+                "locdialog.js": "application/javascript; charset=utf-8",   # the shared location dialog (v1.3)
                 "layout.js": "application/javascript; charset=utf-8",
                 "login.html": "text/html; charset=utf-8"}
 client = BCClient()
@@ -1623,7 +1625,9 @@ ACCESS_FREE = {"/api/session", "/api/logout", "/api/password", "/api/health", "/
                "/api/register", "/api/register/update"}
 # read for one location (the "location" parameter) by a person limited to some locations of the company
 ACCESS_ONE_LOCATION = {"/api/dashboard", "/api/streams", "/api/comparisons", "/api/savings", "/api/savings/pdf",
-                       "/api/savings/xlsx", "/api/stock", "/api/report"}
+                       "/api/savings/xlsx", "/api/stock", "/api/report",
+                       # the Purchasing section of the shared location dialog: one location of theirs (v1.3)
+                       "/api/location/purchases"}
 # read without a location by a person limited to some locations: all of theirs together, built from their entries
 # only (the Location intelligence screens, Live operations, the Action center, Supplier performance)
 ACCESS_SCOPE_SET = {"/api/dashboard", "/api/streams", "/api/comparisons", "/api/report", "/api/suppliers/locations",
@@ -2540,6 +2544,17 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(200, font.read_bytes(), "font/woff2")
                 else:
                     self._send(404, {"error": "Font not installed"})
+            elif url.path == "/api/location/purchases":
+                # the shared location dialog (Purchasing, Finance, Sales, Inventory): one location's purchases for the
+                # dates in view, from what is held; read=1 reads what is missing in the background
+                company = q.get("company") or config.BC_COMPANY
+                code = (q.get("location") or "").strip()
+                if not code:
+                    self._send(400, {"error": "Choose a location."})
+                    return
+                a, b, va, vb = locpur.dates(q)
+                self._send(200, locpur.build(company, code, a, b, va, vb, company_currency(company), client, period_rows,
+                                             heavy_read, q.get("read") == "1"))
             elif url.path == "/api/dashboard":
                 d = dashboard(q.get("company") or config.BC_COMPANY, q.get("week"), self._scope_set or q.get("location"),
                               mode_of(q))

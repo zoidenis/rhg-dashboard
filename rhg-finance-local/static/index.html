@@ -728,15 +728,8 @@ tr.ps-chg td{background:color-mix(in srgb,var(--accent) 6%,transparent)} tr.ps-c
 .ov-tabs button{border:0;background:transparent;padding:7px 14px;border-radius:8px;cursor:pointer;color:var(--sub);font-weight:600;font:inherit}
 .ov-tabs button.on{background:var(--accent);color:#fff}
 .tab-more{display:inline-flex;flex-shrink:0}
-/* the location dialog of Finance and Sales (v1.1): one section per source, each with its status */
-.ld-sec{margin:0 0 22px}
-.ld-sec > h3{font-size:16px;margin:0 0 8px;padding-top:4px}
-.ld-sec > h3:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
-.ld-st{margin-bottom:10px}
-.pl-pop .ld-nav{display:flex;flex-direction:row;gap:6px;flex-wrap:nowrap}.pl-pop .ld-nav button{white-space:nowrap;flex:none;margin:0}
-@media(max-width:560px){.pl-pop .pl-tiles{grid-template-columns:1fr 1fr}.pl-pop .pl-cols{grid-template-columns:minmax(0,1fr)}
-  .pl-pop .ph{flex-wrap:wrap}.pl-pop .ph .ld-nav{order:10;flex:1 0 100%;overflow-x:auto}
-  .ld-sec .pz-tiles{grid-template-columns:1fr 1fr}.ld-sec .pz-tile .v{font-size:16px}}
+/* the location dialog: its own look is in locdialog.js; Finance's tiles two by two on a phone */
+@media(max-width:560px){.pl-pop .pl-tiles{grid-template-columns:1fr 1fr}.pl-pop .pl-cols{grid-template-columns:minmax(0,1fr)}}
 #slKpis.std-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 .tab-more-list{position:fixed;z-index:85;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:calc(100vw - 16px);background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.2);padding:4px}
 .tab-more-list[hidden]{display:none}
@@ -3339,6 +3332,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
   <div class="scroll"><table id="shItems"></table></div></div></div>
 
 <script src="pulse.js"></script><!-- the shared pop-ups, Back and small charts -->
+<script src="locdialog.js"></script><!-- the shared location dialog (Finance, Sales, Inventory, Purchasing) -->
 <script>
 const $ = id => document.getElementById(id);
 const fmt = (n,d=0) => n==null||isNaN(n) ? "–" : Number(n).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -14133,6 +14127,7 @@ function urlFilters(){
   rangeSync();
 }
 function openFromHash(){
+  if (/^#loc=/.test(location.hash || "")) { ldFromHash(); return; }   // another tower's link to the location dialog (v1.3)
   let v = (location.hash || "").slice(1);
   if (v.includes("/")) {                     // "#view/tab" (pulse home): the view, then its tab
     const [view, tab] = v.split("/").map(decodeURIComponent);
@@ -16994,8 +16989,6 @@ Pulse.places({areas: LOC_AREAS,
 // another place's figures are never shown in its stead. The context (company, period, currency) is that of the figures
 // in view, a last successful read included; the other part is read for the same company and period. The server cuts
 // every answer to the person's companies, locations and role; nothing is written anywhere.
-const LD = {seq: 0, reg: {}, got: {}, st: null};
-const ldUp = x => String(x == null ? "" : x).trim().toUpperCase();
 const ldNorm = q => { const p = new URLSearchParams(q || ""); return ["company", "period", "mode", "compare"].map(k => p.get(k) || "").join("|"); };
 // the company and the period of the figures in view
 function ldCtx(from){
@@ -17041,39 +17034,6 @@ function ldInvOf(ss, code){
     opening_date: ss.opening_date, as_of: ss.as_of, settled: ss.settled, unknown: false,
     missing: (ss.missing_locations || []).some(x => ldUp(x) === c), location: r ? Object.fromEntries(keep.map(k => [k, r[k]])) : null};
 }
-async function ldRegistry(co){
-  if (LD.reg[co]) return LD.reg[co];
-  const j = await readJSON(await fetch("/api/locations/registry?company=" + encodeURIComponent(co)));
-  if (j.error) throw new Error(j.error);
-  return (LD.reg[co] = j.locations || []);
-}
-// the place: its key in each area (Simphony reference, BC department, BC location code). The key it was opened by is its
-// own; the other two come from its one registry row. No row: not configured. More than one row, or a key another row
-// shares: the link is not clear, and no other place's figures are shown in its stead.
-const LD_F = {ref: r => r.ref, dept: r => r.dept || r.bc, bc: r => r.bc};
-const LD_KL = {ref: "Simphony reference", dept: "BC department", bc: "BC location"};
-function ldIdentity(reg, o){
-  const kind = o.ref ? "ref" : o.bc ? "bc" : "dept", own = o[kind] || "";
-  const same = (r, k, v) => !!v && ldUp(LD_F[k](r)) === ldUp(v), nm = r => r.name || r.ref || r.bc || r.dept;
-  const rows = reg.filter(r => same(r, kind, own)), keys = {};
-  ["ref", "dept", "bc"].forEach(k => {
-    if (k === kind) keys[k] = {v: own, state: "own"};
-    else if (!rows.length) keys[k] = {v: "", state: "none"};
-    else if (rows.length > 1) keys[k] = {v: "", state: "unclear", why: "rows", others: rows.map(nm)};
-    else {
-      const r = rows[0], v = LD_F[k](r) || "", sh = v ? reg.filter(x => x !== r && same(x, k, v)) : [];
-      keys[k] = !v ? {v: "", state: "none"} : sh.length ? {v, state: "unclear", why: "shared", others: sh.map(nm)} : {v, state: "linked"};
-    }
-  });
-  const name = rows.length === 1 ? rows[0].name || o.name || own : o.name || (rows.length > 1 ? rows.map(nm).join(" / ") : own);
-  return {kind, keys, state: "linked", name, ref: keys.ref.v, dept: keys.dept.v, bc: keys.bc.v};
-}
-// why a section shows no figures for an unclear link ("" when the link is clear)
-function ldUnclear(id, k){
-  const K = id.keys && id.keys[k]; if (!K || K.state !== "unclear") return "";
-  return K.why === "shared" ? `${LD_KL[k]} ${K.v} is also linked to ${K.others.join(", ")}: its figures are not this location's alone, so they are not shown.`
-    : `${LD_KL[id.kind]} ${id.keys[id.kind].v} is linked to ${K.others.length} places in the registry (${K.others.join(", ")}): none is shown in its place.`;
-}
 // a part read for the dialog (or the screen's own read, when it is the same company and period); a read still running
 // is asked again while the dialog is open
 async function ldRead(kind, q, seq){
@@ -17105,26 +17065,7 @@ async function ldRead(kind, q, seq){
     if (seq !== LD.seq || !document.querySelector(".pl-bd.show .ld-sec")) return null;
   }
 }
-async function locOpen(o){
-  const seq = ++LD.seq, ctx = ldCtx(o.from);
-  const st = LD.st = {seq, o, ctx, id: {name: o.name || o.ref || o.dept || o.bc, ref: o.ref || "", dept: o.dept || "", bc: o.bc || "", state: "reading"},
-    fin: {reading: true}, sal: {reading: true}, inv: {reading: true}, drawn: false};
-  ldDraw(false);
-  try { st.id = ldIdentity(await ldRegistry(ctx.company), o); }
-  catch (e) { st.id = Object.assign(st.id, {state: "unread", error: e.message}); }
-  if (seq !== LD.seq) return;
-  ldDraw(true);
-  const part = async (k, q) => {
-    try { const d = await ldRead(k, q, seq); if (d && seq === LD.seq) st[k] = {d}; }
-    catch (e) { if (seq === LD.seq) st[k] = {error: e.message}; }
-    if (seq === LD.seq) ldDraw(true);
-  };
-  const bc = st.id.keys && st.id.keys.bc;
-  await Promise.all([part("fin", ldFinQ(ctx)), part("sal", ldSalQ(ctx)),
-    bc && bc.v && bc.state !== "unclear" ? part("inv", ldInvQ(ctx, bc.v)) : Promise.resolve()]);
-}
-// ---- the sections
-function ldStatus(list){ const el = document.createElement("div"); Pulse.std.status(el, list); return `<div class="std-status ld-st" role="status">${el.innerHTML}</div>`; }
+// ---- the sections this tower draws (locdialog.js draws the frame, the links and Purchasing)
 function ldFin(st){
   const id = st.id, f = st.fin, dept = id.dept;
   const head = (state, label, note, at) => ldStatus([{name: "Business Central", state, label, note, at}]);
@@ -17192,26 +17133,15 @@ function ldInv(st){
     {l: "Items with stock", v: fmt(r.items), s: r.no_cost_items ? `${fmt(r.no_cost_items)} at zero cost` : "all with a cost"},
     {l: "Negative items", v: fmt(r.negative_items), s: r.negative_items ? `${fmt(r.negative_value)} ${esc(C)}` : "none", cls: r.negative_items ? "up" : ""}]);
 }
-function ldDraw(again){
-  const st = LD.st; if (!st) return;
-  const c = st.ctx, id = st.id, order = {sales: ["sal", "fin", "inv"], inventory: ["inv", "fin", "sal"]}[c.from] || ["fin", "sal", "inv"];
-  const T = {fin: "Finance · Business Central", sal: "Sales · Oracle Simphony", inv: "Inventory · Business Central"};
-  const N = {fin: "Finance", sal: "Sales", inv: "Inventory"}, SEC = {fin: ldFin, sal: ldSal, inv: ldInv};
-  const ids = [id.ref ? `Simphony ${id.ref}` : "", id.dept ? `BC department ${id.dept}` : "", id.bc ? `BC location ${id.bc}` : ""].filter(Boolean).join(" · ");
-  const sub = `<span data-no-i18n>${esc(c.company)} · ${esc(Pulse.std.range(c.a, c.b))}${c.cmp ? ` ${Pulse.std.lang() === "sq" ? "kundrejt" : "vs"} ${esc(Pulse.std.range(c.cmp[0], c.cmp[1]))}` : ""} · ${esc(c.currency)}</span>`
-    + (ids ? ` · ${esc(ids)}` : "") + (c.held ? ` · <span class="std-part">Last successful read</span>` : "");
-  const sec = k => `<section class="ld-sec" id="ld-${k}" aria-labelledby="ld-${k}-h"><h3 id="ld-${k}-h" tabindex="-1">${T[k]}</h3>${SEC[k](st)}</section>`;
-  Pulse.pop({title: esc(id.name || "Location"), label: id.name || "Location", sub, replace: again && st.drawn,
-    focus: again ? null : `#ld-${order[0]}-h`,
-    actions: `<nav class="ld-nav" aria-label="Sections">${order.map(k => `<button type="button" class="close" data-ldgo="${k}">${N[k]} ›</button>`).join("")}</nav>`,
-    body: order.map(sec).join("")});
-  st.drawn = true;
-}
-document.addEventListener("click", e => {
-  const b = e.target.closest("[data-ldgo]"); if (!b) return;
-  const h = document.getElementById(`ld-${b.dataset.ldgo}-h`); if (!h) return;
-  h.scrollIntoView({block: "start", behavior: "smooth"}); h.focus({preventScroll: true});
-});
+// the dialog in this tower: its three sections, the figures in view and where Purchasing answers (another tower: its
+// address is written whole here, nginx rewrites only this tower's own "/api/")
+ldConfig({reg: "/api/locations/registry", pur: "/purchasing/api/location/purchases", fin: "/finance/", ctx: ldCtx,
+  canPur: () => !!me && (me.permissions || []).includes("purchasing.view"),
+  sections: {
+    fin: {draw: ldFin, read: (st, seq) => ldRead("fin", ldFinQ(st.ctx), seq)},
+    sal: {draw: ldSal, read: (st, seq) => ldRead("sal", ldSalQ(st.ctx), seq)},
+    inv: {draw: ldInv, read: (st, seq) => { const bc = st.id.keys && st.id.keys.bc;
+      return bc && bc.v && bc.state !== "unclear" ? ldRead("inv", ldInvQ(st.ctx, bc.v), seq) : null; }}}});
 locRegLoad();
 </script>
 <script src="tables.js"></script>

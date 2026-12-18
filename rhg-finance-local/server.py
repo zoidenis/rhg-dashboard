@@ -121,6 +121,7 @@ STATIC_FILES = {"brand.css": "text/css; charset=utf-8", "logo.svg": "image/svg+x
                 "select.css": "text/css; charset=utf-8",
                 "tables.js": "application/javascript; charset=utf-8",
                 "pulse.js": "application/javascript; charset=utf-8",
+                "locdialog.js": "application/javascript; charset=utf-8",   # the shared location dialog (v1.3)
                 "layout.js": "application/javascript; charset=utf-8",
                 "recipients.js": "application/javascript; charset=utf-8",
                 "login.html": "text/html; charset=utf-8"}

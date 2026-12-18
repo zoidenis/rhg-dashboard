@@ -55,14 +55,39 @@ def slim(row):
             for k, v in row.items() if not k.startswith("@odata")}
 
 
-def rows(kind, company, date_from, date_to):
-    """Everything stored for this period, oldest entry first (slim rows, made one at a time)."""
+def rows(kind, company, date_from, date_to, keep=None):
+    """Everything stored for this period, oldest entry first (slim rows, made one at a time). keep: a test on each
+    row, so a read of one location of a long period holds only that location's rows in memory."""
     with _lock:
         cur = _connect().execute(
             "SELECT payload FROM entries WHERE kind=? AND company=? "
             "AND posting_date >= ? AND posting_date <= ? ORDER BY entry_no",
             (kind, company, date_from, date_to))
-        return [slim(json.loads(r[0])) for r in cur]
+        out = []
+        for r in cur:
+            row = json.loads(r[0])
+            if keep is None or keep(row):
+                out.append(slim(row))
+        return out
+
+
+def covered(kind, company, date_from, date_to):
+    """When every day of date_from..date_to (ISO) has been read whole into this file: the time the part holding the
+    last day was read, or None when a day of it never was. Nothing is asked of Business Central."""
+    with _lock:
+        found = _connect().execute(
+            "SELECT date_from, date_to, loaded_at FROM periods WHERE kind=? AND company=? AND date_to >= ? "
+            "AND date_from <= ? ORDER BY date_from", (kind, company, date_from, date_to)).fetchall()
+    from datetime import date, timedelta
+    day, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
+    for a, b, loaded in found:
+        a, b = date.fromisoformat(a), date.fromisoformat(b)
+        if a > day:
+            break                                   # a day between the parts read was never read
+        if b >= end:
+            return loaded
+        day = max(day, b + timedelta(days=1))
+    return None
 
 
 def max_entry(kind, company, date_from=None, date_to=None):
