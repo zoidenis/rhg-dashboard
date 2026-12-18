@@ -17,6 +17,8 @@ import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
+import zlib
+from itertools import islice
 import contextvars
 import threading
 import time
@@ -29,6 +31,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
 import analytics
 import locpur
+import rowstream
 import xlsxpdf
 import xlsxtable
 import exportmail
@@ -166,8 +169,12 @@ def in_parallel(jobs, workers=6):
 def period_rows(company, c_from, c_to, max_age, kind="value"):
     """Reads a date range from BC, split into monthly chunks for long periods.
     Settled months are cached for a day; only the current one is refreshed often."""
+    if (c_to - c_from).days > 31:
+        # a long period (a quarter, a year to date) is a stream of the local file, never a list of every entry: the
+        # Supplier performance, the streams, the comparisons and the drill-downs read it as the summary does (R05)
+        return period_stream(company, c_from, c_to, max_age, kind)
     today = date.today()
-    chunks = _month_chunks(c_from, c_to) if (c_to - c_from).days > 31 else [(c_from, c_to)]
+    chunks = [(c_from, c_to)]
     rows, checked, new = [], 0.0, 0
     for a, b in chunks:
         age = max_age if b >= today - timedelta(days=1) else 86400
@@ -176,6 +183,22 @@ def period_rows(company, c_from, c_to, max_age, kind="value"):
         checked = max(checked, item["checked_at"])
         new += item.get("new_since_last", 0)
     return {"rows": rows, "checked_at": checked or time.time(), "new_since_last": new}
+
+
+def period_stream(company, c_from, c_to, max_age, kind="value", locations=None):
+    """period_rows() for the long reads (R05): the same chunks read the same way (page by page into the local file),
+    then handed over as a stream from the file (rowstream.Rows) instead of a list. locations: the read cut to these
+    codes in SQLite (a person or a screen limited to some locations)."""
+    today = date.today()
+    chunks = _month_chunks(c_from, c_to) if (c_to - c_from).days > 31 else [(c_from, c_to)]
+    checked, new = 0.0, 0
+    for a, b in chunks:
+        age = max_age if b >= today - timedelta(days=1) else 86400
+        item = cache.ensure(company, a.isoformat(), b.isoformat(), age, kind=kind)
+        checked = max(checked, item["checked_at"])
+        new += item.get("new_since_last", 0)
+    return {"rows": rowstream.Rows(kind, company, [(a.isoformat(), b.isoformat()) for a, b in chunks], locations),
+            "checked_at": checked or time.time(), "new_since_last": new}
 
 
 # ---------------------------------------------------------------- one long read at a time (audit R05, 17 Dec 2026)
@@ -190,29 +213,74 @@ MAX_HEAVY_WAITING = 4
 _heavy_lock = threading.RLock()            # re-entrant: a build that starts another in the same thread goes on
 _heavy_waiting = [0]
 _heavy_count_lock = threading.Lock()
+_heavy_local = threading.local()           # how deep this thread is inside heavy_read (re-entry counts once)
+# what /api/health shows of the long reads (R05): running now and the most at once, started, waiting now and the
+# most at once, refused (too many waiting) and given up (waited too long)
+HEAVY = {"running": 0, "max_running": 0, "started": 0, "waiting": 0, "max_waiting": 0, "refused": 0, "timed_out": 0,
+         "what": "", "tag": None}
+
+
+class HeavyBusy(BCError):
+    """A long read that did not get its turn: the screen says it waits (pending, or its last figures), never an
+    error page (R05)."""
 
 
 @contextlib.contextmanager
-def heavy_read(week, mode, what="this period"):
+def heavy_read(week, mode, what="this period", tag=None):
     a, b = _period(week, mode)[:2]
-    if (b - a).days <= HEAVY_DAYS:
-        yield
+    depth = getattr(_heavy_local, "depth", 0)
+    if (b - a).days <= HEAVY_DAYS or depth:
+        if depth:
+            _heavy_local.depth = depth + 1
+            try:
+                yield
+            finally:
+                _heavy_local.depth = depth
+        else:
+            yield
         return
     with _heavy_count_lock:
         if _heavy_waiting[0] >= MAX_HEAVY_WAITING:
-            raise BCError(f"Several long periods are being read already; {what} is asked again in a moment.")
+            HEAVY["refused"] += 1
+            raise HeavyBusy(f"Several long periods are being read already; {what} is asked again in a moment.")
         _heavy_waiting[0] += 1
+        HEAVY["waiting"] = _heavy_waiting[0]
+        HEAVY["max_waiting"] = max(HEAVY["max_waiting"], _heavy_waiting[0])
     try:
         got = _heavy_lock.acquire(timeout=HEAVY_WAIT_SECONDS)
     finally:
         with _heavy_count_lock:
             _heavy_waiting[0] -= 1
+            HEAVY["waiting"] = _heavy_waiting[0]
     if not got:
-        raise BCError(f"Another long period is being read; {what} is asked again in a moment.")
+        with _heavy_count_lock:
+            HEAVY["timed_out"] += 1
+        raise HeavyBusy(f"Another long period is being read; {what} is asked again in a moment.")
+    with _heavy_count_lock:
+        HEAVY["running"] += 1
+        HEAVY["started"] += 1
+        HEAVY["max_running"] = max(HEAVY["max_running"], HEAVY["running"])
+        HEAVY["what"], HEAVY["tag"] = what, tag
+    _heavy_local.depth = 1
     try:
         yield
     finally:
-        _heavy_lock.release()
+        _heavy_local.depth = 0
+        with _heavy_count_lock:
+            HEAVY["running"] -= 1
+            HEAVY["what"], HEAVY["tag"] = "", None
+        _heavy_lock.release()          # released on success, failure and cancel alike
+
+
+class Packed:
+    """A large part of a held summary kept as zlib-compressed JSON, opened when asked for (R05)."""
+    __slots__ = ("data",)
+
+    def __init__(self, value):
+        self.data = zlib.compress(json.dumps(value, separators=(",", ":")).encode(), 6)
+
+    def open(self):
+        return json.loads(zlib.decompress(self.data))
 
 
 _dash_cache = {}
@@ -250,7 +318,8 @@ def dashboard(company, week, location, mode="week", wait=FIRST_WAIT):
         failed = _dash_failed.get(key)
         # after a failed read, wait before the next one even while older figures are held (audit R21): every
         # request of every open screen started a new read of Business Central
-        if not building and (not failed or time.time() - failed[0] > (60 if held else 30)):
+        retry_after = 5 if failed and isinstance(failed[1], HeavyBusy) else (60 if held else 30)
+        if not building and (not failed or time.time() - failed[0] > retry_after):
             _dash_building.add(key)
             _dash_failed.pop(key, None)
             building = True
@@ -271,12 +340,21 @@ def dashboard(company, week, location, mode="week", wait=FIRST_WAIT):
         if got:
             return got[1]
         if failed and not building:
+            if isinstance(failed[1], HeavyBusy):
+                break                       # it did not get its turn: pending, and asked again (R05)
             raise failed[1] if isinstance(failed[1], Exception) else BCError(str(failed[1]))
         time.sleep(0.5)
     c_from, c_to, _p0, _p1, _lfl, label = _period(week, mode)
-    return {"pending": True, "period": [c_from.isoformat(), c_to.isoformat()], "label": label,
-            "note": "This period is read from Business Central for the first time, month by month. "
-                    "It is cached once read; the screen asks again on its own."}
+    with _heavy_count_lock:
+        queued = bool(HEAVY["running"]) and HEAVY["tag"] != key
+    out = {"pending": True, "period": [c_from.isoformat(), c_to.isoformat()], "label": label,
+           "note": "This period is read from Business Central for the first time, month by month. "
+                   "It is cached once read; the screen asks again on its own."}
+    if failed and isinstance(failed[1], HeavyBusy) or queued:
+        out["waiting"] = True
+        out["note"] = ("Another long period is being read first; this one follows it. The screen asks again on "
+                       "its own.")
+    return out
 
 
 _sup_jobs, _sup_lock = {}, threading.Lock()
@@ -388,7 +466,7 @@ def _trim_dash(keep=6):
 
 def _refresh_dashboard(key, company, week, location, mode):
     try:
-        with heavy_read(week, mode, "the summary"):
+        with heavy_read(week, mode, "the summary", tag=key):
             out = _dashboard_build(company, week, location, mode)
         with _dash_lock:
             _dash_cache[key] = (time.time(), out)
@@ -396,7 +474,8 @@ def _refresh_dashboard(key, company, week, location, mode):
     except Exception as exc:                                     # noqa: BLE001
         print(f"[{datetime.now():%H:%M:%S}] background refresh failed: {exc}")
         # kept without its traceback: that held the failed build's frames, every row it had read (R05, R21)
-        kept = (BCError if isinstance(exc, BCError) else RuntimeError)(str(exc)[:300])
+        kept = (HeavyBusy if isinstance(exc, HeavyBusy) else BCError if isinstance(exc, BCError)
+                else RuntimeError)(str(exc)[:300])
         with _dash_lock:
             _dash_failed[key] = (time.time(), kept)
     finally:
@@ -439,10 +518,11 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
     currency.set_current(company_currency(company, settings))
 
     first = in_parallel({
-        "cur": lambda: period_rows(company, c_from, c_to, cur_age),
-        "prev": lambda: period_rows(company, p_from, p_to, 600),
-        "vcur": lambda: period_rows(company, c_from, c_to, cur_age, kind="vendor"),
-        "vprev": lambda: period_rows(company, p_from, p_to, 600, kind="vendor"),
+        # the four ledger reads go page by page into the local file and come back as streams of it (R05)
+        "cur": lambda: period_stream(company, c_from, c_to, cur_age),
+        "prev": lambda: period_stream(company, p_from, p_to, 600),
+        "vcur": lambda: period_stream(company, c_from, c_to, cur_age, kind="vendor"),
+        "vprev": lambda: period_stream(company, p_from, p_to, 600, kind="vendor"),
         "po": lambda: client.purchase_order_list(company),
         "prices": lambda: client.price_list(company),
         "requisitions": lambda: client.requisition_lines(company),
@@ -458,15 +538,17 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         partial.append({"source": name, "error": str(exc)[:200]})
     if first["prev"][1]:
         missing("the comparison period", first["prev"][1])
-    prev = first["prev"][0] if not first["prev"][1] else {"rows": [], "checked_at": time.time(),
+    prev = first["prev"][0] if not first["prev"][1] else {"rows": rowstream.ListRows(), "checked_at": time.time(),
                                                           "new_since_last": 0}
     # the locations this read is for: a person's set, or the one chosen above, or None for the whole company. Every
     # source below is cut to it before anything is summed (audit R01, 17 Dec 2026)
     scope = only if only is not None else ({location.upper()} if location else None)
     cur_all, prev_all = cur["rows"], prev["rows"]       # every location: which documents are split across others
     if only is not None:                    # some locations only: everything below is built from their entries
-        cur = dict(cur, rows=[r for r in cur["rows"] if _in_scope(only, r.get("Location_Code"))])
-        prev = dict(prev, rows=[r for r in prev["rows"] if _in_scope(only, r.get("Location_Code"))])
+        cut = lambda rows: rows.where(locations=only) if hasattr(rows, "where") else \
+            [r for r in rows if _in_scope(only, r.get("Location_Code"))]
+        cur = dict(cur, rows=cut(cur["rows"]))       # cut in the query itself (SQLite), before anything is summed
+        prev = dict(prev, rows=cut(prev["rows"]))
     data = analytics.build(cur["rows"], prev["rows"], location or None)
     if first["prev"][1]:
         # with no comparison period every large item would read as "new": no comparison exception is raised
@@ -490,7 +572,7 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         "read_only": True,
     }
 
-    ve_cur = [r for r in cur["rows"] if not location or r.get("Location_Code") == location]
+    ve_cur = cur["rows"].where(lambda r: r.get("Location_Code") == location) if location else cur["rows"]
     inv_data, ops = None, None
     try:
         if first["vcur"][1]:
@@ -516,13 +598,16 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
             split_docs = len({str(r.get("Document_No")) for r in vcur["rows"]
                               if str(r.get("Document_No")) in tc - pc and r.get("Document_Type") == "Invoice"})
             v_named = [dict(r, Amount_LCY=None) for r in vcur["rows"] if str(r.get("Document_No")) in tc]
-            vcur = dict(vcur, rows=[r for r in vcur["rows"] if str(r.get("Document_No")) in pc])
-            vprev = dict(vprev, rows=[r for r in vprev["rows"] if str(r.get("Document_No")) in pp])
+            # the vendor entries of their own invoices only, as a stream of the file (R05)
+            sel = lambda rows, keep: rows.where(lambda r: str(r.get("Document_No")) in keep) if hasattr(rows, "where") \
+                else [r for r in rows if str(r.get("Document_No")) in keep]
+            vcur = dict(vcur, rows=sel(vcur["rows"], pc))
+            vprev = dict(vprev, rows=sel(vprev["rows"], pp))
         registers, reg_status = None, None
-        entries = [r.get("Entry_No") or 0 for r in cur["rows"]]
-        if entries:
+        lo, hi = cur["rows"].entry_range()            # asked of SQLite, not a list of every entry (R05)
+        if lo is not None:
             try:
-                registers, reg_status = client.registers_for(company, min(entries), max(entries))
+                registers, reg_status = client.registers_for(company, lo or 0, hi or 0)
             except BCError as exc:
                 reg_status = {"error": str(exc)}
         else:
@@ -643,8 +728,10 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
                                             suppliers, vendor_names)
         if data.get("by_location") is not None:
             # Supplier performance → Location intelligence / Whole company (sent by /api/suppliers/locations only)
-            data["_supplier_matrix"] = operations.supplier_matrix(
-                ve_cur, suppliers, prev["rows"], operations.supplier_index(vprev["rows"]), catalog)
+            # held packed (zlib of its JSON): a year by location, supplier and item is some 300,000 lines, 20 MB as
+            # Python lists in every summary held, against 3 MB packed; opened only by /api/suppliers/locations (R05)
+            data["_supplier_matrix"] = Packed(operations.supplier_matrix(
+                ve_cur, suppliers, prev["rows"], operations.supplier_index(vprev["rows"]), catalog))
 
         sla = (operations.sla_exceptions(docs, pos, data["movers"], settings, meta)
                + req_exceptions + contract_exceptions)
@@ -709,7 +796,7 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         data["invoices"] = inv_data
 
         prev_items = operations.item_averages(prev["rows"] if not location else
-                                              [r for r in prev["rows"] if r.get("Location_Code") == location])
+                                              analytics._only(prev["rows"], location))
         free_text = []
         if first["lines"][1]:
             missing("the purchase order lines (free-text lines)", first["lines"][1])
@@ -1444,8 +1531,10 @@ def drill(kind, key, company=None, week=None, location="", mode="week"):
     snap = dashboard(company, week, location or "", mode, wait=None)
     snap = snap if isinstance(snap, dict) else {}
     c_from, c_to = _period(week, mode)[:2]
-    rows = [r for r in period_rows(company, c_from, c_to, 600)["rows"]
-            if not location or r.get("Location_Code") == location]
+    rows = period_rows(company, c_from, c_to, 600)["rows"]
+    if location:                    # a stream of the file for a long period (R05): kept a filter, not a list
+        rows = (rows.where(lambda r: r.get("Location_Code") == location) if hasattr(rows, "where")
+                else [r for r in rows if r.get("Location_Code") == location])
     inv = (snap.get("invoices") or {}) if isinstance(snap.get("invoices"), dict) else {}
     ops = snap.get("operations") or {}
     cols, out, title = [], [], kind
@@ -1458,16 +1547,16 @@ def drill(kind, key, company=None, week=None, location="", mode="week"):
                  "Cost (ALL)": round(float(r.get("Cost_Amount_Actual") or 0)
                                      + (float(r.get("Cost_Amount_Expected") or 0)
                                         if r.get("Document_Type") == "Purchase Receipt" else 0), 2),
-                 "Unit cost": r.get("Cost_per_Unit"), "Entry no.": r.get("Entry_No")} for r in filtered][:500]
+                 "Unit cost": r.get("Cost_per_Unit"), "Entry no.": r.get("Entry_No")} for r in islice(filtered, 500)]
 
     if kind in ("purchases", "lines"):
         title, out = "All purchase value entries in the period", line_rows(rows)
     elif kind == "item":
-        title, out = f"Purchase lines for item {key}", line_rows([r for r in rows if r.get("Item_No") == key])
+        title, out = f"Purchase lines for item {key}", line_rows(r for r in rows if r.get("Item_No") == key)
     elif kind == "document":
-        title, out = f"Lines of document {key}", line_rows([r for r in rows if str(r.get("Document_No")) == str(key)])
+        title, out = f"Lines of document {key}", line_rows(r for r in rows if str(r.get("Document_No")) == str(key))
     elif kind == "location":
-        title, out = f"Purchase lines at {key}", line_rows([r for r in rows if r.get("Location_Code") == key])
+        title, out = f"Purchase lines at {key}", line_rows(r for r in rows if r.get("Location_Code") == key)
     elif kind in ("movers", "increases", "decreases"):
         movers = snap.get("movers") or []
         if kind == "increases":
@@ -2598,6 +2687,7 @@ class Handler(BaseHTTPRequestHandler):
                 d = dashboard(q.get("company") or config.BC_COMPANY, q.get("week"), self._scope_set or "",
                               mode_of(q))
                 m = d.get("_supplier_matrix") if isinstance(d, dict) else None
+                m = m.open() if isinstance(m, Packed) else m
                 if isinstance(d, dict) and d.get("pending"):
                     self._send(200, {"pending": True, "note": d.get("note")})
                 elif m is None:
@@ -2893,7 +2983,12 @@ class Handler(BaseHTTPRequestHandler):
                     companies = []
                 self._send(200, dict(recipients.public(), companies=companies, tower="Purchasing"))
             elif url.path == "/api/health":
-                self._send(200, {"ok": True, "bc": config.BC_BASE_URL, "company": config.BC_COMPANY})
+                with _heavy_count_lock:
+                    heavy = dict(HEAVY)
+                with cache.lock:
+                    reads = dict(cache.reads)
+                self._send(200, {"ok": True, "bc": config.BC_BASE_URL, "company": config.BC_COMPANY,
+                                 "heavy": heavy, "reads": reads, "memory_peak_mb": memuse.process_mb()})
             else:
                 self._send(404, {"error": "Not found"})
         except BCError as exc:
@@ -3422,6 +3517,10 @@ def main():
     print(f"RHG Purchasing Control Tower running at {link}")
     print(f"Business Central: {config.BC_BASE_URL}  company: {config.BC_COMPANY}  (read-only)")
     print("Press Ctrl+C to stop.")
+    try:
+        localdb._connect()             # opens the local file at once: a read cut by the last stop is dropped (R05)
+    except Exception as exc:           # noqa: BLE001
+        print(f"local file not opened yet: {exc}")
     threading.Thread(target=_warm_loop, daemon=True).start()
     notifier.start()
     savings_report.Monthly(client, lambda: notifier.companies(), company_currency).start()

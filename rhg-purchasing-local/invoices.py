@@ -100,9 +100,10 @@ def _hour(t):
 
 
 def build(vle_cur, vle_prev, ve_cur, ve_prev, registers=None, register_status=None, location=None):
-    if location:
-        ve_cur = [r for r in ve_cur if r.get("Location_Code") == location]
-        ve_prev = [r for r in ve_prev if r.get("Location_Code") == location]
+    if location:                    # a stream of the local file stays one (R05)
+        one = lambda rows: rows.where(lambda r: r.get("Location_Code") == location) if hasattr(rows, "where") \
+            else [r for r in rows if r.get("Location_Code") == location]
+        ve_cur, ve_prev = one(ve_cur), one(ve_prev)
 
     vc, vp = vendor_summary(vle_cur), vendor_summary(vle_prev)
     docs = _docs(ve_cur)

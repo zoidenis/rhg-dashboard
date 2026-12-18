@@ -7,6 +7,7 @@ refresh light on the BC server.
 """
 from datetime import date, timedelta
 import threading
+import uuid
 import time
 from urllib.parse import quote
 
@@ -162,22 +163,39 @@ class BCClient:
         company = self._canon(company)
         return f"{config.BC_BASE_URL}/Company('{quote(company, safe='')}')/{entity}"
 
-    def _get_all(self, url, params=None):
-        rows = []
+    PAGE_TRIES = 3                       # a page that fails is asked again (the same address) before the read fails
+
+    def pages(self, url, params=None):
+        """The rows of a read, one page of the server's paging at a time (@odata.nextLink): the caller keeps a page,
+        never the whole read (R05). A page that fails is asked again, up to PAGE_TRIES times, by the same address."""
         next_url, next_params = url, params
         while next_url:
-            try:
-                resp = self.session.get(next_url, params=next_params, timeout=config.BC_TIMEOUT)
-            except requests.RequestException as exc:
-                raise BCError(f"Could not reach Business Central at {config.BC_BASE_URL}: {exc}") from exc
-            if resp.status_code == 401:
-                raise BCError("Business Central rejected the login (HTTP 401). Check BC_USERNAME / BC_PASSWORD / BC_AUTH_MODE in .env.")
-            if resp.status_code >= 400:
-                raise BCError(f"Business Central returned HTTP {resp.status_code}: {resp.text[:400]}")
+            for attempt in range(self.PAGE_TRIES):
+                try:
+                    resp = self.session.get(next_url, params=next_params, timeout=config.BC_TIMEOUT)
+                except requests.RequestException as exc:
+                    if attempt + 1 < self.PAGE_TRIES:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    raise BCError(f"Could not reach Business Central at {config.BC_BASE_URL}: {exc}") from exc
+                if resp.status_code == 401:
+                    raise BCError("Business Central rejected the login (HTTP 401). Check BC_USERNAME / BC_PASSWORD / BC_AUTH_MODE in .env.")
+                if resp.status_code >= 500 and attempt + 1 < self.PAGE_TRIES:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                if resp.status_code >= 400:
+                    raise BCError(f"Business Central returned HTTP {resp.status_code}: {resp.text[:400]}")
+                break
             data = resp.json()
-            rows.extend(data.get("value", []))
+            del resp
+            yield data.get("value", [])
             next_url = data.get("@odata.nextLink")
             next_params = None  # nextLink already carries the query
+
+    def _get_all(self, url, params=None):
+        rows = []
+        for page in self.pages(url, params):
+            rows.extend(page)
         return rows
 
     def count(self, company, entity, flt=None):
@@ -222,6 +240,17 @@ class BCClient:
         if kind == "vendor":
             return self.vendor_entries(company, date_from, date_to, after_entry_no)
         return self.purchase_entries(company, date_from, date_to, after_entry_no)
+
+    def fetch_pages(self, kind, company, date_from, date_to, after_entry_no=None):
+        """fetch(), a page at a time (the same filters and fields)."""
+        flt = f"Posting_Date ge {date_from} and Posting_Date le {date_to}"
+        if kind != "vendor" and config.BC_PURCHASE_FILTER:
+            flt += f" and {config.BC_PURCHASE_FILTER}"
+        if after_entry_no is not None:
+            flt += f" and Entry_No gt {after_entry_no}"
+        fields = VENDOR_FIELDS if kind == "vendor" else SELECT_FIELDS
+        entity = config.BC_VENDOR_ENTITY if kind == "vendor" else config.BC_ENTITY
+        return self.pages(self._url(company, entity), {"$filter": flt, "$select": ",".join(fields)})
 
     # ---- Purchase orders (open documents) ----
     _po_cache = {}
@@ -871,87 +900,88 @@ class BCClient:
 
 
 class PeriodCache:
-    """The rows of one (kind, company, date range), held in memory and on disk.
+    """The rows of one (kind, company, date range), held in the local SQLite file; in memory only what they are.
 
-    Three layers, cheapest first. Memory answers a repeated request inside the refresh
-    window. The local SQLite file answers everything already read at any time in the
-    past, including after a restart. Business Central is asked only for entries newer
-    than the highest one already held, because a posted ledger entry never changes.
+    The local file answers everything already read at any time in the past, including after a restart. Business
+    Central is asked only for entries newer than the highest one already held, because a posted ledger entry never
+    changes. Since R05 (18 Dec 2026) a read goes page by page into a staging area of the file and is published only
+    once its last page arrived (localdb.stage / publish), so a read that fails, is retried or is cut by a restart
+    never leaves part of a period behind, and the rows of a period are never all in memory: ensure() reads, and
+    the screens stream the period from the file (localdb.stream). get() still hands the rows over as a list for the
+    short reads that want one (a day, a month).
     """
 
     def __init__(self, client):
         self.client = client
         self.lock = threading.Lock()          # guards the lock registry and the store index
         self.key_locks = {}
-        self.store = {}  # key -> dict(rows, max_entry, loaded_at, checked_at)
+        self.store = {}  # key -> dict(max_entry, checked_at, new_since_last, source): no rows
+        self.reads = {"pages": 0, "rows": 0, "published": 0, "failed": 0}
 
     def _lock_for(self, key):
         with self.lock:
             return self.key_locks.setdefault(key, threading.Lock())
 
-    def get(self, company, date_from, date_to, max_age, kind="value"):
+    def _read(self, kind, company, date_from, date_to, after=None):
+        """One read, page by page, into a staging area; published only when its last page arrived."""
+        job = uuid.uuid4().hex
+        try:
+            for page in self.client.fetch_pages(kind, company, date_from, date_to, after):
+                localdb.stage(job, kind, company, page)
+                with self.lock:
+                    self.reads["pages"] += 1
+                    self.reads["rows"] += len(page)
+                del page
+            added = localdb.publish(job, kind, company, date_from, date_to)
+            with self.lock:
+                self.reads["published"] += 1
+            return added
+        except BaseException:
+            localdb.discard(job)
+            with self.lock:
+                self.reads["failed"] += 1
+            raise
+
+    def ensure(self, company, date_from, date_to, max_age, kind="value"):
+        """The period complete in the local file, read from Business Central only when it was never read whole, or
+        topped up with the entries posted since when it is older than max_age. Returns what it holds, not the rows."""
         key = (kind, company, date_from, date_to)
         with self._lock_for(key):
             item = self.store.get(key)
             now = time.time()
             if item and now - item["checked_at"] < max_age:
                 return item
-            source = "memory"
-            if item is None:
-                stored = localdb.rows(kind, company, date_from, date_to)
-                marker = localdb.period_loaded(kind, company, date_from, date_to)
-                if stored and marker:
-                    item = {"rows": stored, "loaded_at": marker["loaded_at"]}
-                    source = "local file"
-                else:
-                    rows = [localdb.slim(r) for r in self.client.fetch(kind, company, date_from, date_to)]
-                    localdb.store(kind, company, rows)
-                    localdb.mark_period(kind, company, date_from, date_to, len(rows))
-                    item = {"rows": rows, "loaded_at": now}
-                    source = "Business Central, full read"
-                item["max_entry"] = max((r.get("Entry_No") or 0 for r in item["rows"]), default=0)
-                item["checked_at"] = now if source.startswith("Business") else 0
-                item["new_since_last"] = len(item["rows"]) if source.startswith("Business") else 0
-                item["source"] = source
-                # into the store only once complete: a read of another period trimming the store meanwhile sorted
-                # by "checked_at" and failed on this half-made entry (Unexpected error: 'checked_at', 16 Dec 2026)
-                with self.lock:
-                    self.store[key] = item
-                if source.startswith("Business"):
-                    self._trim()
-                    return item
-            # top up: only entries posted in the period and newer than the highest held
-            try:
-                new_rows = [localdb.slim(r) for r in self.client.fetch(kind, company, date_from, date_to,
-                                                                        item["max_entry"])]
-            except BCError:
-                # some BC query objects refuse an Entry_No filter; fall back to a full reload
-                new_rows = None
-            if new_rows is None:
-                item["rows"] = [localdb.slim(r) for r in self.client.fetch(kind, company, date_from, date_to)]
-                localdb.store(kind, company, item["rows"])
-                localdb.mark_period(kind, company, date_from, date_to, len(item["rows"]))
-                new_count = 0
-                source = "Business Central, full reload"
+            marker = localdb.period_loaded(kind, company, date_from, date_to)
+            if marker is None:
+                self._read(kind, company, date_from, date_to)
+                item = {"checked_at": now, "source": "Business Central, full read",
+                        "new_since_last": localdb.period_loaded(kind, company, date_from, date_to)["rows"]}
             else:
-                known = {r.get("Entry_No") for r in item["rows"]}
-                new_rows = [r for r in new_rows if r.get("Entry_No") not in known]
-                item["rows"].extend(new_rows)
-                new_count = len(new_rows)
-                if new_rows:
-                    localdb.store(kind, company, new_rows)
-                    localdb.mark_period(kind, company, date_from, date_to, len(item["rows"]))
-                elif source == "local file":
-                    localdb.mark_period(kind, company, date_from, date_to, len(item["rows"]))
-                source = source if source == "local file" else "Business Central, top-up"
-            item["max_entry"] = max((r.get("Entry_No") or 0 for r in item["rows"]), default=0)
-            item["checked_at"] = now
-            item["new_since_last"] = new_count
-            item["source"] = source
+                held = localdb.max_entry(kind, company, date_from, date_to)
+                source = "Business Central, top-up"
+                try:
+                    added = self._read(kind, company, date_from, date_to, held if held is not None else None)
+                except BCError as exc:
+                    # some BC query objects refuse an Entry_No filter (HTTP 400): read the period again whole. Any
+                    # other failure (a timeout) is raised: the last complete read stays as it was (R05)
+                    if "HTTP 400" not in str(exc):
+                        raise
+                    added = self._read(kind, company, date_from, date_to)
+                    source = "Business Central, full reload"
+                item = {"checked_at": now, "source": source, "new_since_last": added}
+            item["max_entry"] = localdb.max_entry(kind, company, date_from, date_to) or 0
+            with self.lock:
+                self.store[key] = item
             self._trim()
             return item
 
-    def _trim(self, keep=8):
+    def get(self, company, date_from, date_to, max_age, kind="value"):
+        """ensure(), then the rows as a list (for the short reads)."""
+        item = dict(self.ensure(company, date_from, date_to, max_age, kind))
+        item["rows"] = localdb.rows(kind, company, date_from, date_to)
+        return item
+
+    def _trim(self, keep=64):
         with self.lock:                      # the periods read at the same time add to the store meanwhile
             if len(self.store) > keep:
                 oldest = sorted(self.store.items(), key=lambda kv: kv[1].get("checked_at") or 0)[: len(self.store) - keep]

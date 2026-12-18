@@ -99,12 +99,12 @@ def build(ve_rows, vle_rows, docs, prev_items, cur_items, free_text_lines=None, 
         if r.get("Document_Type") != "Invoice":
             continue
         key = (r.get("Vendor_No"), round(_f(r.get("Amount_LCY")), 2), (r.get("Document_Date") or "")[:10])
-        seen[key].append(r)
+        seen[key].append((r.get("Vendor_Name"), str(r.get("Document_No"))))     # what is shown, not the entry (R05)
     dupes = []
     for (vendor, amount, doc_date), rows in seen.items():
         if len(rows) > 1:
-            dupes.append({"Supplier": rows[0].get("Vendor_Name") or vendor, "Invoice date": doc_date,
-                          "Amount (ALL)": round(-amount, 2), "Documents": ", ".join(str(r.get("Document_No")) for r in rows),
+            dupes.append({"Supplier": rows[0][0] or vendor, "Invoice date": doc_date,
+                          "Amount (ALL)": round(-amount, 2), "Documents": ", ".join(no for _, no in rows),
                           "Times": len(rows)})
     add("duplicate_invoice", "Possible duplicate invoices", "critical",
         "Same supplier, same date, same amount, posted more than once. It may be legitimate, but it is worth checking.",

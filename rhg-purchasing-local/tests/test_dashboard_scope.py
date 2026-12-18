@@ -6,6 +6,7 @@ from datetime import date
 from unittest import mock
 
 import exreg
+import rowstream
 import server
 
 D = "2026-12-10"
@@ -37,6 +38,16 @@ def rows(company, a, b, max_age, kind="value"):
     return {"rows": list(VLE if kind == "vendor" else VE), "checked_at": 1.0, "new_since_last": 0}
 
 
+def fed(fn):
+    """The ledger reads answered by fn: period_rows as lists, period_stream (the summary, R05) as the same rows with
+    the stream's where() and entry_range()."""
+    def stream(company, a, b, max_age, kind="value", locations=None):
+        d = fn(company, a, b, max_age, kind)
+        rows = rowstream.ListRows(d["rows"])
+        return dict(d, rows=rows if locations is None else rows.where(locations=locations))
+    return mock.patch.multiple(server, period_rows=fn, period_stream=stream)
+
+
 class DashboardScope(unittest.TestCase):
     def setUp(self):
         c = mock.MagicMock()
@@ -50,7 +61,7 @@ class DashboardScope(unittest.TestCase):
         c.registers_for.return_value = ([], {})
         c.item_catalog.return_value = {}
         c.vendor_cards.return_value = {}
-        for p in (mock.patch.object(server, "client", c), mock.patch.object(server, "period_rows", rows),
+        for p in (mock.patch.object(server, "client", c), fed(rows),
                   mock.patch.object(exreg, "query", lambda *a, **k: REG),
                   mock.patch.object(server, "_period", lambda w, m="week": (date(2026, 12, 7), date(2026, 12, 13),
                                                                            date(2026, 11, 30), date(2026, 12, 6),
@@ -100,10 +111,10 @@ class SourcesThatFail(unittest.TestCase):
             if a < date(2026, 12, 7):
                 raise server.BCError("timeout")
             return rows(company, a, b, max_age, kind)
-        with mock.patch.object(server, "period_rows", rows_prev_fails), \
+        with fed(rows_prev_fails), \
                 mock.patch.object(server.config, "EXCEPTION_SPEND", 10.0):
             d = server._dashboard_build("SALT", D, "", "week", remember=False)
-            with mock.patch.object(server, "period_rows", rows):
+            with fed(rows):
                 ok = server._dashboard_build("SALT", D, "", "week", remember=False)
         self.assertTrue(ok["exceptions"] is not None)
         self.assertEqual([e for e in d["exceptions"] if e["type"] in ("new", "missing", "price")], [])
@@ -123,7 +134,7 @@ class DrillOwnRead(unittest.TestCase):
             asked.append((company, week, location, mode, wait))
             return {"movers": [{"item_no": "A1", "desc": "Salmon", "locations": [location], "prev_avg": 1.0,
                                 "cur_avg": 2.0, "pct": 100.0, "cur_qty": 1.0, "impact": 1.0}]}
-        with mock.patch.object(server, "dashboard", dash), mock.patch.object(server, "period_rows", rows), \
+        with mock.patch.object(server, "dashboard", dash), fed(rows), \
                 mock.patch.object(server, "_period", lambda w, m="week": (date(2026, 12, 7), date(2026, 12, 13),
                                                                          date(2026, 11, 30), date(2026, 12, 6),
                                                                          True, "week")):

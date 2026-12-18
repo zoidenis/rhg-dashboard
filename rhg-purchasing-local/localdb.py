@@ -36,6 +36,13 @@ def _connect():
             );
             CREATE INDEX IF NOT EXISTS entries_period
                 ON entries (kind, company, posting_date);
+            -- a read in progress, page by page (R05): only a read that reached its last page is published into
+            -- entries (publish), in one transaction; a failed, cancelled or interrupted read leaves nothing there
+            CREATE TABLE IF NOT EXISTS stage (
+                job TEXT NOT NULL, kind TEXT NOT NULL, company TEXT NOT NULL, entry_no INTEGER NOT NULL,
+                posting_date TEXT, payload TEXT NOT NULL,
+                PRIMARY KEY (job, kind, company, entry_no)
+            );
             CREATE TABLE IF NOT EXISTS periods (
                 kind TEXT NOT NULL, company TEXT NOT NULL,
                 date_from TEXT NOT NULL, date_to TEXT NOT NULL,
@@ -43,6 +50,9 @@ def _connect():
                 PRIMARY KEY (kind, company, date_from, date_to)
             );
         """)
+        # a read left half done by a restart is never published (its pages stayed in stage)
+        _conn.execute("DELETE FROM stage")
+        _conn.commit()
     return _conn
 
 
@@ -139,6 +149,112 @@ def mark_period(kind, company, date_from, date_to, row_count):
                      "VALUES (?,?,?,?,?,?)",
                      (kind, company, date_from, date_to, time.time(), row_count))
         conn.commit()
+
+
+# ---------------------------------------------------------------- reads page by page (R05, 18 Dec 2026)
+def stage(job, kind, company, rows_in):
+    """One page of a read into its staging area. The key (job, kind, company, Entry_No) takes a page served twice
+    once; nothing of it is visible to the screens until publish()."""
+    payload = []
+    for r in rows_in:
+        r = slim(r)
+        payload.append((job, kind, company, int(r.get("Entry_No") or 0), str(r.get("Posting_Date") or "")[:10],
+                        json.dumps(r, separators=(",", ":"))))
+    with _lock:
+        conn = _connect()
+        conn.executemany("INSERT OR REPLACE INTO stage (job, kind, company, entry_no, posting_date, payload) "
+                         "VALUES (?,?,?,?,?,?)", payload)
+        conn.commit()
+    return len(payload)
+
+
+def publish(job, kind, company, date_from, date_to):
+    """A read that reached its last page: its entries join the stored ones (a ledger entry never changes: an entry
+    already held is kept, never counted twice) and the period is marked read, in one transaction. Returns the
+    entries it added."""
+    with _lock:
+        conn = _connect()
+        try:                                      # one transaction: the statements below, then commit()
+            before = conn.total_changes
+            conn.execute("INSERT OR IGNORE INTO entries (kind, company, entry_no, posting_date, payload) "
+                         "SELECT kind, company, entry_no, posting_date, payload FROM stage WHERE job=? AND kind=? AND company=?",
+                         (job, kind, company))
+            added = conn.total_changes - before
+            n = conn.execute("SELECT COUNT(*) FROM entries WHERE kind=? AND company=? AND posting_date >= ? AND posting_date <= ?",
+                             (kind, company, date_from, date_to)).fetchone()[0]
+            conn.execute("INSERT OR REPLACE INTO periods (kind, company, date_from, date_to, loaded_at, rows) VALUES (?,?,?,?,?,?)",
+                         (kind, company, date_from, date_to, time.time(), n))
+            conn.execute("DELETE FROM stage WHERE job=?", (job,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    return added
+
+
+def discard(job):
+    """A read that failed or was given up: its pages go, the stored entries and their period stay as they were."""
+    with _lock:
+        conn = _connect()
+        conn.execute("DELETE FROM stage WHERE job=?", (job,))
+        conn.commit()
+
+
+def _reader():
+    """A connection of this thread for the streams (R05): WAL lets it read while another thread writes a page, so a
+    pass over a period never holds the file's lock, and one query per period is read a batch at a time."""
+    con = getattr(_readers, "con", None)
+    if con is None or getattr(_readers, "path", None) != str(DB_PATH):
+        _connect()                                    # the tables exist
+        con = sqlite3.connect(DB_PATH, check_same_thread=False)
+        con.execute("PRAGMA query_only=1")
+        _readers.con, _readers.path = con, str(DB_PATH)
+    return con
+
+
+_readers = threading.local()
+
+
+def stream(kind, company, date_from, date_to, locations=None, batch=2000):
+    """The stored entries of a period, oldest first, a batch at a time: never the whole period in memory. locations:
+    a set of codes (upper case) the read is cut to, before anything reaches Python; "" stands for no location.
+    The rows are the stored ones as they are (made slim when stored): they pass by, so their texts are not
+    interned again (that was half the time of a pass)."""
+    where, args = "", []
+    if locations is not None:
+        L = sorted(locations)
+        if not L:
+            return
+        where = f" AND UPPER(TRIM(IFNULL(json_extract(payload, '$.Location_Code'), ''))) IN ({','.join('?' * len(L))})"
+        args = L
+    cur = _reader().execute(
+        "SELECT payload FROM entries WHERE kind=? AND company=? AND posting_date >= ? AND posting_date <= ?"
+        f"{where} ORDER BY entry_no", (kind, company, date_from, date_to, *args))
+    loads = json.loads
+    try:
+        while True:
+            got = cur.fetchmany(batch)
+            for (payload,) in got:
+                yield loads(payload)
+            if len(got) < batch:
+                return
+    finally:
+        cur.close()
+
+
+def aggregate(kind, company, date_from, date_to, sql_select, group_by="", locations=None, extra_where="", args=()):
+    """A sum over a period done by SQLite (the rows stay in the file): e.g. the entry range, the count."""
+    where = ""
+    largs = []
+    if locations is not None:
+        L = sorted(locations)
+        where = f" AND UPPER(TRIM(IFNULL(json_extract(payload, '$.Location_Code'), ''))) IN ({','.join('?' * len(L)) or 'NULL'})"
+        largs = L
+    with _lock:
+        return _connect().execute(
+            f"SELECT {sql_select} FROM entries WHERE kind=? AND company=? AND posting_date >= ? AND posting_date <= ?"
+            f"{where}{extra_where}{(' GROUP BY ' + group_by) if group_by else ''}",
+            (kind, company, date_from, date_to, *largs, *args)).fetchall()
 
 
 def stats():

@@ -1,4 +1,6 @@
 """Turns raw purchase value entries into dashboard numbers."""
+import heapq
+import itertools
 from collections import defaultdict
 import currency
 from calendar import monthrange
@@ -163,11 +165,20 @@ def uninvoiced_in_period(rows):
     return {"value": expected, "open_receipts": len(still_open)}
 
 
+def _only(rows, location):
+    """The rows of one location: a stream from the local file stays a stream (R05), a list a list."""
+    if hasattr(rows, "where"):
+        return rows.where(lambda r: r.get("Location_Code") == location)
+    return [r for r in rows if r.get("Location_Code") == location]
+
+
 def build(cur_rows, prior_rows, location=None):
-    all_locations = sorted({r.get("Location_Code") for r in cur_rows + prior_rows if r.get("Location_Code")})
+    """cur_rows, prior_rows: lists, or streams of a period (rowstream.Rows, R05) read pass by pass: nothing here keeps
+    the rows, only sums by item, location, day and document."""
+    all_locations = sorted({r.get("Location_Code") for r in itertools.chain(cur_rows, prior_rows) if r.get("Location_Code")})
     if location:
-        cur_rows = [r for r in cur_rows if r.get("Location_Code") == location]
-        prior_rows = [r for r in prior_rows if r.get("Location_Code") == location]
+        cur_rows = _only(cur_rows, location)
+        prior_rows = _only(prior_rows, location)
 
     uninvoiced = uninvoiced_in_period(cur_rows)
     cur, prev = _by_item(cur_rows), _by_item(prior_rows)
@@ -258,7 +269,7 @@ def build(cur_rows, prior_rows, location=None):
           "prev_cost": prev[no]["cost"] if no in prev else 0.0} for no, c in cur.items()],
         key=lambda x: x["cost"], reverse=True)[:15]
 
-    latest = sorted(cur_rows, key=lambda r: r.get("Entry_No") or 0, reverse=True)[:15]
+    latest = heapq.nlargest(15, cur_rows, key=lambda r: r.get("Entry_No") or 0)     # = sorted(…, reverse=True)[:15]
     latest = [{"entry": r.get("Entry_No"), "date": r.get("Posting_Date"), "item": (r.get("Item_Description") or r.get("Item_No") or "").strip(),
                "location": r.get("Location_Code"), "doc": r.get("Document_No"),
                "type": (r.get("Document_Type") or "").strip(),
@@ -288,16 +299,47 @@ def build(cur_rows, prior_rows, location=None):
 def by_location(cur_rows, prior_rows):
     """Purchase figures of every location for the location squares: spend against the comparison,
     documents, items, price moves of the items it buys, goods received but not invoiced, credits,
-    its three largest items and the spend by day. Built from the rows already read."""
-    cur_by, prev_by = defaultdict(list), defaultdict(list)
-    for r in cur_rows:
-        cur_by[r.get("Location_Code") or "?"].append(r)
-    for r in prior_rows:
-        prev_by[r.get("Location_Code") or "?"].append(r)
+    its three largest items and the spend by day. Built from the rows already read, in one pass over each period
+    that keeps sums by location and item (R05: the rows of a year are a stream, never grouped into lists)."""
+    def acc():
+        return {"items": defaultdict(lambda: {"cost": 0.0, "qty": 0.0, "lines": 0, "desc": "", "locations": set()}),
+                "lines": 0, "docs": set(), "credits": 0.0, "daily": defaultdict(float),
+                "expected": 0.0, "open": set()}
+
+    def feed(by, rows, full):
+        for r in rows:
+            a = by.get(r.get("Location_Code") or "?")
+            if a is None:
+                a = by[r.get("Location_Code") or "?"] = acc()
+            it = a["items"][r.get("Item_No") or "?"]
+            c = _cost(r)
+            it["cost"] += c
+            it["qty"] += _qty(r)
+            it["lines"] += 1
+            if r.get("Item_Description"):
+                it["desc"] = r["Item_Description"].strip()
+            if not full:
+                continue
+            a["lines"] += 1
+            a["docs"].add(r.get("Document_No"))
+            if c < 0:
+                a["credits"] += c
+            a["daily"][r.get("Posting_Date")] += c
+            exp = float(r.get("Cost_Amount_Expected") or 0)       # uninvoiced_in_period, location by location
+            a["expected"] += exp
+            if r.get("Document_Type") == "Purchase Receipt" and exp:
+                a["open"].add(r.get("Document_No"))
+            if r.get("Document_Type") == "Purchase Invoice" and exp:
+                a["open"].discard(r.get("Document_No"))
+    cur_by, prev_by = {}, {}
+    feed(cur_by, cur_rows, True)
+    feed(prev_by, prior_rows, False)
     out = {}
     for loc in set(cur_by) | set(prev_by):
-        c, p = cur_by.get(loc, []), prev_by.get(loc, [])
-        ci, pi = _by_item(c), _by_item(p)
+        a, b = cur_by.get(loc) or acc(), prev_by.get(loc) or acc()
+        ci, pi = a["items"], b["items"]
+        for x in list(ci.values()) + list(pi.values()):
+            x["avg"] = x["cost"] / x["qty"] if x["qty"] > 0 else None
         tc, tp = sum(i["cost"] for i in ci.values()), sum(i["cost"] for i in pi.values())
         up, down = [], []
         for no, x in ci.items():
@@ -309,17 +351,16 @@ def by_location(cur_rows, prior_rows):
                 continue
             impact = (x["avg"] - y["avg"]) * x["qty"]
             (up if pct > 0 else down).append((impact, x["desc"] or no, pct))
-        un = uninvoiced_in_period(c)
         top = sorted(ci.items(), key=lambda kv: kv[1]["cost"], reverse=True)[:3]
         out[loc] = {
             "cur": tc, "prev": tp, "pct": ((tc - tp) / tp * 100) if tp else None,
-            "lines": len(c), "documents": len({r.get("Document_No") for r in c}), "items": len(ci),
+            "lines": a["lines"], "documents": len(a["docs"]), "items": len(ci),
             "price_up": [len(up), sum(m[0] for m in up)], "price_down": [len(down), -sum(m[0] for m in down)],
             "top_up": [[m[1], m[2], m[0]] for m in sorted(up, key=lambda m: -m[0])[:3]],
-            "uninvoiced": un["value"], "open_receipts": un["open_receipts"],
-            "credits": sum(_cost(r) for r in c if _cost(r) < 0),
+            "uninvoiced": a["expected"], "open_receipts": len(a["open"]),
+            "credits": a["credits"],
             "top_items": [[v["desc"] or no, v["cost"]] for no, v in top],
-            "daily": dict(sorted(_sum(c, lambda r: r.get("Posting_Date")).items())),
+            "daily": dict(sorted(a["daily"].items())),
         }
     return out
 
