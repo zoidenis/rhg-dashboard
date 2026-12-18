@@ -92,6 +92,9 @@ SERVE_WHILE_REFRESHING = get("SERVE_WHILE_REFRESHING", "true").lower() != "false
 APP_HOST = get("APP_HOST", "127.0.0.1")      # 0.0.0.0 to share on the office network
 APP_PORT = int(get("APP_PORT", "8765"))
 REFRESH_SECONDS = int(get("REFRESH_SECONDS", "30"))
+# a long period (a year to date) is built again only when Business Central has new ledger entries for it, or at the
+# latest after this many seconds (its open orders, requisitions and prices); a short period still every REFRESH_SECONDS
+HEAVY_REBUILD_SECONDS = int(get("HEAVY_REBUILD_SECONDS", "600"))
 
 # Thresholds used to decide what counts as a price mover / exception (ALL, ex-VAT).
 # Service-level thresholds used by the exceptions engine live in data/settings.json

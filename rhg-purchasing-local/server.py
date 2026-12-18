@@ -349,15 +349,23 @@ def dashboard(company, week, location, mode="week", wait=FIRST_WAIT):
             raise failed[1] if isinstance(failed[1], Exception) else BCError(str(failed[1]))
         time.sleep(0.5)
     c_from, c_to, _p0, _p1, _lfl, label = _period(week, mode)
+    with _dash_lock:
+        prog = dict(_dash_progress.get(key) or {})
     with _heavy_count_lock:
         queued = bool(HEAVY["running"]) and HEAVY["tag"] != key
-    out = {"pending": True, "period": [c_from.isoformat(), c_to.isoformat()], "label": label,
-           "note": "This period is read from Business Central for the first time, month by month. "
-                   "It is cached once read; the screen asks again on its own."}
-    if failed and isinstance(failed[1], HeavyBusy) or queued:
-        out["waiting"] = True
-        out["note"] = ("Another long period is being read first; this one follows it. The screen asks again on "
-                       "its own.")
+    # what the build is doing, said as it is (R05): it was always "read for the first time", even when nothing was
+    # read and the figures were being worked out from the local file
+    stage = prog.get("stage") or "starting"
+    if stage in ("queued", "checking", "starting") and (queued or failed and isinstance(failed[1], HeavyBusy)):
+        stage = "queued"
+    out = {"pending": True, "period": [c_from.isoformat(), c_to.isoformat()], "label": label, "stage": stage,
+           "stage_seconds": int(time.time() - prog["since"]) if prog.get("since") else 0,
+           "pages": max(cache.reads["pages"] - prog.get("pages0", cache.reads["pages"]), 0),
+           "note": {"queued": "Another long period is being worked out first; this one follows it.",
+                    "reading": "Reading Business Central: the months not yet in the local file, and the newer entries.",
+                    "calculating": "Working out the figures from the entries already read.",
+                    }.get(stage, "Starting.") + " The screen asks again on its own."}
+    out["waiting"] = stage == "queued"
     return out
 
 
@@ -468,12 +476,81 @@ def _trim_dash(keep=6):
                 _dash_cache.pop(k, None)
 
 
+_dash_sig = {}                    # key -> the ledger entries its held figures were built from (see _ledger_signature)
+_dash_progress = {}               # key -> {"stage", "since", "pages0"}: what a build waited on is doing (R05)
+_build_local = threading.local()  # the key of the build running in this thread
+
+
+def _stage(name):
+    """The build of this thread has reached a stage ("reading", "calculating"), said to the screen waiting on it."""
+    key = getattr(_build_local, "key", None)
+    if key is not None:
+        with _dash_lock:
+            p = _dash_progress.get(key)
+            if p is not None and p["stage"] != name:
+                p.update(stage=name, since=time.time())
+
+
+def _is_heavy(week, mode):
+    a, b = _period(week, mode)[:2]
+    return (b - a).days > HEAVY_DAYS
+
+
+def _ledger_signature(company, week, mode):
+    """What the figures of a period are built from: the ledger entries held for it and its comparison (count and
+    highest Entry_No, value and vendor). The months still open are topped up first (one short read of Business
+    Central each, the newer entries only), so a signature equal to the one of the held figures means nothing new was
+    posted: they are still right (R05)."""
+    c_from, c_to, p_from, p_to, like_for_like, _label = _period(week, mode)
+    today = date.today()
+    cur_age = max(config.REFRESH_SECONDS - 5, 5) if like_for_like else 600
+    for a, b in _month_chunks(c_from, c_to):
+        if b >= today - timedelta(days=1):
+            for kind in ("value", "vendor"):
+                cache.ensure(company, a.isoformat(), b.isoformat(), cur_age, kind=kind)
+    return _file_signature(company, c_from, c_to, p_from, p_to)
+
+
+def _file_signature(company, c_from, c_to, p_from, p_to):
+    return tuple(tuple(localdb.aggregate(kind, company, a.isoformat(), b.isoformat(), "COUNT(*), MAX(entry_no)")[0])
+                 for kind in ("value", "vendor") for a, b in ((c_from, c_to), (p_from, p_to)))
+
+
 def _refresh_dashboard(key, company, week, location, mode):
+    _build_local.key = key
+    with _dash_lock:
+        _dash_progress[key] = {"stage": "checking", "since": time.time(), "pages0": cache.reads["pages"]}
     try:
+        sig = None
+        if _is_heavy(week, mode):
+            # a long period is built again only when something was posted since, or its other sources are old
+            # (HEAVY_REBUILD_SECONDS): an open screen asks every 30 s, and each build of a year takes minutes
+            sig = _ledger_signature(company, week, mode)
+            with _dash_lock:
+                held = _dash_cache.get(key)
+                built_at = (held[1].get("meta") or {}).get("_built_at", 0) if held else 0
+                if held and _dash_sig.get(key) == sig and time.time() - built_at < config.HEAVY_REBUILD_SECONDS:
+                    out = dict(held[1])
+                    out["meta"] = {**out["meta"], "checked_at": datetime.now().isoformat(timespec="seconds"),
+                                   "new_since_last": 0}
+                    _dash_cache[key] = (time.time(), out)
+                    UNCHANGED[0] += 1
+                    return
+        with _dash_lock:
+            _dash_progress[key].update(stage="queued", since=time.time())
         with heavy_read(week, mode, "the summary", tag=key):
+            _stage("reading")
             out = _dashboard_build(company, week, location, mode)
+        out["meta"]["_built_at"] = time.time()
+        if sig is not None:
+            # what the figures were built from: the file once every month of both periods was read (taken before the
+            # build, it missed the months a first read brought in, and the next refresh built everything again).
+            # An entry another read adds while this build streams is taken in at the latest HEAVY_REBUILD_SECONDS on
+            sig = _file_signature(company, *_period(week, mode)[:4])
         with _dash_lock:
             _dash_cache[key] = (time.time(), out)
+            if sig is not None:
+                _dash_sig[key] = sig
         _trim_dash()
     except Exception as exc:                                     # noqa: BLE001
         print(f"[{datetime.now():%H:%M:%S}] background refresh failed: {exc}")
@@ -483,8 +560,13 @@ def _refresh_dashboard(key, company, week, location, mode):
         with _dash_lock:
             _dash_failed[key] = (time.time(), kept)
     finally:
+        _build_local.key = None
         with _dash_lock:
             _dash_building.discard(key)
+            _dash_progress.pop(key, None)
+
+
+UNCHANGED = [0]                   # refreshes of a long period that found nothing new (no build), for /api/health
 
 
 def _scope_of(location):
@@ -532,6 +614,7 @@ def _dashboard_build(company, week, location, mode="week", remember=True):
         "requisitions": lambda: client.requisition_lines(company),
         "lines": lambda: client.purchase_lines(company),
     }, workers=8)
+    _stage("calculating")
     if first["cur"][1]:
         raise first["cur"][1]
     cur = first["cur"][0]
@@ -2992,7 +3075,8 @@ class Handler(BaseHTTPRequestHandler):
                 with cache.lock:
                     reads = dict(cache.reads)
                 self._send(200, {"ok": True, "bc": config.BC_BASE_URL, "company": config.BC_COMPANY,
-                                 "heavy": heavy, "reads": reads, "memory_peak_mb": memuse.process_mb()})
+                                 "heavy": heavy, "reads": reads, "unchanged_refreshes": UNCHANGED[0],
+                                 "memory_peak_mb": memuse.process_mb()})
             else:
                 self._send(404, {"error": "Not found"})
         except BCError as exc:

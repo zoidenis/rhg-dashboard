@@ -316,10 +316,13 @@ class OneHeavyBuildAtATime(unittest.TestCase):
             if location in self.fail:
                 raise bc_client.BCError("timeout after 180 s")
             return {"meta": {"company": company, "location": location}}
+        self.sig = [("ledger", 1)]
         for p in (mock.patch.object(server, "_dashboard_build", build),
                   mock.patch.object(server, "_period", lambda w, m="week": self.LONG),
+                  mock.patch.object(server, "_ledger_signature", lambda c, w, m: self.sig[0]),
+                  mock.patch.object(server, "_file_signature", lambda *a: self.sig[0]),
                   mock.patch.object(server, "_dash_cache", {}), mock.patch.object(server, "_dash_failed", {}),
-                  mock.patch.object(server, "_dash_building", set())):
+                  mock.patch.object(server, "_dash_building", set()), mock.patch.object(server, "_dash_sig", {})):
             p.start()
             self.addCleanup(p.stop)
         server.HEAVY.update(running=0, max_running=0, started=0, recent=[])
@@ -329,6 +332,53 @@ class OneHeavyBuildAtATime(unittest.TestCase):
             if not server._dash_building:
                 return
             time.sleep(0.05)
+
+    def held_and_old(self, location=""):
+        """Figures built once and held, then older than the 30 s refresh: the next request refreshes them."""
+        self.gate.set()
+        self.assertEqual(server.dashboard("SALT", "2026-01-01", location, "ytd+ly", wait=5)["meta"]["location"], location)
+        self.wait_idle()
+        key = ("SALT", "2026-01-01", location, "ytd+ly")
+        t, payload = server._dash_cache[key]
+        server._dash_cache[key] = (t - 60, payload)
+        return key, len(self.builds)
+
+    def test_polling_with_nothing_new_builds_nothing(self):
+        key, n = self.held_and_old()
+        before = server.UNCHANGED[0]
+        for _ in range(3):                                         # three polls of an open screen, 30 s apart
+            out = server.dashboard("SALT", "2026-01-01", "", "ytd+ly", wait=0.1)
+            self.assertFalse(out.get("pending"))                   # the held figures, at once
+            self.wait_idle()
+            t, payload = server._dash_cache[key]
+            server._dash_cache[key] = (t - 60, payload)
+        self.assertEqual(len(self.builds), n)                      # no build
+        self.assertEqual(server.UNCHANGED[0] - before, 3)
+        self.assertEqual(server.HEAVY["started"], 1)               # the heavy slot was never taken again
+
+    def test_new_entries_build_again(self):
+        key, n = self.held_and_old()
+        self.sig[0] = ("ledger", 2)                                # an entry was posted since
+        server.dashboard("SALT", "2026-01-01", "", "ytd+ly", wait=0.1)
+        self.wait_idle()
+        self.assertEqual(len(self.builds), n + 1)
+
+    def test_old_orders_build_again_after_the_longest_wait(self):
+        key, n = self.held_and_old()
+        with mock.patch.object(server.config, "HEAVY_REBUILD_SECONDS", 0):
+            server.dashboard("SALT", "2026-01-01", "", "ytd+ly", wait=0.1)
+            self.wait_idle()
+        self.assertEqual(len(self.builds), n + 1)
+
+    def test_the_wait_says_what_the_build_does(self):
+        first = server.dashboard("SALT", "2026-01-01", "", "ytd+ly", wait=0.1)
+        other = server.dashboard("SALT", "2026-01-01", "LIFT", "ytd+ly", wait=0.1)
+        self.assertEqual((first["stage"], other["stage"]), ("reading", "queued"))
+        self.assertGreaterEqual(first["stage_seconds"], 0)
+        self.assertIn("Reading Business Central", first["note"])
+        self.assertIn("follows it", other["note"])
+        self.gate.set()
+        self.wait_idle()                                           # no build left running into the next test
 
     def test_same_follows_other_waits(self):
         first = server.dashboard("SALT", "2026-01-01", "", "ytd+ly", wait=0.1)
@@ -360,6 +410,43 @@ class OneHeavyBuildAtATime(unittest.TestCase):
         with mock.patch.object(server, "_heavy_waiting", [server.MAX_HEAVY_WAITING]):
             out = server.dashboard("SALT", "2026-01-01", "OPA1", "ytd+ly", wait=1.5)
         self.assertTrue(out["pending"] and out.get("waiting"))
+
+
+class RefreshOnlyWhenNew(TempDB):
+    """The real build over the local file: once a long period is built, an open screen's refreshes find nothing new
+    and build nothing; an entry posted since builds it again (R05, 18 Dec 2026)."""
+    def test_first_read_then_quiet_polling(self):
+        cl = FakeClient()
+        for p in (mock.patch.object(server, "client", cl), mock.patch.object(server, "cache", bc_client.PeriodCache(cl)),
+                  mock.patch.object(exreg, "query", lambda *a, **k: {"items": []}),
+                  mock.patch.object(server, "_period", lambda w, m="week": (A, B, PA, PB, False, "2026 to date")),
+                  mock.patch.object(server, "_dash_cache", {}), mock.patch.object(server, "_dash_failed", {}),
+                  mock.patch.object(server, "_dash_building", set()), mock.patch.object(server, "_dash_sig", {})):
+            p.start()
+            self.addCleanup(p.stop)
+        key = ("SALT", "2026-01-01", "", "ytd")
+        first = server.dashboard(*key, wait=None)                  # read page by page, then built
+        started, unchanged = server.HEAVY["started"], server.UNCHANGED[0]
+
+        def poll():
+            t, payload = server._dash_cache[key]
+            server._dash_cache[key] = (t - 60, payload)            # 60 s later
+            out = server.dashboard(*key, wait=0.1)
+            for _ in range(200):
+                if not server._dash_building:
+                    break
+                time.sleep(0.05)
+            return out
+        for _ in range(3):
+            self.assertEqual(poll()["kpis"]["lines"], first["kpis"]["lines"])
+        self.assertEqual((server.HEAVY["started"] - started, server.UNCHANGED[0] - unchanged), (0, 3))
+        new = dict(DATA["value"][-1], Entry_No=DATA["value"][-1]["Entry_No"] + 1)
+        with mock.patch.dict(DATA, value=DATA["value"] + [new]):
+            localdb.forget()                                       # the period is read again whole, with it
+            server.cache.store.clear()
+            poll()
+        self.assertEqual(server.HEAVY["started"] - started, 1)
+        self.assertEqual(server._dash_cache[key][1]["kpis"]["lines"], first["kpis"]["lines"] + 1)
 
 
 if __name__ == "__main__":

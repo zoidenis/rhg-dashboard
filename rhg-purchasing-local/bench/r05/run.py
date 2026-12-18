@@ -3,7 +3,7 @@ limits (deploy/docker-compose.yml: mem_limit 300m, memswap_limit 800m), against 
 
   python3 run.py <app dir> <label> [scenario ...]        (as root: it makes the cgroup; mockbc.py on 9100 first)
   R05_LIMIT_MB=3000 python3 run.py <old app dir> base-ref cold other scope    the old code's own peak (reference)
-scenarios: cold, same, other, warm, fault, hold, midfail, restart, scope (default: all, in that order, one server, restarted on a crash like
+scenarios: cold, same, other, warm, fault, hold, poll, midfail, restart, scope (default: all, in that order, one server, restarted on a crash like
 Docker's restart: unless-stopped). Writes <label>.json and <label>-bodies.json into $R05_OUT (/tmp/r05-bench).
 """
 import json
@@ -201,7 +201,7 @@ OTHER = "/api/dashboard?company=SALT&week=2026-01-01..2026-11-30&mode=range&comp
 
 def main():
     app, label = sys.argv[1], sys.argv[2]
-    scen = sys.argv[3:] or ["cold", "same", "other", "warm", "fault", "hold", "midfail", "restart", "scope"]
+    scen = sys.argv[3:] or ["cold", "same", "other", "warm", "fault", "hold", "poll", "midfail", "restart", "scope"]
     run_dir = os.path.join(HERE, "run-" + label)
     shutil.rmtree(run_dir, ignore_errors=True)
     shutil.copytree(app, run_dir, ignore=shutil.ignore_patterns("data", "__pycache__", "tests", ".env"))
@@ -396,6 +396,36 @@ def main():
         r["same_as_expected"] = r["summary"] == r["expected"]
         mark("restart", r, t0, bc0)
         tw.restarts = restarts0                                 # the kill was ours, not a crash
+    if "poll" in scen:
+        # an open screen asks every 3 s for 150 s with nothing posted in BC: no build, only the check of the open
+        # month; then 40 entries are posted today: the next refresh builds once and the figures take them in
+        idle(); bc0, t0 = bc_stats(True), time.time(); begin()
+        h0 = health()
+        base = ask(YTD).get("body") or {}
+        asks, codes = 0, set()
+        while time.time() - t0 < 150:
+            x = requests.get(f"http://127.0.0.1:{PORT}{YTD}", cookies={"rhg_session": "full"}, timeout=60)
+            asks += 1; codes.add(x.status_code); CODES[x.status_code] = CODES.get(x.status_code, 0) + 1
+            time.sleep(3)
+        h1, st1 = health(), bc_stats()
+        quiet = {"asks": asks, "codes": sorted(codes), "builds": h1["heavy"]["started"] - h0["heavy"]["started"],
+                 "unchanged_refreshes": h1.get("unchanged_refreshes", 0) - h0.get("unchanged_refreshes", 0),
+                 "bc_requests": {k: v - bc0["requests"].get(k, 0) for k, v in st1["requests"].items()},
+                 "bc_rows": {k: v - bc0["rows"].get(k, 0) for k, v in st1["rows"].items()}}
+        requests.post(f"{BC}/__post", json={"n": 40})
+        t1, after = time.time(), {}
+        while time.time() - t1 < 300:
+            x = requests.get(f"http://127.0.0.1:{PORT}{YTD}", cookies={"rhg_session": "full"}, timeout=60)
+            j = x.json() if x.status_code == 200 else {}
+            if (j.get("kpis") or {}).get("lines") == (base.get("kpis") or {}).get("lines", 0) + 40:
+                after = j
+                break
+            time.sleep(3)
+        h2 = health()
+        r = {"quiet_150s": quiet,
+             "after_posting": {"seconds": round(time.time() - t1, 1), "builds": h2["heavy"]["started"] - h1["heavy"]["started"],
+                               "lines_before": (base.get("kpis") or {}).get("lines"), "lines_after": (after.get("kpis") or {}).get("lines")}}
+        mark("poll", r, t0, bc0)
     if "midfail" in scen:
         # BC has posted 8,000 entries since the last read (taken out of the local file here, so the next top-up of
         # December reads them in 2 pages of 5,000); the top-up fails on its 2nd page beyond its retries: the last complete

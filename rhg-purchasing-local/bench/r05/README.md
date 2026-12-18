@@ -19,8 +19,9 @@ python3 compare.py /tmp/r05-bench/base-ref-bodies.json /tmp/r05-bench/new-bodies
 
 Scenarios: `cold` (empty local file); `same` and `other` (a second request 4 s into a cold read, for the same
 period or another one); `warm`; `fault` (a page fails once and a page is served twice, on a period never read);
-`hold` (every top-up of the current month fails; the last figures must stay); `midfail` (a top-up fails on its
-2nd page, then a top-up whose 2nd page is served twice); `restart` (SIGKILL in the middle of a
+`hold` (every top-up of the current month fails; the last figures must stay); `poll` (an open screen asks every 3 s with
+nothing posted, then 40 entries are posted); `midfail` (a top-up fails on its 2nd page, then a top-up whose 2nd page is
+served twice); `restart` (SIGKILL in the middle of a
 cold read, then the same period again); `scope` (a user limited to LIFT after the company-wide read).
 
 ## Results, 18 Dec 2026 (cgroup v1, Python 3.13, SQLite 3.53; one invoice or credit memo in five shared by two locations)
@@ -61,6 +62,11 @@ Two YTD requests (`/api/health` `heavy.recent`: every build with its start and e
 - Other filter (1 Jan–30 Nov): builds 0.1–35.3 s (YTD), then 35.3–58.7 s (its own), no overlap; the second request got
   "pending, waiting" for 2026-01-01..2026-11-30 (its own period, never the other's figures), then its figures at 56 s.
   Its months were already read by the first: 113 pages in all.
+
+An open screen with nothing new (`poll`, after 18 Dec's A): 50 asks in 150 s, 0 builds, 5 checks of the open month
+(5 + 5 requests, 0 rows), every answer the held figures (HTTP 200). Then 40 entries posted today: one build, the
+figures take them in (176,000 → 176,040 lines) 43 s later. A long period is built again only when its ledger changed,
+or after `HEAVY_REBUILD_SECONDS` (600 s: its open orders, requisitions and prices).
 
 Recovery: the top-up of December fails on its 2nd page beyond its retries (8,000 entries posted since the last read):
 the screen keeps the last complete figures with `refresh_error`; the local file holds 350,500 entries (nothing of the

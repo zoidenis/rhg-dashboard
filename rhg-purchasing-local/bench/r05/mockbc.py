@@ -4,6 +4,7 @@ signs every request in as a Purchasing user. Faults on request: a page that fail
 
   python3 mockbc.py --bc 9100 --id 9101 [--per-day 500] [--page 5000]
   GET /__stats        requests by entity, rows served, pages
+  POST /__post        {"n": k}: k more entries posted today (a new posting in BC)
   POST /__fault       {"fail_page": n, "fail_times": k, "repeat_page": n, "entity": "ValueEntries"}  (n: the n-th request
                       from now; fail_times: that many requests in a row answer 500, default 1)
 """
@@ -100,12 +101,16 @@ def parse_filter(flt):
     return a, b, after
 
 
+POSTED = {"today": 0}          # entries posted today after the start (POST /__post {"n": k}): a new posting in BC
+
+
 def rows_for(entity, flt, per_day):
     a, b, after = parse_filter(flt)
     a, b = max(a or START, START), min(b or date.today(), date.today())
     d = a
     while d <= b:
-        for x in (day_rows(d, per_day) if entity == "ValueEntries" else vendor_rows(d, per_day)):
+        n = per_day + (POSTED["today"] if d == date.today() else 0)
+        for x in (day_rows(d, n) if entity == "ValueEntries" else vendor_rows(d, n)):
             if x["Entry_No"] > after:
                 x = dict(x); x.pop("_vendor", None)
                 yield x
@@ -132,6 +137,10 @@ class BC(BaseHTTPRequestHandler):
             with LOCK:
                 FAULT.clear(); FAULT.update(body); FAULT["seen"] = 0
             return self._json(200, {"ok": True})
+        if u.path == "/__post":
+            with LOCK:
+                POSTED["today"] += int(body.get("n") or 0)
+            return self._json(200, dict(POSTED))
         if u.path == "/internal/validate":          # identity: everyone is a Purchasing user of every company
             return self._json(200, {"user": {"username": "r05", "name": "R05 test", "role": "CFO", "email": "r05@rhg.al",
                                              "permissions": ["purchasing.view", "purchasing.export"],

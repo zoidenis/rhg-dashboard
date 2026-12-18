@@ -92,6 +92,9 @@ h1{font-size:23px;margin:0;font-weight:800;letter-spacing:-.01em}
 .sc-sug .both{color:var(--down);font-weight:600}
 .filters select,.filters input{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:170px}
 .banner{background:var(--up-bg);color:var(--up);border-radius:12px;padding:12px 14px;margin-bottom:16px;font-weight:600;display:none}
+/* a long period being worked out (R05): a state, not an error */
+.banner.wait{background:rgba(127,127,127,.12);color:inherit;font-weight:500}
+.banner.wait b{font-weight:650}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px;margin-bottom:18px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
 .kpi .l{color:var(--sub);font-weight:600;font-size:13px}
@@ -1864,13 +1867,40 @@ function showLoading(on){
   };
 })();
 let pendingTimer = null;
+// What a long period's build is doing while the screen waits (R05): the server says the stage and how long it has
+// been in it; the count goes on here between two asks, so it no longer starts again from 0 s at every ask
+const PEND_STAGE = {
+  queued: "Waiting: another long period is being worked out first",
+  reading: "Reading Business Central",
+  calculating: "Working out the figures from the entries already read",
+  checking: "Checking Business Central for new entries",
+  starting: "Starting",
+};
+const pendDur = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+let pendingFor = "";             // the query whose build the banner is following (its count is not started again)
+function pendingShow(j, asked){
+  clearInterval(loadTimer);
+  pendingFor = asked;
+  const base = j.stage_seconds || 0, t0 = Date.now(), what = PEND_STAGE[j.stage] || "";
+  const draw = () => {
+    const secs = base + Math.round((Date.now() - t0) / 1000);
+    const parts = what ? [`<b>${esc(what)}</b>`] : [`<span>${esc(j.note || "")}</span>`];
+    if (j.stage === "reading" && j.pages) parts.push(`<span>${esc(j.pages + (j.pages === 1 ? " page" : " pages"))}</span>`);
+    if (what) parts.push(`<span>${esc(pendDur(secs))}</span>`);
+    $("banner").className = "banner wait";
+    $("banner").innerHTML = `<span>${esc(j.label || "This period")}</span>: ${parts.join(" · ")} · <span>The screen asks again on its own.</span>`;
+    $("banner").style.display = "block";
+    setPill("load", what || "Reading Business Central…");
+  };
+  draw(); loadTimer = setInterval(draw, 1000);
+}
 let loadAgain = false;
 let shownQ = "", asking = "";   // the query of the figures on screen, and of the read running
 async function load(manual){
   // a filter changed while reading: read again after, and say until then that the figures are the earlier ones
   if (busy) { if (manual || params() !== asking) { loadAgain = true; ovState = {state: "reading", error: ""}; ovStd(); } return; }
   busy = true;
-  showLoading(true);
+  if (pendingFor !== params()) { pendingFor = ""; showLoading(true); }   // a build followed keeps its count going
   clearTimeout(pendingTimer);
   const asked = asking = params();
   ovState = {state: "reading", error: ""}; ovStd();
@@ -1879,19 +1909,18 @@ async function load(manual){
     if (r.status === 401) { location.href = "/login"; return; }
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-    if (j.pending) {           // a period read for the first time: Business Central is still being read, ask again
-      $("banner").textContent = `${j.label || "This period"}: ${j.note || "still reading Business Central."}`;
-      $("banner").style.display = "block";
-      setPill("load", "Reading Business Central… the first read of a long period takes a few minutes");
+    if (j.pending) {           // a long period still being worked out: say what it is doing (R05), ask again
+      pendingShow(j, asked);
       busy = false;
       pendingTimer = setTimeout(() => { if (params() === asked) load(manual); }, 5000);
       return;
     }
     // an answer for filters changed while it was read is not shown: the earlier company or period would sit under the
     // new filters and go into the export; the filters now in force are read next
+    pendingFor = "";
     if (asked !== params()) { loadAgain = true; return; }
     data = j; shownQ = asked; ovState = {state: "ok", error: ""}; refreshSec = j.meta.refresh_seconds || 30;
-    $("banner").style.display = "none";
+    $("banner").style.display = "none"; $("banner").className = "banner";
     render();
     // a source that could not be read is said, never shown as zero; held figures say their age (audit R06, R21)
     const warn = [];
@@ -1899,15 +1928,18 @@ async function load(manual){
       warn.push(`Not read from Business Central: ${j.meta.partial.map(x => x.source).join("; ")}. These figures are left out, not zero, and nothing is compared against them.`);
     if (j.meta.refresh_error)
       warn.push(`These figures are ${fmt(Math.round((j.meta.held_seconds || 0) / 60))} min old: the latest read failed (${j.meta.refresh_error}).`);
-    if (warn.length && !document.body.classList.contains("std1")) { $("banner").textContent = warn.join(" "); $("banner").style.display = "block"; }
+    if (warn.length && !document.body.classList.contains("std1")) { $("banner").className = "banner"; $("banner").textContent = warn.join(" "); $("banner").style.display = "block"; }
   }catch(e){
+    pendingFor = "";
+    $("banner").className = "banner";
     $("banner").textContent = "Couldn't refresh from Business Central: " + e.message + " The last good numbers stay on screen; retrying automatically.";
     $("banner").style.display = "block";
     setPill("err", "Connection problem");
     ovState = {state: "unavailable", error: e.message}; ovStd();
     if (document.body.classList.contains("std1")) $("banner").style.display = "none";   // said in the status
   }finally{
-    busy = false; countdown = refreshSec; showLoading(false);
+    busy = false; countdown = refreshSec;
+    if (pendingFor !== asked) showLoading(false);
     if (loadAgain) { loadAgain = false; setTimeout(() => load(true), 0); }
   }
 }
