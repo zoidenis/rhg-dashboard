@@ -24,6 +24,7 @@ Same file in Finance and Purchasing: each tower's server names its controls, own
 """
 import html
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -606,8 +607,8 @@ def for_action_center(days=45):
     d = query("all", limit=100000)
     items = [{k: x[k] for k in ("id", "source", "kind", "company", "location", "subject", "title", "detail", "severity",
                                 "value", "role", "owner", "owner_set", "status", "first_seen", "last_seen", "due",
-                                "closed_at", "closed_by", "note", "reopened", "overdue", "age")}
-             | {"history": x["history"][-6:]}
+                                "closed_at", "closed_by", "note", "reopened", "overdue", "age", "last_seen")}
+             | {"history": x["history"][-6:], "evidence": evidence(x)}
              for x in d["items"] if x["status"] in ACTIVE or (x["closed_at"] or "") >= since]
     return {"tower": TOWER["name"], "link": TOWER["link"], "sources": SOURCES, "roles": ROLE_LABEL,
             "statuses": STATUSES, "items": items, "runs": d["runs"],
@@ -660,7 +661,7 @@ def from_negative(r):
     """Findings of a negative stock report (negstock.analyse)."""
     out = []
     for x in r["lines"]:
-        out.append({"subject": x["item"], "kind": x["owner"], "location": x["location"],
+        out.append({"subject": x["item"], "kind": x["owner"], "location": x["location"], "extra": {"as_of": r["as_of"]},
                     "title": f"{x['desc'] or x['item']} below zero: {x['qty']:g} {x['unit']}",
                     "detail": f"{x['cause']}. {x['why']}", "severity": "critical" if (x["days"] or 99) > 3 else "warning",
                     "value": abs(x["value"])})
@@ -677,8 +678,140 @@ def from_discharge(du):
                     "title": f"{a['desc'] or a['item']}: {labels.get(a['status'], a['status']).lower()}"
                              + (f" (↔ {a['pair']})" if a.get("pair") else ""),
                     "detail": a["action"], "severity": "critical" if a["status"] in ("not_received", "over") else "warning",
-                    "value": abs(a["value"] or 0)})
+                    "value": abs(a["value"] or 0), "extra": {"from": du.get("from"), "to": du.get("as_of")}})
     return out
+
+
+# ---------------------------------------------------------------- where an item opens (Action Center → Open source)
+# The section of the shared location dialog (or the company screen) that explains an item, the key of its place and
+# the dates of its evidence, read only from the item's structured fields: its source, type, subject code, extra and
+# location, and the day the control last found it (last_seen). Never from its title or description. Design standard
+# v1.4, 18 Dec 2026; the matrix of every type is in the project doc design-standard-v1-progress.md.
+#   section: inv | fin | sal | pur (the dialog), view (a company screen of Finance), "" (no verified destination)
+#   key: the registry key its location is (bc: BC location code, dept: BC department, ref: Simphony reference,
+#        any: a BC location code or, for a restaurant with none, its Simphony reference)
+#   loc / locs: its place (locs when one item covers several places: one link each)
+#   from, to (and vs_from, vs_to): the dates of the evidence; a balance at a date has from == to
+#   field: which fields gave the destination; reason: why there is none
+_DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})(\s|$)")
+_MON = re.compile(r"^(\d{4}-\d{2})(\s|$)")
+
+
+def _month_of(day, whole=False):
+    """The month of a day: from its first day to that day (whole: to the month's end, never past today)."""
+    d = date.fromisoformat(day[:10])
+    start = d.replace(day=1)
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1) if whole else d
+    return start.isoformat(), min(end, date.today()).isoformat()
+
+
+def _month_before(a, b):
+    """The same days of the month before (the comparison of a month in progress)."""
+    da, db = date.fromisoformat(a), date.fromisoformat(b)
+    pa = (da.replace(day=1) - timedelta(days=1)).replace(day=1)
+    last = da.replace(day=1) - timedelta(days=1)
+    return pa.isoformat(), min(pa + (db - da), last).isoformat()
+
+
+def evidence(x):
+    src, kind, subj = x.get("source") or "", x.get("kind") or "", str(x.get("subject") or "")
+    ex, loc, seen = x.get("extra") or {}, (x.get("location") or "").strip(), (x.get("last_seen") or "")[:10]
+    out = {"section": "", "key": "", "loc": loc, "locs": [], "from": "", "to": "", "vs_from": "", "vs_to": "",
+           "view": "", "view_perm": "", "field": "", "basis": "", "reason": "", "doc": ""}
+
+    def no(reason, field=""):
+        return dict(out, reason=reason, field=field)
+
+    def place(section, key, a, b, field, basis, vs=None, locs=None):
+        L = [str(v).strip() for v in (locs or [loc]) if str(v or "").strip()]
+        if not L:
+            return no("The item names no location, so no location's section can be opened.", field)
+        return dict(out, section=section, key=key, loc=L[0] if len(L) == 1 else "", locs=L, field=field, basis=basis,
+                    **{"from": a, "to": b}, vs_from=(vs or ["", ""])[0], vs_to=(vs or ["", ""])[1])
+
+    def view(name, perm, a, b, field, basis):
+        return dict(out, section="view", view=name, view_perm=perm, field=field, basis=basis, **{"from": a, "to": b})
+    if src == "manual":
+        return no("Tracked by hand: it carries no evidence of its own (company, place and dates of a control).")
+    # ---- Finance register
+    if src == "negative_stock":
+        day = ex.get("as_of") or seen
+        if not day:
+            return no("The date of the stock balance is not recorded.", "extra.as_of / last_seen")
+        return dict(place("inv", "bc", day, day, "location (BC location) · extra.as_of, else last_seen",
+                          f"stock at the end of {day}"), doc=subj)
+    if src == "discharge":
+        if not (ex.get("from") and ex.get("to")):
+            return no("The period the control read is not recorded on this item (found before 18 Dec 2026).", "extra.from/to")
+        return dict(place("inv", "bc", ex["from"], ex["to"], "location (BC location) · extra.from/to",
+                          f"received and discharged {ex['from']} to {ex['to']}"), doc=subj)
+    if src in ("sales_rec", "billy_rec", "sevenrooms"):
+        m = _DAY.match(subj)
+        if not m:
+            return no("A case of the whole company (an item mapping or the sales book), with no single day of evidence.",
+                      "subject")
+        d = m.group(1)
+        # the place is the registry's BC location, or (no BC location) the Simphony reference or the BC customer: the
+        # dialog finds it by the BC location first, then the reference, and says Not configured when neither links
+        return place("sal", "any", d, d, "location (BC location, else Simphony reference) · the day the subject code starts with",
+                     f"the business day {d}")
+    if src == "receipts_rec":
+        m = _DAY.match(subj)
+        if kind != "not_received" or not m:
+            return no("Only takings not received are kept by day; this type has no single day of evidence.", "kind, subject")
+        d = m.group(1)
+        return place("fin", "dept", d, d, "location (BC department) · the day the subject code starts with",
+                     f"the takings of {d}")
+    if src == "data_quality":
+        m = _MON.match(subj)
+        if not m:
+            return no("The month of the check is not recorded.", "subject")
+        a, b = _month_of(m.group(1) + "-01", whole=True)
+        return view("gaps", "finance.s.gaps", a, b, "the month the subject code starts with",
+                    f"the checks of {m.group(1)}, company-wide")
+    if src in ("statements", "treasury", "gl"):
+        if not seen:
+            return no("The day of the control is not recorded.", "last_seen")
+        a, b = _month_of(seen)
+        name, perm = {"statements": ("pl", "finance.s.pl.pl"), "treasury": ("treasury", "finance.s.pl.treasury"),
+                      "gl": ("gl", "finance.s.gl")}[src]
+        return view(name, perm, a, b, "last_seen (the control reads the month in progress)",
+                    f"the month to {b}, company-wide")
+    if src == "ap_ar":
+        side = "ap" if subj.startswith("ap-") else "ar" if subj.startswith("ar-") else ""
+        if not side:
+            return no("The subject code does not say payables or receivables.", "subject")
+        if x.get("status") not in ACTIVE:
+            return no("The screen shows today's open entries; the state of a closed case is not kept.", "status")
+        a, b = _month_of(seen or date.today().isoformat())
+        return view(side, f"finance.s.kartela.{side}", a, b, "subject (ap- / ar-) · open today",
+                    "the open entries as of today, company-wide")
+    # ---- Purchasing register
+    if src == "orders":
+        if not seen:
+            return no("The day of the control is not recorded.", "last_seen")
+        a, b = _month_of(seen)
+        return dict(place("pur", "bc", a, b, "location (the order's BC location) · last_seen",
+                          f"the order as last found on {seen}; spend of its month", vs=_month_before(a, b)),
+                    doc=ex.get("document") or "")
+    if src == "prices":
+        if not subj.startswith("price-") or not ex.get("period"):
+            return no("Only price rises carry the month they were read for; this type does not.", "subject, extra.period")
+        a, b = _month_of(ex["period"], whole=True)
+        return dict(place("pur", "bc", a, b, "extra.locations, else location · extra.period",
+                          f"prices of the month from {a}", vs=_month_before(a, b), locs=ex.get("locations")),
+                    doc=ex.get("document") or "")
+    if src == "invoices":
+        p = ex.get("posting") or ""
+        if not p:
+            return no("The posting date of the invoice is not recorded.", "extra.posting")
+        if subj.startswith(("noloc-", "nosup-")):
+            return no("The invoice's lines carry no location, so no location's section can be opened.", "subject")
+        return dict(place("pur", "bc", p[:10], p[:10], "extra.locations, else location · extra.posting",
+                          f"the invoice posted on {p[:10]}", locs=ex.get("locations")), doc=ex.get("document") or "")
+    if src == "requisitions":
+        return no("A requisition line: the location dialog has no requisitions section.", "source")
+    return no("No verified destination for this type of item yet.", "source")
 
 
 # ---------------------------------------------------------------- the owners' daily email

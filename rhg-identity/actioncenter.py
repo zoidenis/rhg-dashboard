@@ -397,7 +397,8 @@ def collect(scope=None):
                  "sla_due": _due_from_sla(r.get("first_seen"), dept, sev, s["sla"]),
                  "closed_at": r.get("closed_at"), "closed_by": r.get("closed_by"), "note": r.get("note") or "",
                  "age": r.get("age"), "reopened": r.get("reopened") or 0, "history": r.get("history") or [],
-                 "link": d.get("link") or "", "manual": r.get("source") == "manual"}
+                 "link": d.get("link") or "", "manual": r.get("source") == "manual",
+                 "last_seen": (r.get("last_seen") or "")[:10], "evidence": r.get("evidence") or {}}
             items.append(_finish(x, today, s, U))
     # Unicorn: the actions of approved decisions, the proposals waiting for a person
     sources.update({"unicorn:action": "Unicorn · approved decision", "unicorn:proposal": "Unicorn · proposal waiting for approval"})
@@ -422,7 +423,7 @@ def collect(scope=None):
                  "owners": own, "owner_text": a["owner"], "status": st, "first_seen": (a["created_at"] or "")[:10],
                  "due": a["due"], "sla_due": a["due"], "closed_at": a["closed_at"], "closed_by": a["closed_by"],
                  "note": (a["notes"][-1]["text"] if a["notes"] else ""), "age": None, "reopened": 0,
-                 "history": a["notes"][-6:], "link": "/unicorn#decisions", "manual": False,
+                 "history": a["notes"][-6:], "link": "/unicorn#decisions", "manual": False, "evidence": {"reason": "Unicorn's findings keep their place as a code or a name, not said which: not opened from here yet."},
                  "kpi": {"metric": a["metric"], "unit": a["unit"], "baseline": a["baseline"], "target": a["target"],
                          "latest": a["latest"], "effect": a["effect"]}}
             items.append(_finish(x, today, s, U))
@@ -439,7 +440,7 @@ def collect(scope=None):
                  "owners": [], "status": "Awaiting approval", "first_seen": (d["proposed_at"] or "")[:10],
                  "due": _due_from_sla(d["proposed_at"], "Executive", sev, s["sla"]) or "", "sla_due": None,
                  "closed_at": None, "closed_by": None, "note": "", "age": None, "reopened": 0, "history": [],
-                 "link": "/unicorn#decisions", "manual": False}
+                 "link": "/unicorn#decisions", "manual": False, "evidence": {"reason": "Unicorn's findings keep their place as a code or a name, not said which: not opened from here yet."}}
             items.append(_finish(x, today, s, U))
         sources.update({"unicorn:action": "Unicorn · approved decision", "unicorn:proposal": "Unicorn · proposal waiting"})
     except Exception as exc:                                        # noqa: BLE001
@@ -586,6 +587,79 @@ def lines_of(x):
 def sort_items(items):
     return sorted(items, key=lambda x: (not x["active"], -x["escalation"], not x["overdue"], RANK.get(x["severity"], 9),
                                         x.get("due") or "9999", -(abs(x["value"] or 0))))
+
+
+# ---------------------------------------------------------------- Open source (design standard v1.4, 18 Dec 2026)
+# Each item carries the evidence its register read from its own structured fields (exreg.evidence: section, place,
+# dates). Here the person's permissions and access decide whether the link is offered: the section of the location
+# dialog (Inventory, Finance, Sales, Purchasing) or the company screen, for the company, place and dates of the
+# item, never today's filters. Only addresses inside pulse are built; the towers check the same again when read.
+SECTION_LABEL = {"inv": "Inventory", "fin": "Finance", "sal": "Sales", "pur": "Purchasing", "view": "Finance"}
+SECTION_TOWER = {"inv": "/finance/", "fin": "/finance/", "sal": "/finance/", "pur": "/purchasing/", "view": "/finance/"}
+# (all of these, and one of these when any is listed)
+SECTION_NEED = {"inv": (("finance.view", "finance.inventory.view"), ()),
+                "fin": (("finance.view", "finance.s.overview.loc"), ()),
+                "sal": (("finance.view",), ("finance.s.sales.main", "finance.s.sales.loc")),
+                "pur": (("purchasing.view",), ()),
+                "view": (("finance.view",), ())}
+VIEW_LABEL = {"pl": "Financial statements", "treasury": "Cash flow & treasury", "gl": "G/L entries",
+              "gaps": "Data quality & reconciliation", "ap": "Payables", "ar": "Receivables"}
+
+
+def _holds(user, section, extra=""):
+    P = set((user or {}).get("permissions") or [])
+    need, one = SECTION_NEED[section]
+    return all(p in P for p in need) and (not one or any(p in P for p in one)) and (not extra or extra in P)
+
+
+def goto(x, user):
+    """Where "Open source" takes this item, for this person: {state: ok | denied | none, ...}."""
+    from urllib.parse import urlencode
+    ev = x.get("evidence") or {}
+    sec = ev.get("section") or ""
+    base = {"field": ev.get("field") or "", "basis": ev.get("basis") or "", "from": ev.get("from") or "",
+            "to": ev.get("to") or "", "doc": ev.get("doc") or ""}
+    if not sec or sec not in SECTION_NEED:
+        return dict(base, state="none", reason=ev.get("reason") or "No verified destination for this type of item yet.")
+    label = SECTION_LABEL[sec] if sec != "view" else VIEW_LABEL.get(ev.get("view"), "Finance")
+    if not _holds(user, sec, ev.get("view_perm") or ""):
+        return dict(base, state="denied", section=sec, label=label, reason=f"Your role does not include {label}.")
+    if not x.get("company"):
+        return dict(base, state="none", section=sec, label=label, reason="The item names no company.")
+    if sec == "view":
+        q = urlencode({"company": x["company"], "mode": "range", "period": f"{ev['from']}..{ev['to']}"})
+        return dict(base, state="ok", section=sec, label=label,
+                    links=[{"loc": "", "href": f"{SECTION_TOWER[sec]}?{q}#{ev['view']}", "dialog": False}])
+    links = []
+    for loc in ev.get("locs") or []:
+        if not _in_scope((user or {}).get("scope"), x["company"], loc):
+            links.append({"loc": loc, "denied": "Outside your access."})
+            continue
+        q = {ev.get("key") or "bc": loc, "first": sec, "company": x["company"], "from": ev["from"], "to": ev["to"]}
+        if ev.get("vs_from") and ev.get("vs_to"):
+            q.update(vs_from=ev["vs_from"], vs_to=ev["vs_to"])
+        links.append({"loc": loc, "href": f"{SECTION_TOWER[sec]}#loc={urlencode(q)}", "dialog": True})
+    if not any(l.get("href") for l in links):
+        return dict(base, state="denied", section=sec, label=label, links=links, reason="The location is outside your access.")
+    return dict(base, state="ok", section=sec, label=label, links=links)
+
+
+def with_goto(items, user):
+    """Every item and line gets its Open source; a case of several lines gets one only when every line goes to the
+    same section, place and dates (else each line keeps its own; no place is chosen for the case)."""
+    for x in items:
+        for l in lines_of(x):
+            l["goto"] = goto(l, user)
+        if x.get("group"):
+            G = [l["goto"] for l in x["lines"]]
+            sig = {(g.get("state"), g.get("section"), tuple(k.get("href") or "" for k in g.get("links") or [])) for g in G}
+            if len(sig) == 1:
+                x["goto"] = dict(G[0], doc="")              # one place and dates; the items are its lines
+            else:
+                ok = sum(1 for g in G if g.get("state") == "ok")
+                x["goto"] = {"state": "lines", "reason": f"The lines go to different places or dates: {ok} of {len(G)} "
+                                                         "open from their own row below."}
+    return items
 
 
 # ---------------------------------------------------------------- changing an item

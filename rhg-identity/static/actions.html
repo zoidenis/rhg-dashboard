@@ -83,6 +83,8 @@ tr.go .arr{color:var(--rhg-primary);opacity:0;transition:opacity .12s}tr.go:hove
 /* a case: the lines of one control at one place for one owner */
 .nb{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;margin-left:6px;background:var(--rhg-sky);color:var(--rhg-primary);vertical-align:1px}
 .lines td{vertical-align:top}.lines .meta{font-size:11.5px}
+.src-box{border:1px solid var(--line,#d9dcdd);border-radius:10px;padding:10px 12px;margin:10px 0 4px}
+.src-box .row{gap:6px}.src-go{white-space:nowrap}
 .back{all:unset;cursor:pointer;color:var(--rhg-primary);font-size:12.5px;font-weight:600;margin:0 0 8px;display:inline-block}
 .bd{position:fixed;inset:0;background:rgba(8,30,40,.55);z-index:90;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;overflow:auto}
 .md{background:var(--card);color:var(--ink);border-radius:14px;width:100%;max-width:780px;box-shadow:0 18px 50px rgba(0,0,0,.3)}
@@ -450,11 +452,72 @@ function caseLines(x){
   // the lines of a case: each opens its own card (and comes back here)
   const L = x.lines.slice(0, 300);
   return `<h4>The ${fmtN(x.n)} lines</h4><p class="hint" style="margin:0 0 6px">Each closes by itself when the data no longer shows it; the case closes when every line is. A change saved here goes to every line.${x.n > 300 ? " The first 300 are shown; Excel has all." : ""}</p>
-    <div class="scroll"><table class="lines"><tr><th>Item</th><th>Severity</th><th>Status</th><th>Deadline</th><th class="num">Value</th></tr>
+    <div class="scroll"><table class="lines"><tr><th>Item</th><th>Severity</th><th>Status</th><th>Deadline</th><th class="num">Value</th><th>Source</th></tr>
     ${L.map(l => `<tr class="go" tabindex="0" data-u="${esc(l.uid)}"><td><b data-no-i18n>${esc(l.title)}</b>${l.detail ? `<div class="meta" data-no-i18n>${esc(String(l.detail).slice(0, 140))}</div>` : ""}</td>
       <td><span class="sev ${esc(l.severity)}">${esc(SEV[l.severity] || l.severity)}</span></td><td><span class="st ${esc(l.status.replace(/ /g, ""))}">${esc(l.status)}</span></td>
-      <td>${lineState(l)}</td><td class="num">${l.value != null ? fmtM(l.value) : ""}</td></tr>`).join("")}</table></div>`;
+      <td>${lineState(l)}</td><td class="num">${l.value != null ? fmtM(l.value) : ""}</td><td>${srcCell(l)}</td></tr>`).join("")}</table></div>`;
 }
+// ---- Open source (design standard v1.4): the section of the location dialog, or the company screen, that explains the
+// item, at its own company, place and dates (worked out on the server from the item's evidence and the person's access)
+const GO_OK = h => typeof h === "string" && /^\/(finance|purchasing)\//.test(h);           // pulse's own towers only
+function goLinks(g, small){
+  return (g.links || []).map(k => k.href && GO_OK(k.href)
+    ? `<a class="btn${small ? " mini" : " dark"} src-go" href="${esc(k.href)}" data-goto="${esc(k.href)}" data-dialog="${k.dialog ? 1 : 0}">${small ? "Open" : "Open source"}${(g.links.length > 1 || small) && k.loc ? ` · <span data-no-i18n>${esc(k.loc)}</span>` : ""} ›</a>`
+    : `<button class="btn${small ? " mini" : ""}" type="button" disabled aria-disabled="true" title="${esc(k.denied || "")}">${small ? "Open" : "Open source"}${k.loc ? ` · <span data-no-i18n>${esc(k.loc)}</span>` : ""} ›</button>`).join(" ");
+}
+function srcBlock(x){
+  const g = x.goto; if (!g) return "";
+  const where = g.label ? `${esc(g.label)}${g.basis ? ` · <span>${esc(g.basis)}</span>` : ""}` : "";
+  const field = g.field ? `<div class="meta" style="margin-top:4px">From the item's fields: <span data-no-i18n>${esc(g.field)}</span>${g.doc ? ` · document or item <b data-no-i18n>${esc(g.doc)}</b>` : ""}</div>` : "";
+  if (g.state === "ok") return `<div class="src-box" id="srcBox"><b>Source</b> · ${where}<div class="row" style="margin-top:6px">${goLinks(g)}</div>${field}</div>`;
+  if (g.state === "denied") return `<div class="src-box" id="srcBox"><b>Source</b> · ${where}<div class="row" style="margin-top:6px"><button class="btn" type="button" disabled aria-disabled="true">Open source ›</button><span class="meta">${esc(g.reason)}</span></div>${field}</div>`;
+  return `<div class="src-box" id="srcBox"><b>Source</b> · <span class="meta">${esc(g.reason || "")}</span>${field}</div>`;
+}
+function srcCell(l){
+  const g = l.goto || {};
+  return g.state === "ok" ? goLinks(g, true) : `<span class="meta" title="${esc(g.reason || "")}">${g.state === "denied" ? "Not in your access" : "–"}</span>`;
+}
+// where the person is: kept in the address before leaving, read back when they come back
+function acState(uid){
+  const p = new URLSearchParams();
+  const inSearch = !$("vSearch").hidden && $("acQ").value;
+  p.set("t", inSearch ? (searchFrom || tab) : tab);
+  if (dept) p.set("d", dept);
+  [["st", "fStatus"], ["sv", "fSev"], ["src", "fSrc"], ["co", "fCo"], ["q", "fQ"], ["sr", "srSt"]].forEach(([k, id]) => { const e = $(id); if (e && e.value) p.set(k, e.value); });
+  if (inSearch) p.set("s", $("acQ").value);
+  if (uid) p.set("u", uid);
+  return p.toString();
+}
+function acRestore(state){
+  const p = new URLSearchParams(state);
+  const pick = (id, v) => { const e = $(id); if (e && v != null && [...(e.options || [])].some(o => o.value === v)) e.value = v; else if (e && e.tagName === "INPUT" && v != null) e.value = v; };
+  dept = D.departments.includes(p.get("d")) ? p.get("d") : "";
+  pick("fStatus", p.get("st")); pick("fSev", p.get("sv") || ""); pick("fSrc", p.get("src") || ""); pick("fCo", p.get("co") || ""); pick("fQ", p.get("q") || ""); pick("srSt", p.get("sr"));
+  show(D.tabs.includes(p.get("t")) ? p.get("t") : D.tabs.includes("executive") ? "executive" : D.tabs[0]);
+  if (p.get("s")) { $("acQ").value = p.get("s"); runSearch(); }
+  const uid = p.get("u");
+  if (uid && IDX[uid]) openItem(uid);
+  else if (uid) note("The case you came from is no longer in the Action Center, or it is outside your access.");
+}
+function note(text){
+  const m = document.createElement("div");
+  m.className = "card"; m.setAttribute("role", "status"); m.style.cssText = "margin:0 0 14px;border-left:4px solid var(--rhg-amber)";
+  m.textContent = text;
+  const hd = document.querySelector("main > header"); hd ? hd.insertAdjacentElement("afterend", m) : document.querySelector("main").prepend(m);
+  setTimeout(() => m.remove(), 9000);
+}
+// leaving for the source: the place is written into this page's address first (Back comes to it), and given to the
+// dialog for its own "← Action Center"; nothing of the case (status, owner, deadline) is changed
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-goto]"); if (!a) return;
+  e.preventDefault(); e.stopPropagation();
+  const href = a.dataset.goto; if (!GO_OK(href)) return;
+  const md = a.closest(".md"), row = a.closest("[data-u]");
+  const uid = (md && md.dataset.uid) || (row && row.dataset.u) || "";       // the case open, else the row's
+  const st = acState(uid);
+  history.replaceState(null, "", location.pathname + location.search + "#ret=" + encodeURIComponent(st));
+  location.href = href + (a.dataset.dialog === "1" ? "&ret=" + encodeURIComponent(st) : "");
+}, true);
 async function openItem(uid){
   const x = IDX[uid]; if (!x) return;
   const up = PARENT[uid] && IDX[PARENT[uid]];
@@ -465,6 +528,7 @@ async function openItem(uid){
   const body = `${up ? `<button class="back" type="button" data-u="${esc(up.uid)}">← The case: ${esc(up.group_label)} · ${fmtN(up.n)} items</button>` : ""}
     ${x.group ? `<p style="margin:0 0 8px">${fmtN(x.n)} items · ${Object.entries(x.status_counts).map(([k, v]) => `${esc(k)} ${fmtN(v)}`).join(" · ")}${x.value != null ? ` · value ${fmtM(x.value)}` : ""}</p>` : `<p style="margin:0 0 8px">${esc(x.detail)}</p>`}
     <div class="row" style="align-items:center"><span class="sev ${esc(x.severity)}">${esc(SEV[x.severity])}</span><span class="st ${esc(x.status.replace(/ /g, ""))}">${esc(x.status)}</span><span class="meta">${esc(x.department)} · ${esc(x.source_label)} · found ${esc(x.first_seen)}${x.reopened ? ` · reopened ${x.reopened}×` : ""}</span></div>
+    ${srcBlock(x)}
     <h4>Owner and deadline</h4><p style="margin:0">${ownerText(x)} <span class="meta">${x.role_label && x.status !== "Awaiting approval" ? "· role " + `<span data-no-i18n>${esc(x.role_label)}</span>` : ""}</span></p>
     <p style="margin:4px 0 0">Deadline <b>${esc(x.due || "–")}</b>${x.sla_due && x.sla_due !== x.due ? ` <span class="meta">(SLA ${esc(x.sla_due)})</span>` : ""}${x.overdue ? ` · <b style="color:var(--rhg-red)">${x.days_overdue} days late</b>${x.escalation ? ` · escalated L${x.escalation}` : ""}` : ""}</p>
     ${x.kpi ? `<h4>KPI followed by Unicorn</h4><p style="margin:0">${esc(x.kpi.metric)}: baseline ${esc(x.kpi.baseline ?? "–")} → latest ${esc(x.kpi.latest ?? "–")} (effect ${esc(x.kpi.effect ?? "–")}) · target ${esc(x.kpi.target ?? "–")}</p>` : ""}
@@ -494,6 +558,7 @@ async function openItem(uid){
     </div>
     ${x.group ? caseLines(x) : ""}`;
   modal(x.group ? `${x.group_label} · ${x.location || x.company}` : x.title, `${x.company}${x.location ? " · " + x.location : ""} · ${x.tower}${x.group ? " · " + x.n + " items" : ""}`, body);
+  const mdEl = document.querySelector("#bd .md"); if (mdEl) mdEl.dataset.uid = uid;
   if ($("pOk")) {
     $("pOk").onclick = async () => {
       if (!$("pOw").value) { $("pMsg").textContent = "Choose the owner."; return; }
@@ -690,6 +755,7 @@ $("logoutBtn").onclick = async () => {
   $("ctlLink").hidden = !(me.permissions || []).some(p => /^(finance\.s\.(closing|register|salesrec|receipts|billyrec|emcpriv|gaps)|purchasing\.s\.(register|doccontrol|feed|quality))/.test(p));
   await load();
   if (!D) return;
+  if (/^#ret=/.test(location.hash)) { acRestore(decodeURIComponent(location.hash.slice(5))); return; }   // back from a source
   const h = location.hash.slice(1).split("/");
   if (h[0] === "item") { show(D.tabs.includes("mine") ? "mine" : D.tabs.includes("executive") ? "executive" : D.tabs[0]); openFromHash(); return; }
   if (h[0] === "source" && h[1] && D.tabs.includes("departments")) {   // from Controls: the open cases of one control
@@ -699,6 +765,7 @@ $("logoutBtn").onclick = async () => {
 })();
 // a notification opens its task: #item/<uid>
 function openFromHash(){
+  if (/^#ret=/.test(location.hash) && D) { acRestore(decodeURIComponent(location.hash.slice(5))); return; }
   const h = location.hash.slice(1);
   if (!h.startsWith("item/") || !D) return;
   const uid = decodeURIComponent(h.slice(5));

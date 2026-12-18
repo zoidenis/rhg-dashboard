@@ -5136,6 +5136,7 @@ $("purchNav").onclick = () => {
   if (first) puOpen(first.dataset.t);
 };
 function openFromHash(){
+  if (/^#loc=/.test(location.hash || "")) { ldFromHash(); return; }   // the Action Center or the Finance tower: one location (v1.4)
   let v = (location.hash || "").slice(1);
   if (v === "settings" || v === "accounts") { toSettings(v === "accounts" ? "accounts" : ""); return; }
   if (v === "exceptions" || v === "actions") v = "register";           // links of before: one register now

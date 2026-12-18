@@ -104,23 +104,46 @@ const LD_N = {fin: "Finance", sal: "Sales", inv: "Inventory", pur: "Purchasing"}
 async function locOpen(o){
   const seq = ++LD.seq, ctx = o.ctx || LD.cfg.ctx(o.from);
   ctx.from = ctx.from || o.from;
+  // opened by a link (the Action Center, another tower): only the section asked for is read; the others wait until
+  // they are opened, so a case never starts the reads of every area
   const st = LD.st = {seq, o, ctx, drawn: false, open: {pur: o.from === "purchasing" || o.first === "pur"},
-    id: {name: o.name || o.ref || o.dept || o.bc, ref: o.ref || "", dept: o.dept || "", bc: o.bc || "", state: "reading"}, pur: {}};
-  Object.keys(LD.cfg.sections).forEach(k => { st[k] = {reading: true}; });
+    id: {name: o.name || o.ref || o.dept || o.bc || o.any, ref: o.ref || "", dept: o.dept || "", bc: o.bc || "", state: "reading"}, pur: {}};
+  Object.keys(LD.cfg.sections).forEach(k => { st[k] = {reading: true}; st.open[k] = !ctx.link || k === o.first; });
   ldDraw(false);
-  try { st.id = ldIdentity(await ldRegistry(ctx.company), o); }
-  catch (e) { st.id = Object.assign(st.id, {state: "unread", error: e.message}); }
+  try {
+    const reg = await ldRegistry(ctx.company);
+    // a place given as "a BC location code, or the Simphony reference of a restaurant with none"
+    if (o.any) { const v = ldUp(o.any); if (reg.some(r => ldUp(r.bc) === v)) o.bc = o.any; else if (reg.some(r => ldUp(r.ref) === v)) o.ref = o.any; else o.bc = o.any; }
+    st.id = ldIdentity(reg, o);
+  } catch (e) { if (o.any) o.bc = o.any; st.id = Object.assign(st.id, {bc: st.id.bc || o.bc || "", state: "unread", error: e.message}); }
   if (seq !== LD.seq) return;
   ldDraw(true);
-  const part = async (k, read) => {
+  st.part = async (k, read) => {
     try { const d = await read(); if (d && seq === LD.seq) st[k] = {d}; }
     catch (e) { if (seq === LD.seq) st[k] = {error: e.message}; }
     if (seq === LD.seq) ldDraw(true);
   };
-  await Promise.all([...Object.entries(LD.cfg.sections).map(([k, S]) => {
-    const go = S.read && S.read(st, seq);
-    return go ? part(k, () => go) : Promise.resolve();
-  }), st.open.pur ? ldPurLoad(st, false) : Promise.resolve()]);
+  await Promise.all([...Object.keys(LD.cfg.sections).filter(k => st.open[k]).map(k => ldRead1(st, k)),
+    st.open.pur ? ldPurLoad(st, false) : Promise.resolve()]);
+}
+function ldRead1(st, k){
+  const S = LD.cfg.sections[k], go = S && S.read && S.read(st, st.seq);
+  if (!go) return Promise.resolve();
+  return st.part(k, () => go);
+}
+// a section opened by the person (one that waited): read now
+function ldOpenSec(k){
+  const st = LD.st; if (!st || st.open[k]) return;
+  if (k === "pur") { ldPurOpen(); return; }
+  if (!LD.cfg.sections[k]) return;
+  st.open[k] = true; st[k] = {reading: true}; ldDraw(true);
+  if (st.part) ldRead1(st, k);
+  setTimeout(() => { const h = document.getElementById(`ld-${k}-h`); if (h) h.focus({preventScroll: true}); }, 0);
+}
+function ldIdle(st, k){
+  return ldStatus([{name: k === "sal" ? "Oracle Simphony" : "Business Central", state: "idle", label: "Not loaded",
+      note: "Opened for one case: only its own section was read. This one is read when you open it."}])
+    + `<p style="margin:0 0 4px"><button type="button" class="mini dark" data-ldopen="${k}">Show ${LD_N[k].toLowerCase()}</button></p>`;
 }
 function ldDraw(again){
   const st = LD.st; if (!st) return;
@@ -128,23 +151,27 @@ function ldDraw(again){
   let order = (LD_ORDER[c.from] || LD_ORDER.finance).slice();
   if (st.o.first && order.includes(st.o.first)) order = [st.o.first, ...order.filter(k => k !== st.o.first)];
   const ids = [id.ref ? `Simphony ${id.ref}` : "", id.dept ? `BC department ${id.dept}` : "", id.bc ? `BC location ${id.bc}` : ""].filter(Boolean).join(" · ");
-  const sub = `<span data-no-i18n>${esc(c.company)} · ${esc(Pulse.std.range(c.a, c.b))}${c.cmp ? ` ${Pulse.std.lang() === "sq" ? "kundrejt" : "vs"} ${esc(Pulse.std.range(c.cmp[0], c.cmp[1]))}` : ""} · ${esc(c.currency || "")}</span>`
+  const cur = c.currency || ["inv", "pur", "fin", "sal"].map(k => st[k] && st[k].d && st[k].d.currency).find(Boolean) || "";
+  const sub = `<span data-no-i18n>${esc(c.company)} · ${esc(Pulse.std.range(c.a, c.b))}${c.cmp ? ` ${Pulse.std.lang() === "sq" ? "kundrejt" : "vs"} ${esc(Pulse.std.range(c.cmp[0], c.cmp[1]))}` : ""}${cur ? ` · ${esc(cur)}` : ""}</span>`
     + (ids ? ` · ${esc(ids)}` : "") + (c.held ? ` · <span class="std-part">Last successful read</span>` : "");
-  const draw = k => k === "pur" ? ldPur(st) : LD.cfg.sections[k] ? LD.cfg.sections[k].draw(st) : ldLink(st, k);
+  const draw = k => k === "pur" ? ldPur(st) : !LD.cfg.sections[k] ? ldLink(st, k) : st.open[k] === false ? ldIdle(st, k) : LD.cfg.sections[k].draw(st);
+  // opened from the Action Center: the way back to the same case (its tab, filters and the case open)
+  const back = st.o.ret ? `<button type="button" class="close" data-ldret="1">← Action Center</button>` : "";
   const sec = k => `<section class="ld-sec" id="ld-${k}" aria-labelledby="ld-${k}-h"><h3 id="ld-${k}-h" tabindex="-1">${LD_T[k]}</h3>${draw(k)}</section>`;
   Pulse.pop({title: esc(id.name || "Location"), label: id.name || "Location", sub, replace: again && st.drawn,
     focus: again ? null : `#ld-${order[0]}-h`,
-    actions: `<nav class="ld-nav" aria-label="Sections">${order.map(k => `<button type="button" class="close" data-ldgo="${k}">${LD_N[k]} ›</button>`).join("")}</nav>`,
+    actions: back + `<nav class="ld-nav" aria-label="Sections">${order.map(k => `<button type="button" class="close" data-ldgo="${k}">${LD_N[k]} ›</button>`).join("")}</nav>`,
     body: order.map(sec).join("")});
   st.drawn = true;
 }
 // a section another tower draws: the same dialog there, for this place and these dates
 function ldLink(st, k){
   const c = st.ctx, id = st.id, o = st.o, p = new URLSearchParams();
-  const key = o.bc ? ["bc", o.bc] : o.ref ? ["ref", o.ref] : ["dept", o.dept];
+  const key = o.bc ? ["bc", o.bc] : o.ref ? ["ref", o.ref] : o.dept ? ["dept", o.dept] : ["any", o.any];
   p.set(key[0], key[1]); p.set("first", k); p.set("company", c.company || ""); p.set("from", c.a || ""); p.set("to", c.b || "");
   if (c.cmp) { p.set("vs_from", c.cmp[0]); p.set("vs_to", c.cmp[1]); }
   if (c.currency) p.set("cur", c.currency);
+  if (o.ret) p.set("ret", o.ret);
   if (id.name) p.set("name", id.name);
   return ldStatus([{name: k === "sal" ? "Oracle Simphony" : "Business Central", state: "idle", label: "In the Finance tower",
       note: "This section is shown in the Finance tower, for the same location and dates. It is not read from here."}])
@@ -157,27 +184,37 @@ function ldFromHash(){
   const p = new URLSearchParams(h.slice(5));
   try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
   const a = p.get("from"), b = p.get("to"), vs = p.get("vs_from") && p.get("vs_to") ? [p.get("vs_from"), p.get("vs_to")] : null;
-  if (!a || !b || !(p.get("bc") || p.get("ref") || p.get("dept"))) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(a || "") || !/^\d{4}-\d{2}-\d{2}$/.test(b || "") || !(p.get("bc") || p.get("ref") || p.get("dept") || p.get("any"))) return false;
   const first = p.get("first") || "";
   const from = {fin: "finance", sal: "sales", inv: "inventory", pur: "purchasing"}[first] || "finance";
-  locOpen({bc: p.get("bc") || "", ref: p.get("ref") || "", dept: p.get("dept") || "", name: p.get("name") || "", from, first,
+  locOpen({bc: p.get("bc") || "", ref: p.get("ref") || "", dept: p.get("dept") || "", any: p.get("any") || "", name: p.get("name") || "",
+    from, first, ret: p.get("ret") || "",
     ctx: {from, company: p.get("company") || "", a, b, cmp: vs, mode: "range", period: `${a}..${b}`, compare: "prior", currency: p.get("cur") || "", held: false, link: true}});
   return true;
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-ldgo]");
   if (b) {
-    if (b.dataset.ldgo === "pur" && LD.st && !LD.st.open.pur) ldPurOpen();
+    if (LD.st && LD.st.open[b.dataset.ldgo] === false) ldOpenSec(b.dataset.ldgo);
     const h = document.getElementById(`ld-${b.dataset.ldgo}-h`); if (!h) return;
     h.scrollIntoView({block: "start", behavior: "smooth"}); h.focus({preventScroll: true});
     return;
   }
-  if (e.target.closest("[data-ldopen]")) { ldPurOpen(); return; }
+  const op = e.target.closest("[data-ldopen]"); if (op) { ldOpenSec(op.dataset.ldopen); return; }
+  if (e.target.closest("[data-ldret]") && LD.st) { ldBack(LD.st.o.ret); return; }
   if (e.target.closest("[data-ldread]")) { if (LD.st) ldPurLoad(LD.st, true); return; }
   const d = e.target.closest("[data-lddetail]");
   if (d && LD.cfg.detail) { const code = d.dataset.lddetail; document.querySelectorAll(".pl-bd.show").forEach(x => x.classList.remove("show")); LD.cfg.detail(code); }
 });
 
+// back to the Action Center: the page it came from when it is that one (the browser keeps its state), else the Action
+// Center opened on the same tab, filters and case (#ret=…: data it reads, never an address)
+function ldBack(ret){
+  let fromAc = false;
+  try { fromAc = !!document.referrer && new URL(document.referrer).origin === location.origin && /^\/actions(\.html)?$/.test(new URL(document.referrer).pathname); } catch (e) {}
+  if (fromAc && history.length > 1) history.back();
+  else location.href = "/actions#ret=" + encodeURIComponent(ret || "");
+}
 // ---------------------------------------------------------------- Purchasing · Business Central
 // The purchases of the BC location of the place for the dates in view, read only when this section is opened.
 function ldPurCode(st){
