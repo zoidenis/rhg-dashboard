@@ -1058,6 +1058,32 @@ def stock_summary(company, anchor, mode):
     return out
 
 
+
+def stock_location(company, anchor, mode, code):
+    """One location of the stock position, for the shared location dialog (design standard v1.2): its opening and
+    closing stock, the change and its negative items, at the dates of the company read. Its own figures only: no
+    share of the company, no totals and no other location, so a person limited to that location reads it too.
+    A location not read on this pass says so (missing), one Business Central does not know says so (unknown), and
+    one read with nothing on hand at both dates is zero, not missing."""
+    code = (code or "").strip().upper()
+    ss = stock_summary(company, anchor, mode)
+    out = {"available": bool(ss.get("available")), "company": company, "period": ss.get("period"),
+           "checked_at": ss.get("checked_at"), "code": code, "currency": company_currency(company)}
+    if not ss.get("available"):
+        out["error"] = ss.get("error") or "Data unavailable or not verified in Business Central."
+        return out
+    try:
+        known = code in {str(c).strip().upper() for c in client.locations(company)}
+    except BCError:
+        known = True                     # the codes were read for the summary a moment ago; not said unknown on a failed re-read
+    row = next((r for r in ss.get("locations") or [] if str(r.get("location")).strip().upper() == code), None)
+    out.update({"opening_date": ss.get("opening_date"), "as_of": ss.get("as_of"), "settled": ss.get("settled"),
+                "missing": code in {str(c).upper() for c in ss.get("missing_locations") or []},
+                "unknown": not known and row is None,
+                "location": {k: row.get(k) for k in ("opening", "closing", "change", "change_pct", "items",
+                                                     "negative_items", "negative_value", "no_cost_items")} if row else None})
+    return out
+
 def closing_screen(company, anchor, mode):
     """Month-end checklist: the task state is the application's own, the automatic checks
     are read from BC so a task cannot be ticked while the underlying problem is open."""
@@ -2438,6 +2464,7 @@ ACCESS_FREE = {"/api/session", "/api/logout", "/api/password", "/api/health", "/
 # whole company and is refused to them.
 ACCESS_LOCATION_PATHS = {"/api/finance/locations", "/api/cash/locations", "/api/kartela/locations",
                          "/api/inventory/locations", "/api/inventory/sku", "/api/inventory/sku/location",
+                         "/api/stock-summary/location",
                          "/api/inventory/sku/xlsx", "/api/inventory/sku/item", "/api/inventory/transfers", "/api/inventory/transfers/xlsx",
                          "/api/recipes/bom", "/api/recipes", "/api/recipes/xlsx",
                          "/api/inventory/items", "/api/inventory/items/xlsx", "/api/today/locations", "/api/assets/locations", "/api/locations",
@@ -2469,7 +2496,8 @@ ACCESS_LOCATION_PATHS = {"/api/finance/locations", "/api/cash/locations", "/api/
 # person limited to some locations), and the screens whose handler cuts by self._allowed
 DEPT_SELF = {"/api/sales", "/api/sales/channels", "/api/sales/prices", "/api/sales/prices/xlsx", "/api/sales/menu", "/api/sales/pricesim",
              "/api/sales/menu/xlsx", "/api/sales/foodcost", "/api/salesrec", "/api/locations/registry",
-             "/api/inventory/items", "/api/inventory/items/xlsx", "/api/inventory/sku/location", "/api/inventory/sku/xlsx"}
+             "/api/inventory/items", "/api/inventory/items/xlsx", "/api/inventory/sku/location", "/api/inventory/sku/xlsx",
+             "/api/stock-summary/location"}
 LOCATION_CUTS = {
     "/api/discharge": lambda b, A: recipeuse.cut(b, A), "/api/discharge/xlsx": lambda b, A: recipeuse.cut(b, A),
     "/api/recipes": lambda b, A: recipes.cut(b, A), "/api/recipes/xlsx": lambda b, A: recipes.cut(b, A),
@@ -2745,6 +2773,9 @@ class Handler(BaseHTTPRequestHandler):
         # the codes of the scope (BC code, department, Simphony reference): the screens that cut their answer
         # themselves (movement, typology, stock count, inventory) read them from here
         self._allowed = (scope_expand(company, L) | L) if L is not None else None
+        # one location of the stock position (the location dialog): a location of the access, its own figures only
+        if L is not None and path == "/api/stock-summary/location" and (q.get("code") or "").strip().upper() not in self._allowed:
+            return {"error": f"Choose one of your locations: {access.describe(user, company)}.", "access": "location"}
         # a department outside the access is refused, not quietly dropped: the filter only offers theirs
         if L is not None:
             outside = [d for d in depts_of(q) if d not in self._allowed]
@@ -2759,6 +2790,8 @@ class Handler(BaseHTTPRequestHandler):
             self._scope_filter = lambda b: itemstock.cut(b, self._allowed)
         elif path in ("/api/inventory/sku/location", "/api/inventory/sku/xlsx"):   # one location of the scope
             self._scope_filter = lambda b: access.filter_payload(b, user, company, scope_expand, ("all_locations",), False)
+        elif path == "/api/stock-summary/location":                 # one location, checked above; no total in it
+            self._scope_filter = None
         elif path in ("/api/discharge", "/api/discharge/xlsx"):     # its lines, interventions and squares; no company view
             self._scope_filter = lambda b: recipeuse.cut(b, self._allowed)
         elif path in ("/api/recipes", "/api/recipes/xlsx"):        # Recipe integrity: their locations' items (14 Dec 2026)
@@ -4726,6 +4759,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, inventory_request(q.get("company") or config.BC_COMPANY, q.get("period"),
                                                   q.get("mode", "month"), q.get("dimension"), q.get("location"),
                                                   q.get("refresh") == "1"))
+            elif url.path == "/api/stock-summary/location":
+                if not auth.can(user, "finance.inventory.view"):
+                    self._send(403, {"error": "Your role does not include Inventory.", "access": "role"})
+                    return
+                self._send(200, stock_location(q.get("company") or config.BC_COMPANY, q.get("period"),
+                                               q.get("mode", "month"), q.get("code")))
             elif url.path == "/api/stock-summary":
                 self._send(200, stock_summary(q.get("company") or config.BC_COMPANY, q.get("period"),
                                               q.get("mode", "month")))

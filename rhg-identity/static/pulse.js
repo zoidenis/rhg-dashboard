@@ -229,7 +229,10 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
       if (own.classList.contains("show")) return;
       ownBack.length = 0; ownFill = null;
       // closed: the focus goes back to what opened it (unless another pop-up took its place)
-      const back = own.__opener; own.__opener = null;
+      let back = own.__opener; const key = own.__openerKey; own.__opener = own.__openerKey = null;
+      // drawn again while the pop-up was open (a read came back): the same control in the same place
+      if (back && !document.contains(back) && key)
+        back = [...(document.getElementById(key.box) || document).querySelectorAll("[data-pulse]")].find(x => x.getAttribute("data-pulse") === key.pulse) || null;
       setTimeout(() => { if (back && document.contains(back) && !document.querySelector(".pl-bd.show")) back.focus({preventScroll: true}); }, 0);
     }).observe(own, {attributes: true, attributeFilter: ["class"]});
     own.addEventListener("click", ev => { if (ev.target === own || ev.target.closest("[data-pzclose]")) own.classList.remove("show"); });
@@ -238,7 +241,10 @@ details.pz-fold{margin-top:10px}details.pz-fold>summary{cursor:pointer;font-size
   document.addEventListener("keydown", ev => { if (ev.key === "Escape" && own && own.classList.contains("show")) own.classList.remove("show"); });
   function pop(o){
     const bd = frame(), p = bd.querySelector(".pl-pop");
-    if (!bd.classList.contains("show") && !o.replace) bd.__opener = document.activeElement;   // focus returns there on close
+    if (!bd.classList.contains("show") && !o.replace) {                                     // focus returns there on close
+      const a = document.activeElement; bd.__opener = a;
+      bd.__openerKey = a && a.getAttribute && a.getAttribute("data-pulse") ? {pulse: a.getAttribute("data-pulse"), box: (a.parentElement && a.parentElement.closest("[id]") || {}).id || ""} : null;
+    }
     // a pop-up opened from Pulse's own: the one below is kept to come back to (it is drawn again); o.replace draws the
     // one open again (its figures arrived), keeping its place, its scroll and the focus
     if (bd.classList.contains("show") && ownFill && !o.replace) { const prev = ownFill; pushOwn(prev); }

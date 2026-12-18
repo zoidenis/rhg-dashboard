@@ -733,8 +733,10 @@ tr.ps-chg td{background:color-mix(in srgb,var(--accent) 6%,transparent)} tr.ps-c
 .ld-sec > h3{font-size:16px;margin:0 0 8px;padding-top:4px}
 .ld-sec > h3:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 .ld-st{margin-bottom:10px}
-.ld-nav{display:flex;gap:6px;flex-wrap:nowrap}.ld-nav button{white-space:nowrap}
-@media(max-width:560px){.pl-pop .pl-tiles{grid-template-columns:1fr 1fr}.pl-pop .pl-cols{grid-template-columns:minmax(0,1fr)}}
+.pl-pop .ld-nav{display:flex;flex-direction:row;gap:6px;flex-wrap:nowrap}.pl-pop .ld-nav button{white-space:nowrap;flex:none;margin:0}
+@media(max-width:560px){.pl-pop .pl-tiles{grid-template-columns:1fr 1fr}.pl-pop .pl-cols{grid-template-columns:minmax(0,1fr)}
+  .pl-pop .ph{flex-wrap:wrap}.pl-pop .ph .ld-nav{order:10;flex:1 0 100%;overflow-x:auto}
+  .ld-sec .pz-tiles{grid-template-columns:1fr 1fr}.ld-sec .pz-tile .v{font-size:16px}}
 #slKpis.std-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 .tab-more-list{position:fixed;z-index:85;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:calc(100vw - 16px);background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.2);padding:4px}
 .tab-more-list[hidden]{display:none}
@@ -10194,22 +10196,6 @@ function renderStockSummary(){
     `<p style="margin:0">Sources: ${ss.sources.map(x=>`${esc(x.source)} (${esc(x.status)}${x.reason?": "+esc(x.reason):""})`).join(" · ")}. Read in ${fmt(ss.ms/1000,1)} s.</p>`;
   ovStd();
 }
-// a location of the stock position: the standard dialog (Back to the one before, Export of what it shows)
-function ssLocPop(code){
-  const ss = data && data.stockSummary; if (!ss || !ss.locations) return;
-  const r = ss.locations.find(x => x.location === code); if (!r) return;
-  const C = ss.currency || data.meta.currency, L = ss.locations;
-  Pulse.pop({title: esc(code), label: code, sub: `<span data-no-i18n>${esc(ssChips(ss).map(x => typeof x === "object" ? x.text : x).join(" · "))}</span>`,
-    body: Pulse.tiles([{l: "Closing stock", v: `${fmt(r.closing)} <small>${esc(C)}</small>`, s: `at ${esc(Pulse.std.date(ss.as_of))}`},
-        {l: "Opening stock", v: `${fmt(r.opening)} <small>${esc(C)}</small>`, s: `at ${esc(Pulse.std.date(ss.opening_date))}`},
-        {l: "Change", v: sign(r.change), s: r.change_pct == null ? "no opening stock" : `${r.change_pct > 0 ? "+" : ""}${fmt(r.change_pct, 1)}%`},
-        {l: "Share of the company", v: `${fmt(r.share_pct, 1)}%`, s: `of ${fmt(ss.totals.location_value)} ${esc(C)}`},
-        {l: "Items with stock", v: fmt(r.items), s: r.no_cost_items ? `${fmt(r.no_cost_items)} at zero cost` : "all with a cost"},
-        {l: "Negative items", v: fmt(r.negative_items), s: r.negative_items ? `${fmt(r.negative_value)} ${esc(C)}` : "none", cls: r.negative_items ? "up" : ""}])
-      + Pulse.panel("Every location", Pulse.list([["Location"], ["Closing", 1], ["Change", 1], ["Share", 1]],
-        L.map(x => ({cells: [x.location === code ? `<b>${esc(x.location)}</b>` : esc(x.location), fmt(x.closing), sign(x.change), `${fmt(x.share_pct, 1)}%`],
-          open: x.location === code ? "" : `ssloc|${x.location}`})), {max: 360}), "click another location; Back returns here")});
-}
 function ssNegPop(){
   const ss = data && data.stockSummary; if (!ss) return;
   const L = ss.locations.filter(x => x.negative_items);
@@ -10217,7 +10203,8 @@ function ssNegPop(){
     body: Pulse.panel("Locations with negative items", Pulse.list([["Location"], ["Negative items", 1], ["Value", 1]],
       L.map(x => ({cells: [esc(x.location), fmt(x.negative_items), fmt(x.negative_value)], open: `ssloc|${x.location}`})), {none: "None."}))});
 }
-Pulse.on("ssloc", code => ssLocPop(code));
+// a location of the stock position (its bar, its row, a row of Negative stock): the shared location dialog, Inventory first
+Pulse.on("ssloc", code => locOpen({bc: code, from: "inventory"}));
 document.addEventListener("click", e => { if (e.target.closest("[data-std-classes]")) loadInventory(); });
 Pulse.on("ssneg", () => ssNegPop());
 
@@ -16997,10 +16984,12 @@ Pulse.places({areas: LOC_AREAS,
   },
   // "loc|code" opens the area of the screen in view first
   prefer(){ const a = LOC_AREAS.find(x => { const b = document.querySelector(`#${x.bar} button[data-t="${x.tab}"]`); return b && b.classList.contains("on") && b.offsetParent; }); return a ? a.k : "fl"; }});
-// ---------- one dialog per location for Finance and Sales (design standard v1.1, 18 Dec 2026)
-// The same place opened from Finance (Location intelligence) or from Sales (its table, its bars, Location intelligence)
-// opens one dialog: a Finance section (Business Central) and a Sales section (Oracle Simphony), each with its own period,
-// source and read time, the one it was opened from first. The place is found in the registry of Settings → Location
+// ---------- one dialog per location for Finance, Sales and Inventory (design standard v1.1 and v1.2, 18 Dec 2026)
+// The same place opened from Finance (Location intelligence), from Sales (its table, its bars, Location intelligence) or
+// from Inventory (Closing stock by location, its table, Negative stock) opens one dialog: a Finance section (Business
+// Central), a Sales section (Oracle Simphony) and an Inventory section (Business Central stock), each with its own
+// period, source and read time, the one it was opened from first. Each section reads its own key of the registry: the
+// BC department, the Simphony reference, the BC location code. The place is found in the registry of Settings → Location
 // intelligence (Simphony reference ↔ BC department): a place it does not link, or links to more than one, says so, and
 // another place's figures are never shown in its stead. The context (company, period, currency) is that of the figures
 // in view, a last successful read included; the other part is read for the same company and period. The server cuts
@@ -17010,6 +16999,14 @@ const ldUp = x => String(x == null ? "" : x).trim().toUpperCase();
 const ldNorm = q => { const p = new URLSearchParams(q || ""); return ["company", "period", "mode", "compare"].map(k => p.get(k) || "").join("|"); };
 // the company and the period of the figures in view
 function ldCtx(from){
+  const ss = data && data.stockSummary;
+  if (from === "inventory" && ss && ss.available && ss.period) {
+    // the stock in view (its company and dates; a last successful read too, said so in the header)
+    const q = new URLSearchParams(ssShown || params());
+    return {from, company: ss.company || q.get("company") || $("company").value, period: q.get("period") || ss.period[0],
+      mode: q.get("mode") || "month", compare: q.get("compare") || "prior", a: ss.period[0], b: ss.period[1], cmp: null, label: "",
+      currency: ss.currency || "ALL", held: stKey(ssShown) !== stKey(params()) || ssState.state === "unavailable"};
+  }
   if (from === "sales" && salesData && salesData.period) {
     const d = salesData, q = new URLSearchParams(d._q || "");
     return {from, company: d.company || q.get("company") || $("company").value, period: q.get("period") || d.period.from,
@@ -17031,26 +17028,68 @@ function ldSalQ(c){
   const p = new URLSearchParams(); p.set("company", c.company); p.set("period", c.period);
   p.set("mode", c.mode); p.set("compare", c.compare); return p.toString();
 }
+// the stock at the dates of the dialog: opening the day before its first day, closing on its last
+function ldInvQ(c, code){
+  const p = new URLSearchParams(); p.set("company", c.company); p.set("period", `${c.a}..${c.b}`); p.set("mode", "range");
+  p.set("code", ldUp(code)); return p.toString();
+}
+// one location of a company stock read already in view, in the shape of /api/stock-summary/location
+function ldInvOf(ss, code){
+  const c = ldUp(code), r = (ss.locations || []).find(x => ldUp(x.location) === c);
+  const keep = ["opening", "closing", "change", "change_pct", "items", "negative_items", "negative_value", "no_cost_items"];
+  return {available: true, company: ss.company, period: ss.period, checked_at: ss.checked_at, code: c, currency: ss.currency,
+    opening_date: ss.opening_date, as_of: ss.as_of, settled: ss.settled, unknown: false,
+    missing: (ss.missing_locations || []).some(x => ldUp(x) === c), location: r ? Object.fromEntries(keep.map(k => [k, r[k]])) : null};
+}
 async function ldRegistry(co){
   if (LD.reg[co]) return LD.reg[co];
   const j = await readJSON(await fetch("/api/locations/registry?company=" + encodeURIComponent(co)));
   if (j.error) throw new Error(j.error);
   return (LD.reg[co] = j.locations || []);
 }
-// the place: one registry row, or why there is none
+// the place: its key in each area (Simphony reference, BC department, BC location code). The key it was opened by is its
+// own; the other two come from its one registry row. No row: not configured. More than one row, or a key another row
+// shares: the link is not clear, and no other place's figures are shown in its stead.
+const LD_F = {ref: r => r.ref, dept: r => r.dept || r.bc, bc: r => r.bc};
+const LD_KL = {ref: "Simphony reference", dept: "BC department", bc: "BC location"};
 function ldIdentity(reg, o){
-  const rows = o.ref ? reg.filter(r => ldUp(r.ref) === ldUp(o.ref))
-    : reg.filter(r => [r.dept, r.bc].some(x => x && ldUp(x) === ldUp(o.dept)));
-  const id = {ref: o.ref || "", dept: o.dept || "", name: o.name || o.ref || o.dept || "", state: "linked", others: []};
-  if (!rows.length) return Object.assign(id, {state: "unlinked"});
-  if (rows.length > 1) return Object.assign(id, {state: "ambiguous", others: rows, name: o.name || rows.map(r => r.name).join(" / ")});
-  const r = rows[0], dept = r.dept || r.bc || "";
-  const shared = dept ? reg.filter(x => x !== r && [x.dept || x.bc].some(v => v && ldUp(v) === ldUp(dept))) : [];
-  return Object.assign(id, {ref: r.ref || "", dept, bc: r.bc || "", name: r.name || id.name, shared});
+  const kind = o.ref ? "ref" : o.bc ? "bc" : "dept", own = o[kind] || "";
+  const same = (r, k, v) => !!v && ldUp(LD_F[k](r)) === ldUp(v), nm = r => r.name || r.ref || r.bc || r.dept;
+  const rows = reg.filter(r => same(r, kind, own)), keys = {};
+  ["ref", "dept", "bc"].forEach(k => {
+    if (k === kind) keys[k] = {v: own, state: "own"};
+    else if (!rows.length) keys[k] = {v: "", state: "none"};
+    else if (rows.length > 1) keys[k] = {v: "", state: "unclear", why: "rows", others: rows.map(nm)};
+    else {
+      const r = rows[0], v = LD_F[k](r) || "", sh = v ? reg.filter(x => x !== r && same(x, k, v)) : [];
+      keys[k] = !v ? {v: "", state: "none"} : sh.length ? {v, state: "unclear", why: "shared", others: sh.map(nm)} : {v, state: "linked"};
+    }
+  });
+  const name = rows.length === 1 ? rows[0].name || o.name || own : o.name || (rows.length > 1 ? rows.map(nm).join(" / ") : own);
+  return {kind, keys, state: "linked", name, ref: keys.ref.v, dept: keys.dept.v, bc: keys.bc.v};
+}
+// why a section shows no figures for an unclear link ("" when the link is clear)
+function ldUnclear(id, k){
+  const K = id.keys && id.keys[k]; if (!K || K.state !== "unclear") return "";
+  return K.why === "shared" ? `${LD_KL[k]} ${K.v} is also linked to ${K.others.join(", ")}: its figures are not this location's alone, so they are not shown.`
+    : `${LD_KL[id.kind]} ${id.keys[id.kind].v} is linked to ${K.others.length} places in the registry (${K.others.join(", ")}): none is shown in its place.`;
 }
 // a part read for the dialog (or the screen's own read, when it is the same company and period); a read still running
 // is asked again while the dialog is open
 async function ldRead(kind, q, seq){
+  if (kind === "inv") {
+    // the company stock in view when it is the same company and dates (and holds this location); otherwise the location
+    // alone, which the server cuts to the person's access (no share of the company, no totals)
+    const ss = data && data.stockSummary, p = new URLSearchParams(q);
+    if (ss && ss.available && ss.period && ss.company === p.get("company") && `${ss.period[0]}..${ss.period[1]}` === p.get("period")) {
+      const one = ldInvOf(ss, p.get("code")); if (one.location || one.missing) return one;
+    }
+    if (LD.got[kind + q]) return LD.got[kind + q];
+    const j = await readJSON(await fetch("/api/stock-summary/location?" + q));
+    if (seq !== LD.seq) return null;
+    if (j.error && !j.access && j.available !== false) throw new Error(j.error);
+    return j.available && !j.error ? (LD.got[kind + q] = j) : j;
+  }
   if (kind === "fin" && flData && flKey === q && !flData.pending) return flData;
   if (kind === "sal" && salesData && salesData.available && ldNorm(salesData._q) === ldNorm(q)) return salesData;
   if (LD.got[kind + q]) return LD.got[kind + q];
@@ -17068,8 +17107,8 @@ async function ldRead(kind, q, seq){
 }
 async function locOpen(o){
   const seq = ++LD.seq, ctx = ldCtx(o.from);
-  const st = LD.st = {seq, o, ctx, id: {name: o.name || o.ref || o.dept, ref: o.ref || "", dept: o.dept || "", state: "reading"},
-    fin: {reading: true}, sal: {reading: true}, drawn: false};
+  const st = LD.st = {seq, o, ctx, id: {name: o.name || o.ref || o.dept || o.bc, ref: o.ref || "", dept: o.dept || "", bc: o.bc || "", state: "reading"},
+    fin: {reading: true}, sal: {reading: true}, inv: {reading: true}, drawn: false};
   ldDraw(false);
   try { st.id = ldIdentity(await ldRegistry(ctx.company), o); }
   catch (e) { st.id = Object.assign(st.id, {state: "unread", error: e.message}); }
@@ -17080,7 +17119,9 @@ async function locOpen(o){
     catch (e) { if (seq === LD.seq) st[k] = {error: e.message}; }
     if (seq === LD.seq) ldDraw(true);
   };
-  await Promise.all([part("fin", ldFinQ(ctx)), part("sal", ldSalQ(ctx))]);
+  const bc = st.id.keys && st.id.keys.bc;
+  await Promise.all([part("fin", ldFinQ(ctx)), part("sal", ldSalQ(ctx)),
+    bc && bc.v && bc.state !== "unclear" ? part("inv", ldInvQ(ctx, bc.v)) : Promise.resolve()]);
 }
 // ---- the sections
 function ldStatus(list){ const el = document.createElement("div"); Pulse.std.status(el, list); return `<div class="std-status ld-st" role="status">${el.innerHTML}</div>`; }
@@ -17089,8 +17130,8 @@ function ldFin(st){
   const head = (state, label, note, at) => ldStatus([{name: "Business Central", state, label, note, at}]);
   if (id.state === "reading") return head("reading", null, "Finding the location in the registry…");
   if (id.state === "unread") return head("unavailable", "Not read", `The registry could not be read (${id.error}).`);
+  const u = ldUnclear(id, "dept"); if (u) return head("partial", "Link not clear", u);
   if (!dept) return head("unavailable", "Not configured", "This location has no BC department in the registry (Settings → Location intelligence), so its finances cannot be shown here.");
-  if (id.shared && id.shared.length) return head("partial", "Link not clear", `Department ${dept} is also the department of ${id.shared.map(r => r.name || r.ref).join(", ")}: its figures are not this location's alone, so they are not shown.`);
   if (f.error) return head("unavailable", "Not read", f.error);
   if (!f.d) return head("reading", null, "Reading the results of this location…");
   const d = f.d, P = d.parts || {}, key = Object.keys(d.locations || {}).find(k => ldUp(k) === ldUp(dept));
@@ -17110,7 +17151,7 @@ function ldSal(st){
   const head = (state, label, note, at) => ldStatus([{name: "Oracle Simphony", state, label, note, at}]);
   if (id.state === "reading") return head("reading", null, "Finding the location in the registry…");
   if (id.state === "unread") return head("unavailable", "Not read", `The registry could not be read (${id.error}).`);
-  if (id.state === "ambiguous") return head("partial", "Link not clear", `Department ${id.dept} is linked to ${id.others.length} Simphony locations (${id.others.map(r => r.name || r.ref).join(", ")}): none is shown in its place.`);
+  const u = ldUnclear(id, "ref"); if (u) return head("partial", "Link not clear", u);
   if (!ref) return head("unavailable", "Not configured", "This location has no Simphony reference in the registry (Settings → Location intelligence), so its sales cannot be shown here.");
   if (s.error) return head("unavailable", "Not read", s.error);
   if (!s.d) return head("reading", null, "Reading the sales of this location from Simphony…");
@@ -17124,17 +17165,45 @@ function ldSal(st){
   let body = ""; try { body = slDraw(i, true, noCh); } finally { salesData = keep; }
   return head(l.days_missing ? "partial" : "ok", null, `${per}${l.days_missing ? ` · ${l.days_missing} days not read: left out, not zero` : ""}`, d.read_at) + body;
 }
+function ldInv(st){
+  const id = st.id, s = st.inv, code = id.bc;
+  const head = (state, label, note, at) => ldStatus([{name: "Business Central", state, label, note, at}]);
+  if (id.state === "reading") return head("reading", null, "Finding the location in the registry…");
+  if (id.state === "unread") return head("unavailable", "Not read", `The registry could not be read (${id.error}).`);
+  const u = ldUnclear(id, "bc"); if (u) return head("partial", "Link not clear", u);
+  if (!code) return head("unavailable", "Not configured", "This location has no BC location code in the registry (Settings → Location intelligence), so its stock cannot be shown here.");
+  if (s.error) return head("unavailable", "Not read", s.error);
+  if (!s.d) return head("reading", null, "Reading the stock of this location…");
+  const d = s.d, C = d.currency || st.ctx.currency, D = x => Pulse.std.date(x);
+  if (d.access === "role") return head("unavailable", "Not in your role", "Your role does not include Inventory.");
+  if (d.access) return head("unavailable", "Not shown", d.error);
+  if (d.available === false) return head("unavailable", "Not read", d.error || "Data unavailable or not verified in Business Central.", d.checked_at);
+  const note = [`opening stock at ${D(d.opening_date)}`, `closing stock at ${D(d.as_of)}`, C, d.settled === false ? "the period is still open: the closing stock moves until it ends" : ""].filter(Boolean).join(" · ");
+  if (d.missing) return head("partial", "Not read", `${note} · the stock at ${code} was not read on this pass: it is left out, not zero.`, d.checked_at);
+  if (d.unknown) return head("unavailable", "Not configured", `Business Central has no location ${code}: check its BC location code in the registry (Settings → Location intelligence).`, d.checked_at);
+  const money = v => `${fmt(v)} <small>${esc(C)}</small>`;
+  if (!d.location) return head("ok", "Complete read", `${note} · nothing on hand at ${code} on either date: 0.`, d.checked_at)
+    + Pulse.tiles([{l: "Opening stock", v: money(0), s: esc(D(d.opening_date))}, {l: "Closing stock", v: money(0), s: esc(D(d.as_of))}]);
+  const r = d.location;
+  return head("ok", null, note, d.checked_at) + Pulse.tiles([
+    {l: "Opening stock", v: money(r.opening), s: esc(D(d.opening_date))},
+    {l: "Closing stock", v: money(r.closing), s: esc(D(d.as_of))},
+    {l: "Change", v: `${sign(r.change)} <small>${esc(C)}</small>`, s: r.change_pct == null ? "no opening stock" : `${r.change_pct > 0 ? "+" : r.change_pct < 0 ? "−" : ""}${fmt(Math.abs(r.change_pct), 1)}%`},
+    {l: "Items with stock", v: fmt(r.items), s: r.no_cost_items ? `${fmt(r.no_cost_items)} at zero cost` : "all with a cost"},
+    {l: "Negative items", v: fmt(r.negative_items), s: r.negative_items ? `${fmt(r.negative_value)} ${esc(C)}` : "none", cls: r.negative_items ? "up" : ""}]);
+}
 function ldDraw(again){
   const st = LD.st; if (!st) return;
-  const c = st.ctx, id = st.id, order = c.from === "sales" ? ["sal", "fin"] : ["fin", "sal"];
-  const T = {fin: "Finance · Business Central", sal: "Sales · Oracle Simphony"};
-  const ids = [id.ref ? `Simphony ${id.ref}` : "", id.dept ? `BC department ${id.dept}` : ""].filter(Boolean).join(" · ");
+  const c = st.ctx, id = st.id, order = {sales: ["sal", "fin", "inv"], inventory: ["inv", "fin", "sal"]}[c.from] || ["fin", "sal", "inv"];
+  const T = {fin: "Finance · Business Central", sal: "Sales · Oracle Simphony", inv: "Inventory · Business Central"};
+  const N = {fin: "Finance", sal: "Sales", inv: "Inventory"}, SEC = {fin: ldFin, sal: ldSal, inv: ldInv};
+  const ids = [id.ref ? `Simphony ${id.ref}` : "", id.dept ? `BC department ${id.dept}` : "", id.bc ? `BC location ${id.bc}` : ""].filter(Boolean).join(" · ");
   const sub = `<span data-no-i18n>${esc(c.company)} · ${esc(Pulse.std.range(c.a, c.b))}${c.cmp ? ` ${Pulse.std.lang() === "sq" ? "kundrejt" : "vs"} ${esc(Pulse.std.range(c.cmp[0], c.cmp[1]))}` : ""} · ${esc(c.currency)}</span>`
     + (ids ? ` · ${esc(ids)}` : "") + (c.held ? ` · <span class="std-part">Last successful read</span>` : "");
-  const sec = k => `<section class="ld-sec" id="ld-${k}" aria-labelledby="ld-${k}-h"><h3 id="ld-${k}-h" tabindex="-1">${T[k]}</h3>${k === "fin" ? ldFin(st) : ldSal(st)}</section>`;
+  const sec = k => `<section class="ld-sec" id="ld-${k}" aria-labelledby="ld-${k}-h"><h3 id="ld-${k}-h" tabindex="-1">${T[k]}</h3>${SEC[k](st)}</section>`;
   Pulse.pop({title: esc(id.name || "Location"), label: id.name || "Location", sub, replace: again && st.drawn,
     focus: again ? null : `#ld-${order[0]}-h`,
-    actions: `<nav class="ld-nav" aria-label="Sections">${order.map(k => `<button type="button" class="close" data-ldgo="${k}">${k === "fin" ? "Finance" : "Sales"} ›</button>`).join("")}</nav>`,
+    actions: `<nav class="ld-nav" aria-label="Sections">${order.map(k => `<button type="button" class="close" data-ldgo="${k}">${N[k]} ›</button>`).join("")}</nav>`,
     body: order.map(sec).join("")});
   st.drawn = true;
 }
