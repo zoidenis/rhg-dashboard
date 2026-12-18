@@ -217,7 +217,7 @@ _heavy_local = threading.local()           # how deep this thread is inside heav
 # what /api/health shows of the long reads (R05): running now and the most at once, started, waiting now and the
 # most at once, refused (too many waiting) and given up (waited too long)
 HEAVY = {"running": 0, "max_running": 0, "started": 0, "waiting": 0, "max_waiting": 0, "refused": 0, "timed_out": 0,
-         "what": "", "tag": None}
+         "what": "", "tag": None, "recent": []}           # recent: the last 20 builds, start and end (seconds)
 
 
 class HeavyBusy(BCError):
@@ -262,13 +262,17 @@ def heavy_read(week, mode, what="this period", tag=None):
         HEAVY["max_running"] = max(HEAVY["max_running"], HEAVY["running"])
         HEAVY["what"], HEAVY["tag"] = what, tag
     _heavy_local.depth = 1
+    started, ok = time.time(), False
     try:
         yield
+        ok = True
     finally:
         _heavy_local.depth = 0
         with _heavy_count_lock:
             HEAVY["running"] -= 1
             HEAVY["what"], HEAVY["tag"] = "", None
+            HEAVY["recent"] = (HEAVY["recent"] + [{"what": what, "tag": tag, "start": round(started, 2),
+                                                   "end": round(time.time(), 2), "ok": ok}])[-20:]
         _heavy_lock.release()          # released on success, failure and cancel alike
 
 
@@ -2984,7 +2988,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, dict(recipients.public(), companies=companies, tower="Purchasing"))
             elif url.path == "/api/health":
                 with _heavy_count_lock:
-                    heavy = dict(HEAVY)
+                    heavy = dict(HEAVY, recent=list(HEAVY["recent"]))
                 with cache.lock:
                     reads = dict(cache.reads)
                 self._send(200, {"ok": True, "bc": config.BC_BASE_URL, "company": config.BC_COMPANY,

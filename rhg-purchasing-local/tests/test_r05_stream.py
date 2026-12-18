@@ -221,6 +221,21 @@ class SameFigures(TempDB):
         self.assertEqual(new, self.build(frozenset({"LIFT"}), False))
         self.assertEqual(set(new["by_location"]), {"LIFT"})
         self.assertNotIn("SALT", json.dumps(new["movers"]))
+        # worked out here from the entries themselves: LIFT's lines, and of the supplier invoices only those whose
+        # item lines are all at LIFT; an invoice shared with another location is left out of them and counted
+        cur = [x for x in DATA["value"] if A.isoformat() <= x["Posting_Date"] <= B.isoformat()]
+        inside = {x["Document_No"] for x in cur if x["Location_Code"] == "LIFT"}
+        outside = {x["Document_No"] for x in cur if x["Location_Code"] != "LIFT"}
+        inv = [v for v in DATA["vendor"] if A.isoformat() <= v["Posting_Date"] <= B.isoformat() and v["Document_Type"] == "Invoice"]
+        pure = [v for v in inv if v["Document_No"] in inside - outside]
+        split = [v for v in inv if v["Document_No"] in inside & outside]
+        self.assertTrue(split)                                     # the fixture has invoices over several locations
+        k = new["invoices"]["kpis"]
+        self.assertEqual((k["invoices"], k["split_left_out"]), (len(pure), len(split)))
+        self.assertAlmostEqual(k["value"], sum(-v["Amount_LCY"] for v in pure), 2)
+        lift = [x for x in cur if x["Location_Code"] == "LIFT"]
+        self.assertAlmostEqual(new["kpis"]["total_cur"], sum(x["Cost_Amount_Actual"] + x["Cost_Amount_Expected"] for x in lift), 2)
+        self.assertEqual(new["kpis"]["lines"], len(lift))
 
 
 def old_by_location(cur_rows, prior_rows):
@@ -307,7 +322,7 @@ class OneHeavyBuildAtATime(unittest.TestCase):
                   mock.patch.object(server, "_dash_building", set())):
             p.start()
             self.addCleanup(p.stop)
-        server.HEAVY.update(running=0, max_running=0, started=0)
+        server.HEAVY.update(running=0, max_running=0, started=0, recent=[])
 
     def wait_idle(self):
         for _ in range(200):
@@ -328,6 +343,8 @@ class OneHeavyBuildAtATime(unittest.TestCase):
         self.wait_idle()
         self.assertEqual(sorted(self.builds), [("SALT", ""), ("SALT", "LIFT")])   # one build each, one after the other
         self.assertEqual((self.most[0], server.HEAVY["max_running"], server.HEAVY["running"]), (1, 1, 0))
+        done = [b for b in server.HEAVY["recent"] if b["tag"] and b["tag"][0] == "SALT"][-2:]
+        self.assertLessEqual(done[0]["end"], done[1]["start"])     # the second began after the first ended
 
     def test_the_slot_is_given_back_after_a_failure(self):
         self.fail.add("CK")

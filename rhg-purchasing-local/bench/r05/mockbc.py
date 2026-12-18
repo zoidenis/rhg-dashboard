@@ -38,6 +38,11 @@ def day_rows(d, per_day):
         loc = LOCS[r.randrange(len(LOCS))] if r.random() > .002 else ""
         prefix = {"Purchase Receipt": "PR", "Purchase Invoice": "PI", "Purchase Credit Memo": "PC"}[typ]
         doc = f"{prefix}{d:%y%m%d}-{i:04d}"
+        # one invoice or credit memo in five is shared by two locations (a line at one or the other): the case where
+        # a person limited to one location must get that location's lines but not the shared invoice's total. Drawn
+        # from a generator of its own, so every other value is the same as without it
+        rs = random.Random(d.toordinal() * 100_003 + i)
+        loc2 = LOCS[rs.randrange(len(LOCS))] if typ != "Purchase Receipt" and rs.random() < .2 else None
         n = r.randint(3, 12)
         for _ in range(n):
             if i >= per_day:
@@ -47,7 +52,8 @@ def day_rows(d, per_day):
             unit = 50 + (int(item[0][1:]) % 400) * 9.5 * (1 + (d.year - 2025) * .04)
             cost = round(q * unit, 2)
             row = {"@odata.etag": f'W/"JzQ0O{base + i}MDsn"', "Entry_No": base + i, "Item_No": item[0], "Item_Description": item[1],
-                   "Posting_Date": d.isoformat(), "Location_Code": loc if r.random() > .05 else loc, "Document_No": doc,
+                   "Posting_Date": d.isoformat(), "Location_Code": loc2 if (r.random() > .05) and loc2 and rs.random() < .4 else loc,
+                   "Document_No": doc,
                    "Item_Ledger_Entry_Quantity": q,
                    "Cost_Amount_Actual": 0.0 if typ == "Purchase Receipt" else cost,
                    "Cost_Amount_Expected": cost if typ == "Purchase Receipt" else (-cost if typ == "Purchase Invoice" and r.random() < .7 else 0.0),

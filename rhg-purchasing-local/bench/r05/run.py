@@ -3,7 +3,7 @@ limits (deploy/docker-compose.yml: mem_limit 300m, memswap_limit 800m), against 
 
   python3 run.py <app dir> <label> [scenario ...]        (as root: it makes the cgroup; mockbc.py on 9100 first)
   R05_LIMIT_MB=3000 python3 run.py <old app dir> base-ref cold other scope    the old code's own peak (reference)
-scenarios: cold, same, other, warm, fault, hold, restart, scope (default: all, in that order, one server, restarted on a crash like
+scenarios: cold, same, other, warm, fault, hold, midfail, restart, scope (default: all, in that order, one server, restarted on a crash like
 Docker's restart: unless-stopped). Writes <label>.json and <label>-bodies.json into $R05_OUT (/tmp/r05-bench).
 """
 import json
@@ -16,6 +16,8 @@ import threading
 import time
 
 import requests
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # mockbc, for the oracle
 
 HERE = os.environ.get("R05_OUT") or "/tmp/r05-bench"          # results and the copies of the app: never in the repo
 os.makedirs(HERE, exist_ok=True)
@@ -110,7 +112,7 @@ CODES = {}
 
 def ask(path, token="full", until=900):
     """A screen asking until its figures are there (202 pending → asks again every 3 s, as the page does)."""
-    t0, codes, polls = time.time(), [], 0
+    t0, codes, polls, trace = time.time(), [], 0, []
     s = requests.Session()
     s.cookies.set("rhg_session", token)
     while time.time() - t0 < until:
@@ -118,12 +120,17 @@ def ask(path, token="full", until=900):
             r = s.get(f"http://127.0.0.1:{PORT}{path}", timeout=330)
             codes.append(r.status_code)
             CODES[r.status_code] = CODES.get(r.status_code, 0) + 1
+            j = r.json() if r.headers.get("Content-Type", "").startswith("application/json") else {}
+            m = (j or {}).get("meta") or {}
+            trace.append({"t": round(time.time() - t0, 1), "code": r.status_code, "pending": bool(j.get("pending")),
+                          "waiting": bool(j.get("waiting")), "period": j.get("period") or m.get("current"),
+                          "serving": m.get("serving")})
             if r.status_code == 200 and (r.json() or {}).get("pending"):
                 polls += 1
                 time.sleep(3)
                 continue
             if r.status_code == 200:
-                return {"ok": True, "s": round(time.time() - t0, 1), "codes": sorted(set(codes)), "polls": polls, "body": r.json()}
+                return {"ok": True, "s": round(time.time() - t0, 1), "codes": sorted(set(codes)), "polls": polls, "trace": trace, "body": r.json()}
             if r.status_code not in (202,):
                 return {"ok": False, "s": round(time.time() - t0, 1), "codes": codes[-5:], "error": r.text[:300]}
         except requests.RequestException as exc:
@@ -132,6 +139,39 @@ def ask(path, token="full", until=900):
         polls += 1
         time.sleep(3)
     return {"ok": False, "s": round(time.time() - t0, 1), "codes": codes[-5:], "error": "timeout"}
+
+
+def oracle(cur, prior, loc):
+    """A one-location user's figures worked out from the stand-in's entries themselves (not by the tower): the
+    location's value entries, and of the supplier invoices only those whose item lines are all at it (an invoice
+    shared with another location is left out and counted)."""
+    import mockbc
+    from datetime import date, timedelta
+    mockbc.ARGS = type("A", (), {"per_day": 500})
+
+    def days(a, b):
+        d, b = date.fromisoformat(a), min(date.fromisoformat(b), date.today())
+        while d <= b:
+            yield d
+            d += timedelta(days=1)
+    tot, lines, docs, inside, outside, prev = 0.0, 0, set(), set(), set(), 0.0
+    for d in days(*cur):
+        for x in mockbc.day_rows(d, 500):
+            if (x["Location_Code"] or "").upper() == loc:
+                tot += x["Cost_Amount_Actual"] + x["Cost_Amount_Expected"]
+                lines += 1
+                docs.add(x["Document_No"])
+                inside.add(x["Document_No"])
+            else:
+                outside.add(x["Document_No"])
+    for d in days(*prior):
+        prev += sum(x["Cost_Amount_Actual"] + x["Cost_Amount_Expected"] for x in mockbc.day_rows(d, 500)
+                    if (x["Location_Code"] or "").upper() == loc)
+    inv = [v for d in days(*cur) for v in mockbc.vendor_rows(d, 500) if v["Document_Type"] == "Invoice"]
+    pure = [v for v in inv if v["Document_No"] in inside - outside]
+    return {"total_cur": round(tot, 2), "total_prev": round(prev, 2), "lines": lines, "documents": len(docs),
+            "invoices": len(pure), "invoice_value": round(sum(-v["Amount_LCY"] for v in pure), 2),
+            "split_left_out": sum(1 for v in inv if v["Document_No"] in inside & outside)}
 
 
 def bc_stats(reset=False):
@@ -161,7 +201,7 @@ OTHER = "/api/dashboard?company=SALT&week=2026-01-01..2026-11-30&mode=range&comp
 
 def main():
     app, label = sys.argv[1], sys.argv[2]
-    scen = sys.argv[3:] or ["cold", "same", "other", "warm", "fault", "hold", "restart", "scope"]
+    scen = sys.argv[3:] or ["cold", "same", "other", "warm", "fault", "hold", "midfail", "restart", "scope"]
     run_dir = os.path.join(HERE, "run-" + label)
     shutil.rmtree(run_dir, ignore_errors=True)
     shutil.copytree(app, run_dir, ignore=shutil.ignore_patterns("data", "__pycache__", "tests", ".env"))
@@ -172,19 +212,46 @@ def main():
     stop = threading.Thread
     ev = threading.Event()
     threading.Thread(target=tw.watch, args=(ev,), daemon=True).start()
-    peak = {"usage": 0, "rss": 0, "swap": 0}
-    oom0 = oom_kills()
+    MB = lambda b: round(b / 2**20, 1)
+    oom_before = {"oom_kill": oom_kills(), "failcnt": int(cg("memory.failcnt")), "memsw_failcnt": int(cg("memory.memsw.failcnt"))}
+    oom0 = oom_before["oom_kill"]
+    run = {"usage": 0, "rss": 0, "ws": 0, "swap": 0}
+    peak = dict(run)                                  # since the start of the scenario (reset by begin())
+    at_peak = {}
+
+    def stat():
+        st = dict(l.split() for l in cg("memory.stat").splitlines())
+        return {k: int(st.get("total_" + k, st.get(k, 0))) for k in
+                ("rss", "cache", "mapped_file", "dirty", "writeback", "active_file", "inactive_file", "swap", "unevictable")}
 
     def sampler():
         while not ev.is_set():
             try:
-                peak["usage"] = max(peak["usage"], int(cg("memory.usage_in_bytes")))
-                st = dict(l.split() for l in cg("memory.stat").splitlines())
-                peak["rss"] = max(peak["rss"], int(st.get("total_rss", st.get("rss", 0))))
-                peak["swap"] = max(peak["swap"], int(st.get("total_swap", st.get("swap", 0))))
+                u = int(cg("memory.usage_in_bytes"))
+                st = stat()
+                ws = u - st["inactive_file"]             # the working set: what docker stats / the kubelet count
+                for d in (peak, run):
+                    d["usage"], d["rss"] = max(d["usage"], u), max(d["rss"], st["rss"])
+                    d["swap"] = max(d["swap"], st["swap"])
+                    if ws > d["ws"]:
+                        d["ws"] = ws
+                        if d is peak:
+                            at_peak.clear()
+                            at_peak.update({k: MB(v) for k, v in st.items()}, usage=MB(u), working_set=MB(ws))
             except OSError:
                 pass
             time.sleep(.1)
+
+    def begin():
+        """A scenario's own peaks: the cgroup's maximum and the sampled ones start again."""
+        for k in ("memory.max_usage_in_bytes", "memory.memsw.max_usage_in_bytes", "memory.kmem.max_usage_in_bytes"):
+            try:
+                cg(k, 0)
+            except OSError:
+                pass
+        for k in peak:
+            peak[k] = 0
+        at_peak.clear()
     threading.Thread(target=sampler, daemon=True).start()
     out = {"label": label, "limit_mb": LIMIT >> 20, "memsw_mb": MEMSW >> 20, "scenarios": {}}
 
@@ -193,9 +260,11 @@ def main():
         out["scenarios"][name] = dict(res, wall_s=round(time.time() - t0, 1), bc_pages=st["pages"] - bc0["pages"],
                                       bc_rows={k: v - bc0["rows"].get(k, 0) for k, v in st["rows"].items()},
                                       bc_requests={k: v - bc0["requests"].get(k, 0) for k, v in st["requests"].items()},
-                                      peak_mb=round(int(cg("memory.max_usage_in_bytes")) / 2**20, 1),
-                                      memsw_peak_mb=round(int(cg("memory.memsw.max_usage_in_bytes")) / 2**20, 1),
-                                      rss_peak_mb_sampled=round(peak["rss"] / 2**20, 1),
+                                      memory={"cgroup_peak_mb": MB(int(cg("memory.max_usage_in_bytes"))),
+                                              "cgroup_memsw_peak_mb": MB(int(cg("memory.memsw.max_usage_in_bytes"))),
+                                              "kmem_peak_mb": MB(int(cg("memory.kmem.max_usage_in_bytes"))),
+                                              "working_set_peak_mb": MB(peak["ws"]), "rss_peak_mb": MB(peak["rss"]),
+                                              "swap_peak_mb": MB(peak["swap"]), "at_working_set_peak": dict(at_peak)},
                                       failcnt=int(cg("memory.failcnt")), oom_kills=oom_kills() - oom0, restarts=tw.restarts,
                                       heavy=health().get("heavy"))
         print(name, json.dumps({k: v for k, v in out["scenarios"][name].items() if k not in ("body", "bodies")})[:900], flush=True)
@@ -209,7 +278,7 @@ def main():
             shutil.rmtree(os.path.join(run_dir, "data")); os.makedirs(os.path.join(run_dir, "data"))
             tw.start()
     if "cold" in scen:
-        bc0, t0 = bc_stats(True), time.time()
+        bc0, t0 = bc_stats(True), time.time(); begin()
         r = ask(YTD)
         bodies["cold"] = r.pop("body", None)
         r["summary"] = summary(bodies["cold"]) if bodies["cold"] else None
@@ -222,7 +291,7 @@ def main():
                 continue
             if name == "other":
                 fresh()
-            bc0, t0 = bc_stats(True), time.time()
+            bc0, t0 = bc_stats(True), time.time(); begin()
             res = {}
             th = threading.Thread(target=lambda: res.__setitem__("first", ask(YTD)))
             th.start(); time.sleep(4)
@@ -232,14 +301,22 @@ def main():
             r = {"first": {k: v for k, v in res["first"].items() if k != "body"}, "second": {k: v for k, v in res["second"].items() if k != "body"},
                  "first_summary": summary(res["first"]["body"]) if res["first"].get("body") else None,
                  "second_summary": summary(res["second"]["body"]) if res["second"].get("body") else None}
+            # the builds of this server (/api/health heavy.recent): which ran, from when to when
+            builds = [b for b in (health().get("heavy") or {}).get("recent") or [] if b["start"] >= t0 - 1]
+            r["builds"] = [{"tag": b["tag"], "ok": b["ok"], "from_s": round(b["start"] - t0, 1), "to_s": round(b["end"] - t0, 1)}
+                           for b in builds]
+            r["builds_overlap"] = any(a["end"] > b["start"] for a, b in zip(builds, builds[1:]))
+            r["second_answers"] = res["second"].get("trace")
+            r["second_pending_for_own_period"] = all(x["period"] == (res["second"]["body"] or {}).get("meta", {}).get("current")
+                                                     for x in res["second"].get("trace") or [] if x["pending"])
             mark(name, r, t0, bc0)
     if "warm" in scen:
-        bc0, t0 = bc_stats(True), time.time()
+        bc0, t0 = bc_stats(True), time.time(); begin()
         r = ask(YTD); body = r.pop("body", None); r["summary"] = summary(body) if body else None
         mark("warm", r, t0, bc0)
     if "fault" in scen:
         # a page fails in the middle of a cold read of another period, and another page is served twice
-        bc0, t0 = bc_stats(True), time.time()
+        bc0, t0 = bc_stats(True), time.time(); begin()
         # company LIFT: nothing of it is in the local file yet, so every page is read (the stand-in serves the same
         # entries for every company: its figures must equal SALT's for the same range, read without a fault)
         requests.post(f"{BC}/__fault", json={"fail_page": 7, "repeat_page": 12, "entity": "ValueEntries"})
@@ -263,7 +340,7 @@ def main():
 
     if "hold" in scen:
         # the last complete figures are kept while a top-up of the current month fails beyond its retries
-        bc0, t0 = bc_stats(True), time.time()
+        bc0, t0 = bc_stats(True), time.time(); begin()
         idle()
         before = ask(YTD)
         idle()                                                  # a refresh that ask started has finished
@@ -289,8 +366,13 @@ def main():
         # nothing of that read is in the figures, and the period is read again whole
         import sqlite3
         P = "/api/dashboard?company=LIFT&week=2025-09-01..2025-12-31&mode=range"     # nothing of LIFT's autumn read yet
-        bc0, t0 = bc_stats(True), time.time()
-        th = threading.Thread(target=lambda: requests.get(f"http://127.0.0.1:{PORT}{P}", cookies={"rhg_session": "full"}, timeout=60))
+        bc0, t0 = bc_stats(True), time.time(); begin()
+        def asked():
+            try:
+                requests.get(f"http://127.0.0.1:{PORT}{P}", cookies={"rhg_session": "full"}, timeout=60)
+            except requests.RequestException:
+                pass                                            # the process is killed while it answers
+        th = threading.Thread(target=asked)
         th.start()
         while bc_stats()["pages"] - bc0["pages"] < 6 and time.time() - t0 < 120:
             time.sleep(.05)
@@ -314,22 +396,84 @@ def main():
         r["same_as_expected"] = r["summary"] == r["expected"]
         mark("restart", r, t0, bc0)
         tw.restarts = restarts0                                 # the kill was ours, not a crash
+    if "midfail" in scen:
+        # BC has posted 8,000 entries since the last read (taken out of the local file here, so the next top-up of
+        # December reads them in 2 pages of 5,000); the top-up fails on its 2nd page beyond its retries: the last complete
+        # figures stay, nothing of the failed read is published. Then a top-up whose 2nd page is served twice:
+        # every entry once, the figures as before.
+        import sqlite3
+        db = os.path.join(run_dir, "data", "cache.db")
+        bc0, t0 = bc_stats(True), time.time(); begin()
+        idle(); before = ask(YTD); idle()
+        q = lambda sql, *a: (lambda c: (c.execute(sql, a).fetchone()[0], c.close())[0])(sqlite3.connect(db, timeout=30))
+        DEC = ("value", "SALT", "2026-12-01", "2026-12-18")
+        n_all = q("SELECT COUNT(*) FROM entries WHERE kind='value' AND company='SALT'")
+        n_dec = q("SELECT COUNT(*) FROM entries WHERE kind=? AND company=? AND posting_date BETWEEN ? AND ?", *DEC)
+        con = sqlite3.connect(db, timeout=30)
+        cut = con.execute("SELECT entry_no FROM entries WHERE kind=? AND company=? AND posting_date BETWEEN ? AND ? "
+                          "ORDER BY entry_no DESC LIMIT 1 OFFSET 7999", DEC).fetchone()[0]
+        con.execute("DELETE FROM entries WHERE kind='value' AND company='SALT' AND entry_no >= ?", (cut,))
+        con.commit(); con.close()
+        time.sleep(31)
+        requests.post(f"{BC}/__fault", json={"fail_page": 2, "fail_times": 1000, "entity": "ValueEntries"})
+        err, held = None, {}
+        for _ in range(100):
+            x = requests.get(f"http://127.0.0.1:{PORT}{YTD}", cookies={"rhg_session": "full"}, timeout=60)
+            CODES[x.status_code] = CODES.get(x.status_code, 0) + 1
+            held = x.json() if x.status_code == 200 else {}
+            err = (held.get("meta") or {}).get("refresh_error")
+            if err:
+                break
+            time.sleep(3)
+        after_fail = {"entries": q("SELECT COUNT(*) FROM entries WHERE kind='value' AND company='SALT'"),
+                      "staged": q("SELECT COUNT(*) FROM stage"), "held_same_figures": summary(held) == summary(before.get("body") or {}),
+                      "refresh_error": err}
+        requests.post(f"{BC}/__fault", json={"repeat_page": 2, "entity": "ValueEntries"})
+        n_builds = len((health().get("heavy") or {}).get("recent") or [])
+        t1, fresh_body = time.time(), {}
+        while time.time() - t1 < 240:                   # the next refresh (60 s after a failed one, figures held)
+            x = requests.get(f"http://127.0.0.1:{PORT}{YTD}", cookies={"rhg_session": "full"}, timeout=60)
+            CODES[x.status_code] = CODES.get(x.status_code, 0) + 1
+            rec = (health().get("heavy") or {}).get("recent") or []
+            if len(rec) > n_builds and rec[-1]["ok"] and not (x.json().get("meta") or {}).get("serving"):
+                fresh_body = x.json()
+                break
+            time.sleep(3)
+        requests.post(f"{BC}/__fault", json={})
+        r = {"entries_before": n_all, "dec_before": n_dec, "taken_out": 8000,
+             "after_failed_topup": after_fail,
+             "after_retry": {"entries": q("SELECT COUNT(*) FROM entries WHERE kind='value' AND company='SALT'"),
+                             "dec": q("SELECT COUNT(*) FROM entries WHERE kind=? AND company=? AND posting_date BETWEEN ? AND ?", *DEC),
+                             "distinct": q("SELECT COUNT(DISTINCT entry_no) FROM entries WHERE kind='value' AND company='SALT'"),
+                             "staged": q("SELECT COUNT(*) FROM stage"),
+                             "same_figures": summary(fresh_body) == summary(before.get("body") or {}) if fresh_body else None}}
+        bodies["midfail"] = fresh_body or None
+        mark("midfail", r, t0, bc0)
     if "scope" in scen:
-        bc0, t0 = bc_stats(True), time.time()
+        bc0, t0 = bc_stats(True), time.time(); begin()
         r = ask(YTD, token='scope:{"companies": ["SALT"], "locations": {"SALT": ["LIFT"]}}')
         body = r.pop("body", None)
         r["summary"] = summary(body) if body else None
         bodies["scope"] = body
         if body:
             r["locations_in_answer"] = sorted({m for x in body.get("movers") or [] for m in x.get("locations") or []} | set((body.get("by_location") or {}).keys()))
+            k, ik = body.get("kpis") or {}, (body.get("invoices") or {}).get("kpis") or {}
+            got = {"total_cur": round(k.get("total_cur") or 0, 2), "total_prev": round(k.get("total_prev") or 0, 2),
+                   "lines": k.get("lines"), "documents": k.get("documents"), "invoices": ik.get("invoices"),
+                   "invoice_value": round(ik.get("value") or 0, 2), "split_left_out": ik.get("split_left_out")}
+            exp = oracle((body["meta"]["current"]), body["meta"]["prior"], "LIFT")
+            r["oracle"] = {"answer": got, "expected": exp,       # sums in another order: equal to the cent
+                           "same": all(abs((got[x] or 0) - exp[x]) < 0.05 if isinstance(exp[x], float) else got[x] == exp[x] for x in exp)}
         mark("scope", r, t0, bc0)
     out["heavy_end"] = health().get("heavy")
     ev.set()
     tw.stop()
-    out["peak_sampled_mb"] = round(peak["usage"] / 2**20, 1)
     out["http_codes"] = CODES
     out["restarts"], out["oom_kills"] = tw.restarts, oom_kills() - oom0
-    out["rss_peak_sampled_mb"], out["swap_peak_sampled_mb"] = round(peak["rss"] / 2**20, 1), round(peak["swap"] / 2**20, 1)
+    out["counters"] = {"before": oom_before, "after": {"oom_kill": oom_kills(), "failcnt": int(cg("memory.failcnt")),
+                                                       "memsw_failcnt": int(cg("memory.memsw.failcnt")),
+                                                       "under_oom": cg("memory.oom_control").split("under_oom ")[1].split()[0]}}
+    out["run_peaks_mb"] = {k: MB(v) for k, v in run.items()}
     json.dump(out, open(os.path.join(HERE, label + ".json"), "w"), indent=1, default=str)
     json.dump(bodies, open(os.path.join(HERE, label + "-bodies.json"), "w"), default=str)
 
