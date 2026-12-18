@@ -117,6 +117,62 @@ def rows_for(entity, flt, per_day):
         d += timedelta(days=1)
 
 
+# ---- the other sources Supplier performance and Purchase streams read, at SALT's 2026 volumes (BC, 18 Dec 2026:
+# 34,788 posted purchase invoices, 1,868 credit memos, 125,471 G/L entries with source code PURCHASES, to date)
+HEADS_PER_DAY = {"PostedPurchaseInvoices": 100, "PostedPurchaseCrMemos": 5}
+GL_PER_DAY = 200
+ACCOUNTS = ([("6011", "Lende te para ushqimore")] + [(f"60{i:02d}", f"Materiale {i}") for i in range(12, 40)]
+            + [(f"6{i:02d}", f"Sherbime {i}") for i in range(11, 70)] + [("2181", "Pajisje kuzhine"), ("2182", "Mobilje")])
+
+
+def head_rows(entity, d):
+    r = random.Random(d.toordinal() * 7 + len(entity))
+    out = []
+    for i in range(HEADS_PER_DAY[entity]):
+        v = VENDORS[r.randrange(len(VENDORS))]
+        amt = round(r.uniform(2_000, 400_000), 2)
+        out.append({"@odata.etag": f'W/"JzQ{d.toordinal()}{i}MDsn"', "No": f"{'PI' if 'Inv' in entity else 'PC'}{d:%y%m%d}{i:04d}",
+                    "Order_No": f"PO{d:%y%m%d}{i:03d}" if r.random() < .7 else "", "Vendor_Invoice_No": f"VI-{r.randrange(10**6)}",
+                    "Buy_from_Vendor_No": v[0], "Buy_from_Vendor_Name": v[1], "Posting_Date": d.isoformat(),
+                    "Document_Date": d.isoformat(), "Due_Date": (d + timedelta(days=30)).isoformat(), "Amount": amt,
+                    "Amount_Including_VAT": round(amt * 1.2, 2), "Currency_Code": "", "Location_Code": LOCS[r.randrange(len(LOCS))],
+                    "Shortcut_Dimension_1_Code": "", "Shortcut_Dimension_2_Code": "", "Purchaser_Code": f"P{r.randrange(9)}",
+                    "Cancelled": False, "Corrective": False, "Closed": True})
+    return out
+
+
+def gl_rows(d):
+    r = random.Random(d.toordinal() * 13)
+    base = (d - START).days * 10_000 + 7_000
+    out = []
+    for i in range(GL_PER_DAY):
+        no, name = ACCOUNTS[r.randrange(len(ACCOUNTS))]
+        out.append({"@odata.etag": f'W/"JzG{base + i}MDsn"', "Entry_No": base + i, "G_L_Account_No": no, "G_L_Account_Name": name,
+                    "Posting_Date": d.isoformat(), "Document_Date": d.isoformat(), "Document_No": f"PI{d:%y%m%d}{i % 100:04d}",
+                    "Document_Type": "Invoice", "Source_Code": "PURCHASES", "Amount": round(r.uniform(500, 90_000), 2),
+                    "Dimension_Set_ID": r.randrange(200)})
+    return out
+
+
+def other_rows(entity, flt):
+    import re as _re
+    a, b, _after = parse_filter(flt)
+    if entity in ("Chart_of_Accounts",):
+        return [{"No": no, "Name": n, "Income_Balance": "Balance Sheet" if no.startswith("2") else "Income Statement",
+                 "Account_Category": "Assets" if no.startswith("2") else "Expense", "Account_Subcategory_Descript": "",
+                 "Account_Type": "Posting"} for no, n in ACCOUNTS]
+    a, b = max(a or START, START), min(b or date.today(), date.today())
+    out, d = [], a
+    want = set(_re.findall(r"G_L_Account_No eq '([^']+)'", flt or ""))
+    while d <= b:
+        if entity in HEADS_PER_DAY:
+            out.extend(head_rows(entity, d))
+        elif entity == "G_LEntries":
+            out.extend(x for x in gl_rows(d) if not want or x["G_L_Account_No"] in want)
+        d += timedelta(days=1)
+    return out
+
+
 class BC(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -143,7 +199,9 @@ class BC(BaseHTTPRequestHandler):
             return self._json(200, dict(POSTED))
         if u.path == "/internal/validate":          # identity: everyone is a Purchasing user of every company
             return self._json(200, {"user": {"username": "r05", "name": "R05 test", "role": "CFO", "email": "r05@rhg.al",
-                                             "permissions": ["purchasing.view", "purchasing.export"],
+                                             "permissions": ["purchasing.view", "purchasing.export", "purchasing.spend.view",
+                                                             "purchasing.s.suppliers.suppliers", "purchasing.s.suppliers.suploc",
+                                                             "purchasing.s.suppliers.supco"],
                                              "scope": json.loads(body.get("token", "")[6:] or '{"companies": "*"}')
                                              if str(body.get("token", "")).startswith("scope:") else {"companies": "*"}}})
         return self._json(404, {})
@@ -194,6 +252,20 @@ class BC(BaseHTTPRequestHandler):
             body = {"value": page}
             if len(page) == ARGS.page or nxt_override is not None:
                 qq = dict(q); qq["$skiptoken"] = str(nxt_override if nxt_override is not None else page[-1]["Entry_No"])
+                body["@odata.nextLink"] = f"http://127.0.0.1:{ARGS.bc}{u.path}?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in qq.items())
+            with LOCK:
+                STATS["pages"] += 1
+                STATS["rows"][entity] = STATS["rows"].get(entity, 0) + len(page)
+            return self._json(200, body)
+        if entity in HEADS_PER_DAY or entity in ("G_LEntries", "Chart_of_Accounts"):
+            if "$count" in q:
+                return self._json(200, {"@odata.count": len(other_rows(entity, q.get("$filter"))), "value": []})
+            rows = other_rows(entity, q.get("$filter"))
+            at = int(q.get("$skiptoken") or 0)
+            page = rows[at:at + ARGS.page]
+            body = {"value": page}
+            if at + ARGS.page < len(rows):
+                qq = dict(q); qq["$skiptoken"] = str(at + ARGS.page)
                 body["@odata.nextLink"] = f"http://127.0.0.1:{ARGS.bc}{u.path}?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in qq.items())
             with LOCK:
                 STATS["pages"] += 1

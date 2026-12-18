@@ -202,10 +202,26 @@ def vendor_averages(ve_rows, suppliers):
         v = (suppliers.get(str(r.get("Document_No"))) or {}).get("vendor_no")
         if not v:
             continue
+        c = _f(r.get("Cost_Amount_Actual"))
+        q = invoiced_qty(r)
+        if not q:
+            continue                          # a line with no quantity at all says nothing of the unit price
         a = agg[(str(r.get("Item_No")), str(v))]
-        a[0] += _f(r.get("Cost_Amount_Actual"))
-        a[1] += _f(r.get("Item_Ledger_Entry_Quantity"))
+        a[0] += c
+        a[1] += q
     return {k: (c / q, q) for k, (c, q) in agg.items() if q > 0 and c > 0}
+
+
+def invoiced_qty(r):
+    """The quantity an invoice or credit-memo line invoices. A line that invoices a receipt posted before carries no
+    quantity of its own (Item_Ledger_Entry_Quantity 0: the quantity is on the receipt), so it is its value at its
+    cost per unit (18 Dec 2026: Tona-Alb's chicken gyros, 326.9 kg at 333.33, read as 0 kg; the few lines invoiced
+    directly made the average 15,775 a kg)."""
+    q = _f(r.get("Item_Ledger_Entry_Quantity"))
+    if q:
+        return q
+    cpu = _f(r.get("Cost_per_Unit"))
+    return _f(r.get("Cost_Amount_Actual")) / cpu if cpu else 0.0
 
 
 def contract_match(lines, base_uom, period_end=""):

@@ -151,41 +151,63 @@ def classify_item(card, maps):
 
 
 def item_types(ve_rows, catalog, maps):
-    """Item purchases grouped by purchase type, using the item card's category groups."""
+    """Item purchases grouped by purchase type, using the item card's category groups. The rows (one per value entry)
+    come back as ItemRows, made again from ve_rows at each pass instead of held: a year to date is some 200,000 of
+    them, and held as dicts they took the Purchasing tower past its 300 MB (R05, 18 Dec 2026)."""
     streams = defaultdict(lambda: {"value": 0.0, "lines": 0, "items": set(), "documents": set(),
                                    "categories": defaultdict(float), "suppliers": defaultdict(float)})
     unclassified_items = defaultdict(lambda: {"value": 0.0, "desc": "", "category": "", "reason": ""})
     by_field = defaultdict(float)
-    rows = []
-    for r in ve_rows:
-        item = str(r.get("Item_No") or "")
-        card = catalog.get(item) or {}
-        ptype, field, value = classify_item(card, maps)
-        sub = (card.get("g4") or card.get("g3") or card.get("code") or "").strip()
-        cost = _f(r.get("Cost_Amount_Actual")) + _f(r.get("Cost_Amount_Expected"))
+    rows = ItemRows(ve_rows, catalog, maps)
+    for x in rows:
+        item, cost, ptype, field = x["item"], x["value"], x["type"], x["classified_by"]
         s = streams[ptype]
         s["value"] += cost
         s["lines"] += 1
         s["items"].add(item)
-        s["documents"].add(r.get("Document_No"))
-        s["categories"][sub or "(no sub-category)"] += cost
+        s["documents"].add(x["document"])
+        s["categories"][x["category"] or "(no sub-category)"] += cost
         by_field[field] += cost
         if ptype == "Unclassified" and item:
             u = unclassified_items[item]
             u["value"] += cost
-            u["desc"] = (r.get("Item_Description") or "").strip() or u["desc"]
-            u["category"] = value
+            u["desc"] = x["description"] or u["desc"]
+            u["category"] = x["_value"]
             u["reason"] = field
-        rows.append({"item": item, "description": (r.get("Item_Description") or "").strip(),
-                     "category": sub, "group2": card.get("g2", ""), "group3": card.get("g3", ""),
-                     "group4": card.get("g4", ""), "code": card.get("code", ""),
-                     "classified_by": field, "type": ptype, "document": r.get("Document_No"),
-                     "posting": r.get("Posting_Date"), "location": r.get("Location_Code") or "",
-                     "quantity": _f(r.get("Item_Ledger_Entry_Quantity")), "value": cost})
     return streams, rows, unclassified_items, dict(by_field)
 
 
-def gl_types(gl_rows, accounts, suppliers_by_doc, rules):
+class ItemRows:
+    """The classified rows of item purchases, one per value entry, made as they are read (see item_types)."""
+    def __init__(self, ve_rows, catalog, maps):
+        self.ve_rows, self.catalog, self.maps = ve_rows, catalog, maps
+
+    def __iter__(self):
+        for r in self.ve_rows:
+            item = str(r.get("Item_No") or "")
+            card = self.catalog.get(item) or {}
+            ptype, field, value = classify_item(card, self.maps)
+            sub = (card.get("g4") or card.get("g3") or card.get("code") or "").strip()
+            yield {"item": item, "description": (r.get("Item_Description") or "").strip(),
+                   "category": sub, "group2": card.get("g2", ""), "group3": card.get("g3", ""),
+                   "group4": card.get("g4", ""), "code": card.get("code", ""),
+                   "classified_by": field, "type": ptype, "document": r.get("Document_No"),
+                   "posting": r.get("Posting_Date"), "location": r.get("Location_Code") or "",
+                   "quantity": _f(r.get("Item_Ledger_Entry_Quantity")),
+                   "value": _f(r.get("Cost_Amount_Actual")) + _f(r.get("Cost_Amount_Expected")), "_value": value}
+
+    def first(self, n):
+        """The first n rows, as the screen lists them (without the classifier's internal value)."""
+        out = []
+        for x in self:
+            if len(out) >= n:
+                break
+            x.pop("_value", None)
+            out.append(x)
+        return out
+
+
+def gl_types(gl_rows, accounts, suppliers_by_doc, rules, consume=False):
     """Non-item purchase postings grouped by purchase type.
 
     Rules, in order:
@@ -197,6 +219,8 @@ def gl_types(gl_rows, accounts, suppliers_by_doc, rules):
       6. an asset account in class 4 by default       -> Prepayments and advances
       7. anything else                                -> Unclassified, and listed as such
     Only debit lines count: the credit side of a purchase invoice is the supplier balance.
+    consume=True: gl_rows (a list) is emptied as it is read, so a year of postings is never held twice, once as read
+    and once classified (R05, 18 Dec 2026).
     """
     capex = {str(a).strip() for a in rules.get("capex_accounts", [])}
     goods_prefixes = tuple(p.strip() for p in (rules.get("goods_prefixes") or DEFAULT_GOODS_PREFIXES).split(",")
@@ -210,7 +234,15 @@ def gl_types(gl_rows, accounts, suppliers_by_doc, rules):
     skipped = {"payable_or_vat": 0, "credit_lines": 0, "inventory": 0, "unknown_account": 0, "goods": 0}
     unknown_accounts = defaultdict(float)
     goods_accounts = defaultdict(float)
-    for r in gl_rows:
+
+    def read():
+        if not consume:
+            yield from gl_rows
+            return
+        gl_rows.reverse()                     # taken from the end, each row let go once classified
+        while gl_rows:
+            yield gl_rows.pop()
+    for r in read():
         acc_no = str(r.get("G_L_Account_No") or "").strip()
         acc = accounts.get(acc_no) or {}
         amount = _f(r.get("Amount"))

@@ -14,6 +14,8 @@ Before this screen counted only the item lines of invoices (value entries), cred
 money, and the 20 largest suppliers: the totals were short of what the suppliers invoiced. Nothing is written to BC.
 """
 import threading
+
+import localdb
 import time
 from collections import defaultdict
 from datetime import date, timedelta
@@ -46,6 +48,10 @@ def headers(client, company, entity, fields, a, b, today=None):
     """The document headers of a range, read month by month: a month that has ended is kept six hours, the
     running one five minutes."""
     today = today or date.today()
+    # a long range (a year to date and its comparison: ~70,000 invoices at SALT) is read for its answer and not held
+    # after it: held six hours it took the Purchasing tower past its 300 MB with the summary beside it (R05, 18 Dec
+    # 2026). A short range keeps its months, as before.
+    keep = (b - a).days <= 62
     rows = []
     for x, y in months(a, b):
         key = (entity, company, x.isoformat(), y.isoformat())
@@ -55,9 +61,12 @@ def headers(client, company, entity, fields, a, b, today=None):
         if hit and time.time() - hit[0] < age:
             rows.extend(hit[1])
             continue
-        got = client._get_all(client._url(company, entity),
-                              {"$filter": f"Posting_Date ge {x.isoformat()} and Posting_Date le {y.isoformat()}",
-                               "$select": fields})
+        got = [localdb.slim(h) for h in client._get_all(
+            client._url(company, entity),
+            {"$filter": f"Posting_Date ge {x.isoformat()} and Posting_Date le {y.isoformat()}", "$select": fields})]
+        if not keep:
+            rows.extend(got)
+            continue
         with _heads_lock:
             _heads[key] = (time.time(), got)
             if len(_heads) > 120:

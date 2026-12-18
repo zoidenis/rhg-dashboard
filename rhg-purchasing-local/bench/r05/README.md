@@ -19,7 +19,8 @@ python3 compare.py /tmp/r05-bench/base-ref-bodies.json /tmp/r05-bench/new-bodies
 
 Scenarios: `cold` (empty local file); `same` and `other` (a second request 4 s into a cold read, for the same
 period or another one); `warm`; `fault` (a page fails once and a page is served twice, on a period never read);
-`hold` (every top-up of the current month fails; the last figures must stay); `poll` (an open screen asks every 3 s with
+`hold` (every top-up of the current month fails; the last figures must stay); `suppliers` / `streams` (Supplier performance, Purchase streams of
+the year to date); `poll` (an open screen asks every 3 s with
 nothing posted, then 40 entries are posted); `midfail` (a top-up fails on its 2nd page, then a top-up whose 2nd page is
 served twice); `restart` (SIGKILL in the middle of a
 cold read, then the same period again); `scope` (a user limited to LIFT after the company-wide read).
@@ -67,6 +68,16 @@ An open screen with nothing new (`poll`, after 18 Dec's A): 50 asks in 150 s, 0 
 (5 + 5 requests, 0 rows), every answer the held figures (HTTP 200). Then 40 entries posted today: one build, the
 figures take them in (176,000 → 176,040 lines) 43 s later. A long period is built again only when its ledger changed,
 or after `HEAVY_REBUILD_SECONDS` (600 s: its open orders, requisitions and prices).
+
+Supplier performance and Purchase streams of the year to date (`suppliers`, `streams`, 18 Dec 2026), after the
+summary, with SALT's volumes from BC (206,000 value entries, 34,788 posted invoices, 1,868 credit memos to date; the
+stand-in: 580 value entries, 100 invoices, 5 credit memos and 200 purchase postings a day):
+
+| | Before | After |
+|---|---|---|
+| Purchase streams | OOM-killed 54 times, restart loop (each classified item row held: 200,000 dicts) | 14 s, RSS peak 222 MB, 0 OOM |
+| Supplier performance | headers of both years held 6 h (~100 MB) | 6 s, RSS 145 MB; long ranges not held |
+| Answers | | identical to the old code's on the same file (streams and suppliers) |
 
 Recovery: the top-up of December fails on its 2nd page beyond its retries (8,000 entries posted since the last read):
 the screen keeps the last complete figures with `refresh_error`; the local file holds 350,500 entries (nothing of the

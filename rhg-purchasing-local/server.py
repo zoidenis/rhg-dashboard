@@ -1278,6 +1278,9 @@ def _streams(company, week, location, mode="week", _fresh=False):
         return dict(hit[1], reading=True)
     location, only = _scope_of(location)
     c_from, c_to, p_from, p_to, like_for_like, label = _period(week, mode)
+    # a long period's postings and invoices are read for this answer and not held after it (_streams_cache holds the
+    # answer): a year to date is ~50,000 postings and ~35,000 invoices, 100 MB as rows (R05, 18 Dec 2026)
+    long_read = (c_to - c_from).days > HEAVY_DAYS
     settings = store.get_settings()
     sources = []
 
@@ -1293,9 +1296,14 @@ def _streams(company, week, location, mode="week", _fresh=False):
             return fallback
 
     ve_all = period_rows(company, c_from, c_to, 120)["rows"]
-    ve = [r for r in ve_all if r.get("Location_Code") == location] if location else ve_all
+    # a long period is a stream of the local file (R05): cut, not copied into a list
+    if location:
+        ve = ve_all.where(lambda r: r.get("Location_Code") == location) if hasattr(ve_all, "where") else \
+            [r for r in ve_all if r.get("Location_Code") == location]
+    else:
+        ve = ve_all
     if only is not None:
-        ve = [r for r in ve if _in_scope(only, r.get("Location_Code"))]
+        ve = ve.where(locations=only) if hasattr(ve, "where") else [r for r in ve if _in_scope(only, r.get("Location_Code"))]
     ve_flt = (f"Posting_Date ge {c_from.isoformat()} and Posting_Date le {c_to.isoformat()}"
               + (f" and {config.BC_PURCHASE_FILTER}" if config.BC_PURCHASE_FILTER else ""))
     ve_expected = client.count(company, config.BC_ENTITY, ve_flt)
@@ -1325,7 +1333,7 @@ def _streams(company, week, location, mode="week", _fresh=False):
     wanted_accounts = classify.accounts_to_read(accounts, rules)
     gl = _read("Purchase postings in the general ledger",
                lambda: client.purchase_gl_entries(company, c_from.isoformat(), c_to.isoformat(),
-                                                  wanted_accounts), [])
+                                                  wanted_accounts, keep=not long_read), [])
     gl_expected = client.count(
         company, config.BC_GL_ENTITY,
         f"Posting_Date ge {c_from.isoformat()} and Posting_Date le {c_to.isoformat()} "
@@ -1346,7 +1354,8 @@ def _streams(company, week, location, mode="week", _fresh=False):
     maps = classify.parse_maps(cl)
     # the posted invoices name the location (else the department) of a posting in the general ledger
     heads = _read("Posted purchase invoices", lambda: client.posted_invoices(company, c_from.isoformat(),
-                                                                             c_to.isoformat()), [], critical=False)
+                                                                             c_to.isoformat(), keep=not long_read),
+                  [], critical=False)
     head_loc = {str(h.get("No") or ""): (h.get("Location_Code") or h.get("Shortcut_Dimension_1_Code") or "").strip()
                 for h in heads}
     if only is not None:                    # some locations only: their postings and invoices
@@ -1354,8 +1363,9 @@ def _streams(company, week, location, mode="week", _fresh=False):
         heads = [h for h in heads if _in_scope(only, head_loc.get(str(h.get("No") or ""), ""))]
 
     item_streams, item_rows, unclassified, by_field = classify.item_types(ve, catalog, maps)
+    n_gl = len(gl)
     gl_streams, gl_rows, skipped, unknown_accounts, goods = classify.gl_types(
-        gl, accounts, suppliers_by_doc, rules)
+        gl, accounts, suppliers_by_doc, rules, consume=long_read)
     summary = classify.summarize(item_streams, gl_streams)
     exceptions = classify.service_exceptions(gl_rows, settings, suppliers_by_doc)
 
@@ -1469,18 +1479,18 @@ def _streams(company, week, location, mode="week", _fresh=False):
         "period": [c_from.isoformat(), c_to.isoformat()], "label": label, "mode": analytics.split_mode(mode)[0], "compare": analytics.split_mode(mode)[1],
         "company": company, "location": location or "", "scope": sorted(only) if only is not None else None,
         "summary": summary,
-        "item_rows": item_rows[:600], "gl_rows": gl_rows[:600],
+        "item_rows": item_rows.first(600), "gl_rows": gl_rows[:600],
         "services": services[:400], "capex": capex[:200],
         "unclassified": unclassified_rows[:200],
         "unclassified_value": sum(r["value"] for r in unclassified_rows),
         "exceptions": exceptions, "sources": sources, "skipped": skipped,
         "classified_by": sorted(({"field": k, "value": v} for k, v in by_field.items()),
                                 key=lambda x: -x["value"]),
-        "unknown_accounts": unknown_accounts, "gl_rows_read": len(gl),
+        "unknown_accounts": unknown_accounts, "gl_rows_read": n_gl,
         "accounts_queried": len(wanted_accounts),
         "completeness": {
             "value_entries_read": len(ve_all), "value_entries_expected": ve_expected,
-            "gl_rows_read": len(gl), "gl_purchase_postings_total": gl_expected,
+            "gl_rows_read": n_gl, "gl_purchase_postings_total": gl_expected,
             "note": "Row counts are checked against Business Central's own count. Value entries must "
                     "match exactly. The purchase postings are read only for the accounts a purchase can "
                     "land on, so that figure is smaller than the total by design: the rest are supplier, "
@@ -1510,7 +1520,7 @@ def _streams(company, week, location, mode="week", _fresh=False):
                          config.BC_ITEMS_ENTITY, config.BC_ACCOUNTS_ENTITY, config.BC_VENDOR_ENTITY],
             "date_field": "Posting_Date", "date_range": f"{c_from.isoformat()} .. {c_to.isoformat()}",
             "filters": f"location={location or (', '.join(sorted(only)) if only is not None else 'all')}",
-            "records": {"value_entries": len(ve), "gl_purchase_entries": len(gl),
+            "records": {"value_entries": len(ve), "gl_purchase_entries": n_gl,
                         "item_cards": len(catalog), "accounts": len(accounts)},
             "currency": company_currency(company),
             "vat": "Costs are ex-VAT: value entries hold cost, and the VAT lines of purchase postings "

@@ -8213,6 +8213,7 @@
  "Source": "Burimi",
  "Source: Business Central company #, read-only. # Period figures come from the chart-of-accounts flow fields calculated by BC; ledger entries are read only where the volume allows. Amounts in #.": "Burimi: kompania # e Business Central, vetëm për lexim. # Shifrat e periudhës vijnë nga fushat e llogaritura të planit kontabël që llogarit BC; veprimet e librit lexohen vetëm aty ku vëllimi e lejon. Shumat në #.",
  "Source: Business Central, company #, purchase value entries. Costs ex-VAT#. Last check took # ms and found # new entries.": "Burimi: Business Central, kompania #, veprimet e vlerës së blerjeve. Kostot pa TVSH#. Kontrolli i fundit zgjati # ms dhe gjeti # veprime të reja.",
+ "Source: Business Central, company #, purchase value entries. Costs ex-VAT#. These figures took # s to work out; Business Central had # new entries.": "Burimi: Business Central, kompania #, veprimet e vlerës së blerjeve. Kostot pa TVSH#. Llogaritja e këtyre shifrave zgjati # s; Business Central kishte # veprime të reja.",
  "Source: Business Central, read-only. Costs are ex-VAT.": "Burimi: Business Central, vetëm lexim. Kostot janë pa TVSH.",
  "Sources: #. Read in # s.": "Burimet: #. Lexuar në # s.",
  "Speed and local cache": "Shpejtësia dhe cache-i lokal",

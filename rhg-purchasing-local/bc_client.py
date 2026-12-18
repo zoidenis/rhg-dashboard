@@ -385,7 +385,7 @@ class BCClient:
             return {str(r.get("No")): r for r in rows}
         return self._cached_value(("coa", company), max_age, go)
 
-    def purchase_gl_entries(self, company, date_from, date_to, accounts=None, max_age=300):
+    def purchase_gl_entries(self, company, date_from, date_to, accounts=None, max_age=300, keep=True):
         """Purchase postings in the general ledger, read account by account.
 
         A single sweep of the ledger by date and source code does not come back
@@ -406,21 +406,27 @@ class BCClient:
                 flt = (f"Posting_Date ge {date_from} and Posting_Date le {date_to} "
                        f"and Source_Code eq '{config.BC_PURCHASE_SOURCE_CODE}' and ("
                        + " or ".join(f"G_L_Account_No eq '{a}'" for a in batch) + ")")
-                rows.extend(self._get_all(self._url(company, config.BC_GL_ENTITY),
-                                          {"$filter": flt,
-                                           "$select": "Entry_No,G_L_Account_No,G_L_Account_Name,"
-                                                      "Posting_Date,Document_Date,Document_No,"
-                                                      "Document_Type,Source_Code,Amount,Dimension_Set_ID"}))
+                for page in self.pages(self._url(company, config.BC_GL_ENTITY),
+                                       {"$filter": flt,
+                                        "$select": "Entry_No,G_L_Account_No,G_L_Account_Name,"
+                                                   "Posting_Date,Document_Date,Document_No,"
+                                                   "Document_Type,Source_Code,Amount,Dimension_Set_ID"}):
+                    rows.extend(localdb.slim(x) for x in page)       # texts shared, the etag left out (R05)
             return rows
-        return self._cached_value(key, max_age, go)
+        return self._cached_value(key, max_age, go, keep)
 
     _value_cache = {}
 
-    def _cached_value(self, key, max_age, producer):
+    def _cached_value(self, key, max_age, producer, keep=True):
+        """keep=False: read, and not held afterwards (a year of postings or invoices is tens of megabytes, and the
+        screen that asked holds its own answer; R05)."""
         hit = self._value_cache.get(key)
         if hit and time.time() - hit[0] < max_age:
             return hit[1]
         value = producer()
+        if not keep:
+            self._value_cache.pop(key, None)
+            return value
         self._value_cache[key] = (time.time(), value)
         # small ceiling on purpose: the heavy readings (item cards, SKU cards, a month of
         # ledger entries) are each tens of megabytes in memory, and the local file makes
@@ -712,17 +718,17 @@ class BCClient:
         except BCError as exc:
             return {}, {"available": False, "reason": str(exc)[:300]}
 
-    def posted_invoices(self, company, date_from, date_to, max_age=900):
+    def posted_invoices(self, company, date_from, date_to, max_age=900, keep=True):
         """Posted purchase invoices of a period, with the order number behind each one."""
         def go():
-            return self._get_all(self._url(company, config.BC_PINV_ENTITY),
+            return [localdb.slim(x) for x in self._get_all(self._url(company, config.BC_PINV_ENTITY),
                                  {"$filter": f"Posting_Date ge {date_from} and Posting_Date le {date_to}",
                                   "$select": "No,Order_No,Vendor_Invoice_No,Buy_from_Vendor_No,"
                                              "Buy_from_Vendor_Name,Posting_Date,Document_Date,Due_Date,"
                                              "Amount,Amount_Including_VAT,Currency_Code,Location_Code,"
                                              "Shortcut_Dimension_1_Code,Shortcut_Dimension_2_Code,"
-                                             "Purchaser_Code,Cancelled,Corrective,Closed"})
-        return self._cached_value(("pinv", company, date_from, date_to), max_age, go)
+                                             "Purchaser_Code,Cancelled,Corrective,Closed"})]
+        return self._cached_value(("pinv", company, date_from, date_to), max_age, go, keep)
 
     def posted_invoice_headers(self, company, date_from, date_to):
         """The same headers as posted_invoices, not held in memory: the executive dashboard

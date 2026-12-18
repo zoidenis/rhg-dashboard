@@ -451,3 +451,27 @@ class RefreshOnlyWhenNew(TempDB):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StreamsWithoutCopies(unittest.TestCase):
+    """Purchase streams of a year (R05, 18 Dec 2026): the item rows are made again at each pass, not held, and the
+    postings read are let go as they are classified; the answer is the same."""
+    def test_item_rows_and_postings(self):
+        import classify
+        ve = [x for x in DATA["value"] if x["Posting_Date"] >= "2026"]
+        cat = {"I1": {"g3": "FOOD", "code": "F"}, "I2": {"g3": "BEV"}}
+        s1, rows, u1, f1 = classify.item_types(ve, cat, classify.parse_maps({}))
+        self.assertFalse(isinstance(rows, list))
+        self.assertEqual(len(list(rows)), len(ve))
+        self.assertEqual(rows.first(3)[0]["item"], ve[0]["Item_No"])
+        self.assertNotIn("_value", rows.first(1)[0])
+        accounts = {"6011": {"Account_Category": "Expense", "Name": "Food"}, "615": {"Account_Category": "Expense", "Name": "Repairs"},
+                    "2181": {"Account_Category": "Assets", "Name": "Kitchen"}}
+        gl = [{"G_L_Account_No": a, "Amount": amt, "Document_No": f"D{i}", "Posting_Date": "2026-03-01", "Source_Code": "PURCHASES"}
+              for i, (a, amt) in enumerate([("615", 100.0), ("2181", 50.0), ("6011", 70.0), ("615", -5.0)] * 50)]
+        rules = {"capex_accounts": ["2181"], "goods_prefixes": "601"}
+        kept = classify.gl_types(list(gl), accounts, {}, rules)
+        work = list(gl)
+        gone = classify.gl_types(work, accounts, {}, rules, consume=True)
+        self.assertEqual(work, [])
+        self.assertEqual(json.dumps(kept, default=str, sort_keys=True), json.dumps(gone, default=str, sort_keys=True))

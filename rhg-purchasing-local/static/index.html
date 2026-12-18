@@ -2059,7 +2059,7 @@ function render(){
   setPill(m.serving ? "load" : "", m.serving
     ? `Showing figures from ${t.toLocaleTimeString("en-GB")} · reading the new ones now`
     : `LIVE · updated ${t.toLocaleTimeString("en-GB", {hour:"2-digit",minute:"2-digit"})} · next in ${refreshSec}s`);
-  $("foot").textContent = `Source: Business Central, company ${m.company}, purchase value entries. Costs ex-VAT${m.expected_cost_included ? ", including goods received but not yet invoiced at expected cost" : ", invoiced cost only"}. Last check took ${m.query_ms} ms and found ${m.new_since_last} new entries.`;
+  $("foot").textContent = `Source: Business Central, company ${m.company}, purchase value entries. Costs ex-VAT${m.expected_cost_included ? ", including goods received but not yet invoiced at expected cost" : ", invoiced cost only"}. These figures took ${Math.round((m.query_ms || 0) / 1000)} s to work out; Business Central had ${m.new_since_last} new entries.`;
 }
 
 function renderDaily(){

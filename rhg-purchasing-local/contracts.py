@@ -49,8 +49,11 @@ def build(rows, prices, price_status, catalog, settings, period_label="", suppli
         if r.get("Location_Code"):
             s["locations"].add(r["Location_Code"])
         inv = (suppliers.get(str(r.get("Document_No") or "")) or {}).get("vendor")
-        if inv:
-            s["by_vendor"][inv] += c
+        if inv and r.get("Document_Type") in (operations.INV, operations.CM):
+            # what the supplier invoiced is the actual cost of its invoice and credit-memo lines: their expected cost
+            # is the reversal of the receipt's, so actual + expected left ~0 for every invoice of a receipt and the
+            # item went to whoever invoiced without one (18 Dec 2026: 29.4 M of Tona-Alb's gyros to MEGAS YEEROS)
+            s["by_vendor"][inv] += _f(r.get("Cost_Amount_Actual"))
         card = (catalog or {}).get(item) or {}
         s["card_vendor"] = card.get("vendor") or s.get("card_vendor") or ""
         s["category"] = card.get("g3") or card.get("code") or s["category"]

@@ -3,7 +3,7 @@ limits (deploy/docker-compose.yml: mem_limit 300m, memswap_limit 800m), against 
 
   python3 run.py <app dir> <label> [scenario ...]        (as root: it makes the cgroup; mockbc.py on 9100 first)
   R05_LIMIT_MB=3000 python3 run.py <old app dir> base-ref cold other scope    the old code's own peak (reference)
-scenarios: cold, same, other, warm, fault, hold, poll, midfail, restart, scope (default: all, in that order, one server, restarted on a crash like
+scenarios: cold, same, other, warm, fault, hold, suppliers, streams, poll, midfail, restart, scope (default: all, in that order, one server, restarted on a crash like
 Docker's restart: unless-stopped). Writes <label>.json and <label>-bodies.json into $R05_OUT (/tmp/r05-bench).
 """
 import json
@@ -201,7 +201,8 @@ OTHER = "/api/dashboard?company=SALT&week=2026-01-01..2026-11-30&mode=range&comp
 
 def main():
     app, label = sys.argv[1], sys.argv[2]
-    scen = sys.argv[3:] or ["cold", "same", "other", "warm", "fault", "hold", "poll", "midfail", "restart", "scope"]
+    scen = sys.argv[3:] or ["cold", "same", "other", "warm", "fault", "hold", "suppliers", "streams", "poll", "midfail",
+                            "restart", "scope"]
     run_dir = os.path.join(HERE, "run-" + label)
     shutil.rmtree(run_dir, ignore_errors=True)
     shutil.copytree(app, run_dir, ignore=shutil.ignore_patterns("data", "__pycache__", "tests", ".env"))
@@ -396,6 +397,17 @@ def main():
         r["same_as_expected"] = r["summary"] == r["expected"]
         mark("restart", r, t0, bc0)
         tw.restarts = restarts0                                 # the kill was ours, not a crash
+    for name, path in (("suppliers", "/api/suppliers/summary?company=SALT&week=2026-01-01&mode=ytd&compare=last_year"),
+                       ("streams", "/api/streams?company=SALT&week=2026-01-01&mode=ytd&compare=last_year")):
+        # Supplier performance and Purchase streams of the year to date (Geri, 18 Dec: the tower restarted after them)
+        if name not in scen:
+            continue
+        idle(); bc0, t0 = bc_stats(True), time.time(); begin()
+        r = ask(path, until=1200)
+        body = r.pop("body", None) or {}
+        r["answer"] = {k: (len(v) if isinstance(v, (list, dict)) else v) for k, v in list(body.items())[:12]}
+        r["answer_kb"] = round(len(json.dumps(body, default=str)) / 1024)
+        mark(name, r, t0, bc0)
     if "poll" in scen:
         # an open screen asks every 3 s for 150 s with nothing posted in BC: no build, only the check of the open
         # month; then 40 entries are posted today: the next refresh builds once and the figures take them in
