@@ -217,8 +217,25 @@ RKS_MODEL = {
 # model leaves out (read from BCRHG on 10 Dec 2026, Geri approved): 613 Qera and 6131 Qera operative mujore MK in Rent,
 # 6277 Shpenzime Transporti Nderkombetare in Transportation, 670 / 6701 Shpenzime te pa zbritshme in Other Expenses.
 # 512110 Tirana Bank Euro is a bank account set as an income-statement account in BCRHG: left out, for the accountant.
+# 18 Dec 2026 (Geri: "mapping incomplete" on RHG; read from BCRHG, the year to date and the balances at 18 Dec): the
+# accounts with postings or a balance that the model left out. P&L: 60126 Materiale ambalazhimi in COGS, 61502 Sherbim
+# kontrate in Other Expenses, the depreciation accounts 6808 and 681* (6811, 6812, 68131, 68135, 6815, 68181, 68182)
+# in D&A, 767 Të ardhura nga interesat in Net Interest. Balance sheet: 401001-401003 (rent vendors) in trade payables,
+# 40201 (4SUN) and 438 (RHG Greece) in intercompany payables, 427 (RHG KS) and 45102 (partner) with the related
+# parties, 4681 / 4682 Raiffeisen overdrafts in loans, 469 / 470 lending given in other assets, 4381 Fraksion 1, 455
+# partners and shareholders and 481 provisions in other liabilities. With them assets = liabilities + equity at 18 Dec
+# 2026; the P&L is left 1,844,900.93 off by 512110 alone (above), until it is set as a balance-sheet account in BCRHG.
 RHG_MODEL = dict(SALT_MODEL, rent="636, 613, 6131", transport="627, 6271, 6277",
-                 other_exp=SALT_MODEL["other_exp"] + ", 670, 6701")
+                 other_exp=SALT_MODEL["other_exp"] + ", 670, 6701, 61502",
+                 cogs_pack=SALT_MODEL["cogs_pack"] + ", 60126",
+                 da_pack="6813, 6808, 681*",
+                 interest=SALT_MODEL["interest"] + ", 767",
+                 payables="401*",
+                 related_assets=SALT_MODEL["related_assets"] + ", 427, 45102",
+                 ic_liabilities=SALT_MODEL["ic_liabilities"] + ", 40201, 438",
+                 loans=SALT_MODEL["loans"] + ", 4681, 4682",
+                 other_assets=SALT_MODEL["other_assets"] + ", 469, 470",
+                 other_liabilities=SALT_MODEL["other_liabilities"] + ", 4381, 455, 481")
 PROPOSALS = {"SALT": SALT_MODEL, "TBM": SALT_MODEL, "ZOI GREECE": SALT_MODEL, "RKS REVO HOSPITALITY GROUP": RKS_MODEL,
              "RHG": RHG_MODEL}
 PROPOSAL_OF = {"RKS REVO HOSPITALITY GROUP": "its own chart (RKS)", "RHG": "the SALT chart model, with RHG's accounts"}
