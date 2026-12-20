@@ -58,6 +58,14 @@ class QA(unittest.TestCase):
             self.assertEqual(server.company_refs("SALT"), {"R1", "R2"})
             self.assertEqual(server.company_refs("SALT", ["lift"]), {"R2"})
             self.assertEqual(server.company_refs("SALT", ["LD"]), set())
+            # a restaurant with no department in the registry is found by its brand (TBM · LE DISTRICT, 20 Dec 2026);
+            # a department a restaurant names keeps to it (SALT does not bring in SALT GC by the brand)
+            reg.extend([{"ref": "District", "company": "TBM", "dept": "", "bc": "", "brand": "LE DISTRICT", "name": "Le District"},
+                        {"ref": "SALT", "company": "SALT", "dept": "SALT", "bc": "SALT", "brand": "SALT", "name": "SALT Tirana"},
+                        {"ref": "SALT_GC", "company": "SALT", "dept": "SALT GC", "bc": "SALT GC", "brand": "SALT", "name": "SALT Green Coast"}])
+            self.assertEqual(server.company_refs("TBM", ["LE DISTRICT"]), {"DISTRICT"})
+            self.assertEqual(server.company_refs("SALT", ["SALT"]), {"SALT"})
+            reg[:] = reg[:3]
             body = {"available": True, "currency": "ALL", "locations": [
                 {"locRef": "R1", "name": "OPA", "currency": "ALL", "in_registry": True, "daily": {"2026-11-01": 10},
                  "cur": {"net": 10}, "prev": {"net": 5}},

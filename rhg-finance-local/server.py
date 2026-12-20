@@ -746,12 +746,19 @@ def company_refs(company, depts=None):
     if not co and not D:
         return None
     out = set()
-    for r in locintel.registry():
-        if co and (r.get("company") or "").strip().upper() != co:
-            continue
-        if D and not ({(r.get(k) or "").strip().upper() for k in ("dept", "bc", "ref")} & D):
+    rows = [r for r in locintel.registry() if not co or (r.get("company") or "").strip().upper() == co]
+    keys = lambda r, ks: {(r.get(k) or "").strip().upper() for k in ks} - {""}
+    for r in rows:
+        if D and not (keys(r, ("dept", "bc", "ref")) & D):
             continue
         out.add((r.get("ref") or "").upper())
+    # a department no restaurant names by its department, BC location or reference is matched by the restaurant's
+    # brand or name (Geri, 20 Dec 2026: TBM · LE DISTRICT showed nothing in the Price simulator, its line in the
+    # registry having no dept=, only brand=LE DISTRICT); a department that one of them names keeps to it
+    named = set().union(*(keys(r, ("dept", "bc", "ref")) for r in rows)) if rows else set()
+    for r in rows:
+        if D - named and keys(r, ("brand", "name")) & (D - named):
+            out.add((r.get("ref") or "").upper())
     return out - {""}
 
 

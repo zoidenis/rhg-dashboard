@@ -46,7 +46,7 @@ OPA_SK   | OPA Shkodër          | brand=OPA         | company=SALT | bc=OPASHKO
 OPA_RK   | OPA Rruga e Kavajës  | brand=OPA         | company=SALT | bc=           | customer=         | area=Rr. e Kavajës    | dept=OPA2
 SALT_GC  | SALT Green Coast     | brand=SALT        | company=SALT | bc=SALT GC    | customer=SALT GC  | area=Palasë           | seasonal
 SIN      | SIN GC               | brand=SIN         | company=SALT | bc=SIN        | customer=SIN      | area=Palasë           | seasonal
-District | Le District          | brand=LE DISTRICT | company=TBM  | bc=           | customer=LEDISTRICT | area=Tirana
+District | Le District          | brand=LE DISTRICT | company=TBM  | bc=           | customer=LEDISTRICT | area=Tirana | dept=LE DISTRICT
 SALTPRIS | SALT Prishtina       | brand=SALT        | company=RKS Revo Hospitality Group | currency=EUR | area=Prishtina | region=Kosovo
 Zoi      | Zoi Paros            | brand=ZOI         | company=Zoi Greece | currency=EUR | area=Paros | region=Greece | seasonal
 """
