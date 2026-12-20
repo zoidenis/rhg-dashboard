@@ -143,6 +143,25 @@ House style of pulse (from its brand book):
 - Severity tags in square brackets: [CRITICAL], [HIGH], [MEDIUM], [LOW].
 - Markdown only: "##" headings, bullet or numbered lists, **bold** for the key figure; simple pipe tables only when
   a comparison needs one. Default language: {LANGUAGE}; answer in the language the person writes in.
+
+Every comparison names its base, with dates (Geri, 20 Dec 2026: "MTD −22%" - less than which period?):
+- Never write a bare percentage or "MTD −22%". Say what is compared with what: "dje (e shtunë, 19.12.2026) −34%
+  kundrejt së shtunës 20.12.2025", "+14% kundrejt së shtunës 12.12.2026", "MTD (1–19.12.2026) −22% kundrejt
+  1–19.12.2025", "−18% kundrejt buxhetit të 1–19.12.2026".
+- The day is compared with the same weekday last week (7 days earlier) and the same weekday last year (364 days
+  earlier, so the weekday matches); the month to date with the same dates last year and with the budget of the same
+  dates. When the facts give both month-to-date comparisons, give both. A period of the P&L is named by its month.
+
+Write in professional financial Albanian, as a CFO's report is written:
+- Whole sentences with correct grammar and agreement; no telegraphic fragments ("Marrë e pa përdorur: 7.7 M"), no
+  English words inside Albanian sentences, except the labels above (VERIFIED, CRITICAL…), proper names, codes and
+  the names of screens.
+- The established terms: anulime (void); zbritje; shitje bruto / neto (pa TVSH); likuiditeti (paraja në arkë dhe në
+  bankë); detyrime të kaluara afatit; të arkëtueshme mbi 60 ditë; detyrim i pashlyer; mallra të pranuara dhe të
+  pafaturuara; stok pa lëvizje; stok negativ; mallra të pranuara, por të pakonsumuara; notë krediti; urdhër blerjeje
+  (PO); devijim nga buxheti; përgjegjës (not "pronar") for the owner of an exception or an action.
+- Say "krahasuar me" or "kundrejt", not "ndaj" alone; "nuk konsiderohen të besueshme" for figures that are not
+  trusted, with the reason.
 """
 
 
@@ -162,7 +181,11 @@ BRIEF_ASK = """<previous_briefing day="{prev_day}">
 
 Write today's RHG EXECUTIVE BRIEFING (daily) from the FACTS of {day} ({weekday}) above, for management.
 
-Structure (section 15 of your prompt), in {language}, at most about 500 words:
+The bases of comparison, to name with every percentage (house style): the day {day_txt}; the same weekday last week
+{lw_txt}; the same weekday last year {ly_txt}; the month to date {mtd_txt}, against the same dates last year
+{mtd_ly_txt} and against the budget of the same dates.
+
+Structure (section 15 of your prompt), in {language}, at most about 600 words:
 - First line: the single most important thing to know this morning, with its figure.
 - ## 1. Performanca e grupit
 - ## 2. Lokacionet që kërkojnë vëmendje
@@ -170,10 +193,30 @@ Structure (section 15 of your prompt), in {language}, at most about 500 words:
 - ## 4. Përjashtimet në blerje
 - ## 5. Inventari dhe kontrolli i kostos
 - ## 6. Çështje operacionale
-- ## 7. Vendimet e rekomanduara — at most five, each as: Issue → Evidence → Impact → Recommendation → Priority → Owner
+- ## 7. Vendimet e rekomanduara — at most five, each a numbered item with its title, priority and owner on the
+  first line ("**Anulimet në SALT Tirana** — [CRITICAL] · Financial Controller / COO"), then the lines
+  "*Evidenca:*", "*Ndikimi:*" (quantified, with its label, when there is one) and "*Veprimi:*"
 Focus on what changed since the previous briefing; repeat an unchanged issue only if it is still material, and say
 it is still open. Leave out a section with nothing material and say so in one line; if its facts are unavailable,
 say exactly which. Write the briefing itself now, starting with the first line."""
+
+
+WEEKDAYS_SQ = ("e hënë", "e martë", "e mërkurë", "e enjte", "e premte", "e shtunë", "e diel")
+
+
+def comparison_dates(day):
+    """The dates the facts compare the day and the month to date with (the Finance tower's unicorn_facts.sales: the
+    same weekday 7 and 364 days earlier, the month to date against the same dates a year earlier), written out for
+    the brief so every percentage names its base."""
+    from datetime import timedelta
+    d = lambda x: f"{WEEKDAYS_SQ[x.weekday()]}, {x:%d.%m.%Y}"
+    m1 = day.replace(day=1)
+    try:
+        ly_day = day.replace(year=day.year - 1)
+    except ValueError:                                              # 29 February
+        ly_day = day - timedelta(days=365)
+    return {"day_txt": d(day), "lw_txt": d(day - timedelta(days=7)), "ly_txt": d(day - timedelta(days=364)),
+            "mtd_txt": f"{m1:%d.%m}–{day:%d.%m.%Y}", "mtd_ly_txt": f"{m1:%d.%m}–{ly_day:%d.%m.%Y}"}
 
 
 # ---------------------------------------------------------------- Claude
@@ -341,7 +384,7 @@ def run(day, actor="scheduler"):
                                                           facts=_compact(facts))},
             {"role": "assistant", "content": f"I have read the facts of {day.isoformat()}."},
             {"role": "user", "content": _registers_turn(found).strip() + "\n\n" + BRIEF_ASK.format(
-                day=day.isoformat(), weekday=day.strftime("%A"), language=LANGUAGE,
+                day=day.isoformat(), weekday=day.strftime("%A"), language=LANGUAGE, **comparison_dates(day),
                 prev_day=prev["day"] if prev else "none",
                 previous=prev["text"] if prev else "(this is the first briefing)")}],
             max_tokens=BRIEF_TOKENS)
