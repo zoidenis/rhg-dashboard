@@ -105,6 +105,26 @@ a.tower:hover{border-color:var(--accent);transform:translateY(-1px)}
 const $ = id => document.getElementById(id);
 let CSRF = null, pending = null;
 
+// a pulse screen shown in a frame (Controls, Settings) whose session ended lands here inside the frame: sign in on the
+// whole page instead and come back to where it was, never a second pulse inside the frame (Lorida, 22 Dec 2026)
+const FRAMED = (() => {
+  try {
+    if (window.top === window.self || window.top.location.origin !== location.origin) return false;
+    const t = window.top.location;
+    window.top.location.replace("/login?expired=1&next=" + encodeURIComponent(t.pathname + t.search + t.hash));
+    return true;
+  } catch (e) { return false; }
+})();
+// where to go after signing in: a page of this site only (/login?next=/controls#sevenrooms)
+function nextUrl(){
+  const n = new URLSearchParams(location.search).get("next") || "";
+  try {
+    const u = new URL(n, location.origin);
+    if (!/^\/(?![\/\\])/.test(n) || u.origin !== location.origin || /^\/(login|api\/)/.test(u.pathname)) return "";
+    return u.pathname + u.search + u.hash;
+  } catch (e) { return ""; }
+}
+
 const TOWERS = [
   {key:"finance", href:"/finance/", perm:"finance.view", name:"Finance & Inventory",
    desc:"P&L, balance sheet, AP/AR, cash, treasury and stock",
@@ -138,7 +158,7 @@ document.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
 
 function renderChooser(user){
   // Signed in: the control center at the root is the front door to every tower.
-  if (!new URLSearchParams(location.search).has("choose")) { location.replace("/"); return; }
+  if (!new URLSearchParams(location.search).has("choose")) { location.replace(nextUrl() || "/"); return; }
   $("who").textContent = user.name || user.username;
   $("role").textContent = user.role;
   const allowed = TOWERS.filter(t => user.permissions.includes(t.perm));
@@ -166,6 +186,7 @@ function signedOut(){
 }
 
 async function boot(){
+  if (FRAMED) return;                       // the whole page is going to the sign-in
   try{
     const j = await api("/api/session");
     if(j.user){
