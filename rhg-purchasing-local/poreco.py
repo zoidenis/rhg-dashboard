@@ -382,7 +382,8 @@ def build(client, company, a, b, settings, today=None, progress=None):
 
 def request(client, company, a, b, settings, refresh=False):
     """The report of the period, read in the background: {"pending": true} until it is ready."""
-    key = (company, a, b)
+    key = (company, a, b, tuple(sorted(((settings or {}).get("poreco") or {}).items())),
+           ((settings or {}).get("stock") or {}).get("cadence"))    # a changed setting is a new report
     with _lock:
         hit = _results.get(key)
         if hit and not refresh and time.time() - hit[0] < KEEP:

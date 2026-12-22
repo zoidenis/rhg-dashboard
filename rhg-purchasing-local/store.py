@@ -125,6 +125,7 @@ def get_settings():
     merged["purchasers"].update(s.get("purchasers", {}))
     merged["exception_register"].update(s.get("exception_register", {}))
     merged["savings"].update(s.get("savings", {}))
+    merged["poreco"].update(s.get("poreco", {}))       # saved since Nov 2026 but never read back (fixed 22 Dec 2026)
     for k in ("exclude_weekends", "updated_at"):
         if k in s:
             merged[k] = s[k]
