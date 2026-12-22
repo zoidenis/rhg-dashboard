@@ -3007,6 +3007,31 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
       </div>
       <div class="scroll" style="margin-top:10px"><table id="spLocs"></table></div>
     </div>
+    <div class="card" style="margin-bottom:15px" id="b2bCard">
+      <div class="card-head"><div><h2>B2B customers (NIPT) · Simphony receipts</h2>
+        <p class="hint">The receipts printed with a buyer's NUIS, read from Simphony's POS journal (getPOSJournalLogDetails, read only) every day after the business days close, from the start date on. Phase 1: check the parser on a sample before turning the read on; the screen follows once the fields are right.</p></div>
+        <span class="rhg-pill" id="nbPill">Off</span></div>
+      <div class="formgrid">
+        <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="nbOn" style="width:auto"> Read every day</label>
+        <label class="field">Read from<input type="date" id="nbFrom"></label>
+        <label class="field">Daily read time<input id="nbTime" placeholder="06:30"></label>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+        <button class="btn dark" id="nbSave">Save</button>
+        <button class="btn" id="nbRun">Read now</button>
+        <span class="meta" id="nbMsg"></span>
+      </div>
+      <div class="scroll"><table id="nbLocs"></table></div>
+      <h3 style="margin:16px 0 6px;font-size:14px">Read a sample (administrators)</h3>
+      <p class="hint">Reads one location and business day and shows what the parser makes of up to five receipts. Nothing is stored. Lines naming the waiter or operator are hidden.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">
+        <label class="field">Location<select id="nbRef"></select></label>
+        <label class="field">Business day<input type="date" id="nbDay"></label>
+        <button class="btn" id="nbSample">Read a sample</button>
+        <span class="meta" id="nbSMsg"></span>
+      </div>
+      <div id="nbOut" style="margin-top:10px"></div>
+    </div>
     <div class="card" style="margin-bottom:15px" id="liSetCard">
       <div class="card-head"><div><h2>Location intelligence <a class="mini" href="/executive?tab=locations" style="margin-left:8px;text-decoration:none">Open in the Executive dashboard ›</a></h2>
         <p class="hint">One line per restaurant: <b>Simphony location | name | key=value …</b> with brand (the icon), company (BC company), bc (BC location), customer (the BC customer its POS sales post to), dept (its BC department for the P&amp;L, when not the same as bc), area, region (anything here keeps it off the city map), currency (wins over Simphony), map=x,y (position on the city map, % of width and height) seasonal, <b>inactive</b> (a unit that no longer trades: left out of every screen) and <b>ownership=franchise</b> (a franchise; RHG otherwise, shown apart on Sales). Lines starting with # are ignored.</p></div></div>
@@ -3718,6 +3743,7 @@ function render(){
   fcWaterfall();
   renderGaps(); renderSettings(); renderInventory();
   if(!spLoaded) loadSimphony();
+  if(!nbLoaded) loadB2b();
   if(!arLoaded) loadArap();
   if(!crLoaded) loadCostReport();
   if(!ngLoaded) loadNegReport();
@@ -9413,6 +9439,53 @@ $("spTest").onclick = async () => {
       j.locations.map(l => `<tr><td>${esc(l.locRef)}</td><td>${esc(l.name)}</td><td>${esc(l.currency)}</td><td>${l.active?"yes":"no"}</td><td class="meta">${esc(l.opened)}</td></tr>`).join("");
     salesData = null;
   }catch(e){ $("spMsg").textContent = "Not connected: " + e.message; }
+};
+// ---------- B2B customers (NIPT): the read and its sample (Settings, phase 1) ----------
+let nbLoaded = false, nbTimer = null;
+async function loadB2b(){
+  nbLoaded = true;
+  if (!can("settings")) { $("b2bCard").style.display = "none"; return; }
+  try{ renderB2b(await simphonyPost("/api/b2b/status")); }catch(e){ $("nbMsg").textContent = "Could not read: " + e.message; }
+}
+function renderB2b(st){
+  const s = st.settings || {}, j = st.job || {};
+  $("nbOn").checked = !!s.enabled; $("nbFrom").value = s.from || ""; $("nbTime").value = s.read_time || "";
+  $("nbPill").className = "rhg-pill " + (j.state === "failed" ? "warning" : s.enabled ? "ok" : "");
+  $("nbPill").textContent = j.state === "running" ? `Reading ${fmt(j.done)} of ${fmt(j.total)} days` : s.enabled ? `On · ${fmt(st.receipts)} receipts, ${fmt(st.clients)} NIPTs` : "Off";
+  $("nbMsg").textContent = (j.errors || []).length ? `Last errors: ${j.errors.slice(-3).join("; ")}` : "";
+  const names = Object.fromEntries((st.options || []).map(o => [o.ref, o.name]));
+  $("nbLocs").innerHTML = (st.locations || []).length ? `<tr><th>Location</th><th>Last day read</th><th>Read at</th><th class="num">Receipts</th><th class="num">Days not read</th></tr>` +
+    st.locations.map(l => `<tr><td>${esc(names[l.ref] || l.ref)} <span class="meta">${esc(l.ref)}</span></td><td>${esc(l.last_day || "–")}</td><td class="meta">${esc((l.last_read || "–").replace("T", " "))}</td><td class="num">${fmt(l.receipts)}</td><td class="num ${l.failed_days ? "up" : ""}">${fmt(l.failed_days)}</td></tr>`).join("") : "";
+  const cur = $("nbRef").value;
+  $("nbRef").innerHTML = (st.options || []).map(o => `<option value="${esc(o.ref)}" data-no-i18n>${esc(o.name)} (${esc(o.ref)})</option>`).join("");
+  if (cur) $("nbRef").value = cur;
+  if (!$("nbDay").value) { const d = new Date(Date.now() - 2 * 864e5); $("nbDay").value = d.toISOString().slice(0, 10); }
+  $("nbSample").disabled = !can("users"); $("nbSample").title = can("users") ? "" : "Administrators only (the receipt text).";
+  ["nbSave", "nbRun"].forEach(id => $(id).disabled = !can("settings"));
+  clearTimeout(nbTimer); if (j.state === "running") nbTimer = setTimeout(loadB2b, 4000);
+}
+$("nbSave").onclick = async () => {
+  $("nbMsg").textContent = "Saving…";
+  try{ renderB2b(await simphonyPost("/api/b2b/settings", {enabled: $("nbOn").checked, from: $("nbFrom").value, read_time: $("nbTime").value}));
+    $("nbMsg").textContent = "Saved."; }catch(e){ $("nbMsg").textContent = "Could not save: " + e.message; }
+};
+$("nbRun").onclick = async () => {
+  try{ renderB2b(await simphonyPost("/api/b2b/run")); }catch(e){ $("nbMsg").textContent = "Could not start: " + e.message; }
+};
+$("nbSample").onclick = async () => {
+  $("nbSMsg").textContent = "Reading the journal from Simphony…"; $("nbOut").innerHTML = "";
+  try{
+    const j = await simphonyPost("/api/b2b/sample", {ref: $("nbRef").value, day: $("nbDay").value});
+    if (!j.ok) throw new Error(j.error);
+    $("nbSMsg").textContent = `${fmt(j.nuis_entries)} entries with NUIS · ${fmt(j.checks)} checks · ${fmt(j.entries)} entries of those checks (fetched by ${j.mode}) · ${j.seconds} s`;
+    const F = ["buyer", "nuis", "nuis_ok", "nivf", "nslf", "inv_no", "eic", "total", "tender", "fiscal", "chk_num", "rvc", "trans_lcl", "prints"];
+    $("nbOut").innerHTML = `<p class="meta" data-no-i18n>Journal fields: ${esc((j.fields || []).join(", "))} · types ${esc(JSON.stringify(j.types || {}))} · own NUIS ${esc((j.own_nuis || []).join(", "))}</p>` +
+      (j.samples || []).map(x => `<div class="card" style="margin:8px 0;padding:10px"><b data-no-i18n>Check ${esc(x.check_id)}</b> <span class="meta">${fmt(x.prints)} print(s), ${fmt(x.parts)} part(s) in the last</span>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:6px">
+        <pre data-no-i18n style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;max-height:320px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px;margin:0">${esc(x.text)}</pre>
+        <table data-no-i18n>${F.map(k => `<tr><td class="meta">${k}</td><td>${esc(x.parsed && x.parsed[k] != null ? String(x.parsed[k]) : "–")}</td></tr>`).join("")}</table></div></div>`).join("")
+      || `<p class="meta">No receipt with a NUIS on this day.</p>`;
+  }catch(e){ $("nbSMsg").textContent = "Could not read: " + e.message; }
 };
 // ---------- receivables & payables email ----------
 let arLoaded = false, arTimer = null;

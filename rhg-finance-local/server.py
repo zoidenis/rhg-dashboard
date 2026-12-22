@@ -86,6 +86,7 @@ import fx
 import exreg
 import salesrec
 import billy
+import b2b
 import billyrec
 import assets
 import auth
@@ -128,6 +129,9 @@ STATIC_FILES = {"brand.css": "text/css; charset=utf-8", "logo.svg": "image/svg+x
 PUBLIC_PATHS = {"/login", "/login.html", "/api/login", "/api/session", "/brand.css", "/logo.svg", "/logo.png", "/icon.svg", "/favicon.ico", "/manifest.webmanifest", "/sw.js"}
 WRITE_PERMISSIONS = {"/api/settings": "settings", "/api/actions": "actions", "/api/closing": "closing",
                      "/api/simphony/settings": "settings", "/api/simphony/test": "settings",
+                     # B2B customers (NIPT), phase 1: the read and its sample (the raw receipt text: administrators)
+                     "/api/b2b/status": "settings", "/api/b2b/settings": "settings", "/api/b2b/run": "settings",
+                     "/api/b2b/sample": "users",
                      "/api/billy/settings": "settings", "/api/billy/test": "settings",
                      "/api/arap-notify/settings": "settings", "/api/arap-notify/test": "settings",
                      "/api/cost-report/settings": "settings", "/api/cost-report/job": "settings",
@@ -5155,6 +5159,31 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(200, {"ok": True, "nuis": acct["nuis"]})
                 except billy.BillyError as exc:
                     self._send(200, {"ok": False, "error": str(exc)})
+            elif url.path.startswith("/api/b2b/") and url.path in WRITE_PERMISSIONS:
+                if self.headers.get("X-Requested-With") != "RHG-Finance":
+                    self._send(403, {"error": "This request must come from the Finance tower."})
+                    return
+                try:
+                    if url.path == "/api/b2b/settings":
+                        b2b.save(body or {}, actor)
+                    elif url.path == "/api/b2b/run":
+                        b2b.start_now(_latest)
+                    elif url.path == "/api/b2b/sample":
+                        ref, day = str(body.get("ref") or "").strip(), str(body.get("day") or "")[:10]
+                        date.fromisoformat(day)
+                        if not ref:
+                            raise ValueError("Choose a location.")
+                        store.audit("b2b sample", ref, actor, {}, {"day": day}, "")
+                        self._send(200, b2b.sample(ref, day))
+                        return
+                    st = b2b.status()
+                    try:
+                        st["options"] = b2b.locations()
+                    except simphony.SimphonyError as exc:
+                        st["options"], st["options_error"] = [], str(exc)
+                    self._send(200, st)
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc) or "Not a valid request."})
             elif url.path in ("/api/simphony/settings", "/api/simphony/test"):
                 if self.headers.get("X-Requested-With") != "RHG-Finance":
                     self._send(403, {"error": "This request must come from the Finance tower."})
@@ -5730,6 +5759,7 @@ def main():
     threading.Timer(20, _franchise).start()
     exreg.start(register_controls)
     billyrec.start(_latest)                 # Simphony ↔ Billy: the daily read before the 08:00 reports
+    b2b.start(_latest)                      # B2B customers (NIPT): the receipts with a NUIS, once turned on in Settings
     brandrep.start()
     salesrep.start()
     plmemo.start()
