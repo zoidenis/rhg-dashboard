@@ -14302,7 +14302,7 @@ const SET_EMBED = (() => { try { const q = new URLSearchParams(location.search);
   return q.get("embed") === "settings" ? (q.get("cards") || "").split(",").filter(x => /^[A-Za-z][\w-]{0,40}$/.test(x)).slice(0, 12) : null; } catch (e) { return null; } })();
 if (SET_EMBED) document.documentElement.classList.add("embed-set");
 const SET_OPEN = {
-  thCard: () => load(), kmCard: () => loadKm(), acCard: () => loadAc(), liSetCard: () => liSettings(), spCard: () => loadSimphony(),
+  thCard: () => load(), kmCard: () => loadKm(), acCard: () => loadAc(), liSetCard: () => liSettings(), spCard: () => loadSimphony(), b2bCard: () => loadB2b(),
   arCard: () => loadArap(), crCard: () => loadCostReport(), ngCard: () => loadNegReport(), bxCard: () => loadBxReport(),
   srxCard: () => loadSrxReport(), cashxCard: () => ctlLoad("cashx"), bmxCard: () => ctlLoad("bmx"), brCard: () => loadBrandReport(), srCard: () => loadSalesReport(), pmCard: () => loadPlMemo(),
   rcCard: () => { if (window.rcLoad && !window.rcDone) { window.rcDone = true; rcLoad(); } }, auditCard: () => loadAudit(),
