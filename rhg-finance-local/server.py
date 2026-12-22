@@ -43,6 +43,7 @@ import menueng
 import menucost
 import chanprof
 import today as todayloc
+import livetarget
 import unicorn_facts
 import unicorn_tools
 import faloc
@@ -2494,6 +2495,8 @@ ACCESS_LOCATION_PATHS = {"/api/finance/locations", "/api/cash/locations", "/api/
                          "/api/sales/stockstop", "/api/sales/stockstop/xlsx",
                          # Sales → SevenRooms ↔ Simphony: cut to the person's restaurants
                          "/api/sevenrooms", "/api/sevenrooms/xlsx",
+                         # Marketing & Sales → Live target: cut to the person's restaurants (livetarget.cut)
+                         "/api/sales/livetarget",
                          # Control: Simphony ↔ BC and Takings POS ↔ BC, by restaurant
                          "/api/salesrec", "/api/receipts", "/api/billyrec", "/api/billyrec/xlsx", "/api/billyrec/rows",
                          # Budget & forecast → Location intelligence, by department
@@ -2520,7 +2523,8 @@ SELF_CUT = {"/api/recipes/bom", "/api/discharge/detail", "/api/inventory/transfe
             "/api/movement", "/api/movement/rows", "/api/movement/xlsx", "/api/typology", "/api/typology/xlsx", "/api/typology/family",
             "/api/stockcount", "/api/stockcount/xlsx", "/api/shrinkage", "/api/shrinkage/xlsx", "/api/shrinkage/overview",
             "/api/shrinkage/config", "/api/shrinkage/count", "/api/shrinkage/waste", "/api/sevenrooms",
-            "/api/sevenrooms/xlsx", "/api/billyrec/rows", "/api/billyrec/xlsx", "/api/people", "/api/opsexec"}
+            "/api/sevenrooms/xlsx", "/api/billyrec/rows", "/api/billyrec/xlsx", "/api/people", "/api/opsexec",
+            "/api/sales/livetarget"}
 
 
 def dept_codes(company, depts):
@@ -2820,7 +2824,7 @@ class Handler(BaseHTTPRequestHandler):
             self._scope_filter = None                                   # cut by the handler (self._allowed)
         elif path in ("/api/sales/stockstop", "/api/sales/stockstop/xlsx"):
             self._scope_filter = lambda b: salestop.cut(b, self._allowed)
-        elif path in ("/api/sevenrooms", "/api/sevenrooms/xlsx"):
+        elif path in ("/api/sevenrooms", "/api/sevenrooms/xlsx", "/api/sales/livetarget"):
             self._scope_filter = None                                   # cut by the handler (self._allowed)
         elif path in ("/api/people", "/api/opsexec"):
             self._scope_filter = None                                   # cut by the handler
@@ -4021,6 +4025,25 @@ class Handler(BaseHTTPRequestHandler):
                     r = faregister.month(S, (q.get("month") or "")[:7])
                 if stage:
                     r["refreshing"] = stage
+                self._send(200, r)
+            elif url.path == "/api/sales/livetarget":
+                # Marketing & Sales → Live target: the day's sales of each restaurant against its daily target (livetarget.py)
+                if not auth.can(user, "finance.s.sales.livetarget"):
+                    self._send(403, {"error": "Your role does not include Live target."})
+                    return
+                company = q.get("company") or config.BC_COMPANY
+                try:
+                    day = date.fromisoformat((q.get("day") or date.today().isoformat())[:10])
+                except ValueError:
+                    self._send(400, {"error": "The day is not a date."})
+                    return
+                if day > date.today() or day < date(2024, 1, 1):
+                    self._send(400, {"error": "Choose today or a day before it."})
+                    return
+                r = livetarget.request(company, day, _latest, in_parallel_jobs, q.get("refresh") == "1")
+                r = livetarget.cut(r, self._allowed)
+                if not r.get("pending") and not r.get("error"):
+                    r = dict(r, currency=company_currency(company))
                 self._send(200, r)
             elif url.path == "/api/today/locations":
                 company = q.get("company") or config.BC_COMPANY

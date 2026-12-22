@@ -262,7 +262,8 @@ DEFAULT_ROLES = {
     "Unit manager": {"department": "Sales", "system": False,
                      "description": "One restaurant: its sales, today, stock and SKU planning (give the account "
                                     "its locations).",
-                     "permissions": ["finance.s.sales.loc", "finance.s.sales.pricing", "finance.s.overview.today",
+                     "permissions": ["finance.s.sales.loc", "finance.s.sales.pricing", "finance.s.sales.livetarget",
+                                     "finance.s.overview.today",
                                      "finance.s.inventory.loc", "finance.s.inventory.sku", "purchasing.s.overview.overview",
                                      "purchasing.s.reqs.reqs", "purchasing.s.reqs.po"]},
     "Sales analyst": {"department": "Sales", "system": False,
@@ -327,6 +328,8 @@ ADDED_SCREENS = {"platform.s.executive.audit": "platform.s.executive.budget",
                  "finance.s.emcpriv": "finance.s.settings",
                  # Sales → SevenRooms ↔ Simphony: whoever reads Sales
                  "finance.s.sales.sevenrooms": "finance.s.sales.main",
+                 # Sales → Live target: whoever reads Sales, a restaurant's Location intelligence or Today
+                 "finance.s.sales.livetarget": ("finance.s.sales.main", "finance.s.sales.loc", "finance.s.overview.today"),
                  # Sales → Menu & food cost: whoever reads Menu engineering
                  "finance.s.sales.menucost": "finance.s.sales.menu",
                  # the owners of exceptions: action center, recipe integrity (cost control, stock) and purchasing

@@ -1025,6 +1025,36 @@ table.bn-plan td{padding:3px 4px}
 .bn-q{font-size:11.5px;color:var(--sub);line-height:1.35}
 .bn-q b{color:var(--ink);font-size:12.5px}
 @media (max-width:640px){#slBnView .card-head{flex-direction:column;align-items:stretch}.bn-ed input,.bn-ed input.note{width:100%}}
+/* Marketing & Sales → Live target (livetarget.py): the day's sales against the daily target, for the restaurant managers */
+.lt-top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;margin-bottom:14px}
+.lt-hero{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:320px}
+.lt-hero h3{margin:0;font-size:18px}.lt-hero .meta{margin-top:2px}
+.lt-donut{--p:0;--c:var(--accent);width:210px;max-width:72vw;aspect-ratio:1;border-radius:50%;margin:16px 0 12px;display:grid;place-items:center;position:relative;
+  background:conic-gradient(var(--c) calc(var(--p)*1%),var(--bg) 0)}
+.lt-donut::before{content:"";position:absolute;inset:20px;border-radius:50%;background:var(--card)}
+.lt-donut>div{position:relative}.lt-donut b{display:block;font-size:46px;letter-spacing:-.04em;font-variant-numeric:tabular-nums;line-height:1}
+.lt-donut span{font-size:12.5px;color:var(--sub)}
+.lt-donut.done{--c:var(--down)}
+.lt-st{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;background:var(--warn-bg);color:var(--warn)}
+.lt-st.done{background:var(--down-bg);color:var(--down)}.lt-st.off{background:var(--bg);color:var(--sub)}
+.lt-st i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.lt-stats{display:flex;flex-direction:column;gap:10px}
+.lt-m{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--card)}
+.lt-m .l{font-size:13px;color:var(--sub);font-weight:600}.lt-m .v{font-size:28px;font-weight:800;letter-spacing:-.03em;margin-top:4px;font-variant-numeric:tabular-nums}
+.lt-m .v small{font-size:13px;color:var(--sub);font-weight:600;margin-left:4px;letter-spacing:0}
+.lt-m.dark{background:var(--side);border-color:var(--side);color:#fff}.lt-m.dark .l,.lt-m.dark .v small{color:var(--side-ink)}
+.lt-track{height:10px;border-radius:999px;background:var(--bg);overflow:hidden}.lt-track b{display:block;height:100%;border-radius:999px;background:var(--accent)}
+.lt-track b.done{background:var(--down)}
+.lt-ms{display:flex;justify-content:space-between;margin-top:12px;gap:6px}
+.lt-ms div{flex:1;text-align:center;font-size:12.5px;font-weight:700;color:var(--sub)}
+.lt-ms span{display:grid;place-items:center;width:28px;height:28px;margin:0 auto 5px;border-radius:50%;border:1px solid var(--line);background:var(--bg)}
+.lt-ms div.on{color:var(--down)}.lt-ms div.on span{background:var(--down-bg);border-color:var(--down-bg)}
+.lt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.lt-u{border:1px solid var(--line);border-radius:14px;padding:13px;background:var(--card);text-align:left;cursor:pointer;color:var(--ink);font:inherit}
+.lt-u.on{outline:2px solid var(--accent);outline-offset:1px}
+.lt-u .t{display:flex;justify-content:space-between;gap:6px;font-weight:700}.lt-u .t em{font-style:normal;white-space:nowrap}
+.lt-u .s{font-size:12.5px;color:var(--sub);margin:8px 0 7px}
+@media (max-width:720px){.lt-top{grid-template-columns:1fr}.lt-hero{min-height:0}.lt-stats{display:grid;grid-template-columns:1fr 1fr}.lt-m.dark{grid-column:1/-1}.lt-m .v{font-size:23px}}
 </style>
 <link rel="stylesheet" href="/brand.css">
 <script>if (/[?&]embed=settings(&|$)/.test(location.search)) document.documentElement.classList.add("embed-set");
@@ -2014,7 +2044,7 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
   </section>
 
   <section class="view" id="v-sales">
-    <div class="ov-tabs" id="slTabs" role="tablist"><button data-t="main" class="on" role="tab" aria-selected="true">Sales</button><button data-t="loc" role="tab" aria-selected="false">Location intelligence</button><button data-t="prices" role="tab" aria-selected="false">Menu prices</button><button data-t="menu" role="tab" aria-selected="false">Menu engineering</button><button data-t="menucost" role="tab" aria-selected="false">Menu &amp; food cost</button><button data-t="chanprofit" role="tab" aria-selected="false">Channel profitability</button><button data-t="pricing" role="tab" aria-selected="false">Price simulator</button><button data-t="priceplan" role="tab" aria-selected="false">Price plan</button><button data-t="stockstop" role="tab" aria-selected="false">Blocked by stock</button><button data-t="sevenrooms" role="tab" aria-selected="false">SevenRooms ↔ Simphony</button><button data-t="bonus" role="tab" aria-selected="false">Bonus management</button></div>
+    <div class="ov-tabs" id="slTabs" role="tablist"><button data-t="main" class="on" role="tab" aria-selected="true">Sales</button><button data-t="loc" role="tab" aria-selected="false">Location intelligence</button><button data-t="prices" role="tab" aria-selected="false">Menu prices</button><button data-t="menu" role="tab" aria-selected="false">Menu engineering</button><button data-t="menucost" role="tab" aria-selected="false">Menu &amp; food cost</button><button data-t="chanprofit" role="tab" aria-selected="false">Channel profitability</button><button data-t="pricing" role="tab" aria-selected="false">Price simulator</button><button data-t="priceplan" role="tab" aria-selected="false">Price plan</button><button data-t="stockstop" role="tab" aria-selected="false">Blocked by stock</button><button data-t="sevenrooms" role="tab" aria-selected="false">SevenRooms ↔ Simphony</button><button data-t="livetarget" role="tab" aria-selected="false">Live target</button><button data-t="bonus" role="tab" aria-selected="false">Bonus management</button></div>
     <div id="slPrView" style="display:none">
       <!-- one card: filters, the three views as tabs, a row per item; the prices of an item in a pop-up (Geri, 22 Nov 2026) -->
       <div class="card">
@@ -2356,6 +2386,15 @@ if (/[?&]embed=view(&|$)/.test(location.search)) document.documentElement.classL
         <div class="scroll" style="max-height:620px"><table id="svFb"></table></div></div></div>
       <div class="card"><details><summary style="cursor:pointer;font-size:16px;font-weight:600">How these figures are built</summary>
         <div class="hint" id="svDefs" style="margin-top:12px;line-height:1.55"></div></details></div>
+    </div>
+    <div id="slLtView" style="display:none">
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-head"><div><h2>Live target</h2>
+          <p class="hint">Each restaurant's net sales of the day (Simphony, read every 15 minutes) against its daily target: the month's approved budget (Budget &amp; forecast → Build the budget) split over its days by last year's sales on the same weekdays.</p></div>
+          <div class="sh-ctl"><select id="ltUnit" aria-label="Restaurant"></select><input type="date" id="ltDay" aria-label="Day"><button class="mini" type="button" id="ltRead">Read again</button></div></div>
+        <p class="meta" id="ltNote" style="margin:0"></p>
+      </div>
+      <div id="ltBody"></div>
     </div>
     <div id="slStView" style="display:none">
       <div class="card" style="margin-bottom:16px">
@@ -3475,7 +3514,7 @@ const DEPT_API = new Set(["finance/locations", "cash/locations", "kartela/locati
   "today/locations", "assets/locations", "locations", "transit", "discharge", "discharge/xlsx", "movement", "movement/rows",
   "movement/xlsx", "typology", "typology/xlsx", "stockcount", "stockcount/xlsx", "shrinkage", "shrinkage/xlsx",
   "shrinkage/overview", "shrinkage/config", "sales/stockstop", "sales/stockstop/xlsx", "sevenrooms", "sevenrooms/xlsx",
-  "receipts", "billyrec", "billyrec/xlsx", "billyrec/rows", "executive", "people", "opsexec"]);
+  "receipts", "billyrec", "billyrec/xlsx", "billyrec/rows", "executive", "people", "opsexec", "sales/livetarget"]);
 function withDept(url){
   if (typeof url !== "string") return url;
   const m = url.match(/\/api\/([^?#]*)(\?[^#]*)?/);
@@ -8060,15 +8099,79 @@ $("oxExp").onclick = () => {
 // ---------- Sales → Location intelligence ----------
 // Every restaurant as a square, from the same Simphony read as the Sales tab (/api/sales).
 var slTab = "main", slSort = "net";
+// ---------- Marketing & Sales → Live target (livetarget.py, /api/sales/livetarget) ----------
+let ltData = null, ltTimer = null, ltUnitSel = "";
+const ltToday = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+function ltQs(refresh){ return new URLSearchParams(Object.assign({company: $("company").value || "", day: $("ltDay").value || ltToday()}, refresh ? {refresh: 1} : {})); }
+async function ltLoad(refresh){
+  clearTimeout(ltTimer);
+  if (!$("ltDay").value) { $("ltDay").value = ltToday(); $("ltDay").max = ltToday(); }
+  if (!ltData) $("ltBody").innerHTML = `<div class="card"><p class="meta" style="margin:0">Reading the budget and today's sales…</p></div>`;
+  try {
+    const j = await readJSON(await fetch("/api/sales/livetarget?" + ltQs(refresh)));
+    if (j.error) throw new Error(j.error);
+    if (j.pending) { $("ltNote").textContent = (j.stage || "Reading") + "…"; if (j.stale) { ltData = j.stale; ltRender(); }
+      ltTimer = setTimeout(() => ltLoad(false), 3000); return; }
+    ltData = j; ltRender();
+  } catch (e) { $("ltNote").textContent = "Could not read: " + e.message; }
+  // the open day is read again every two minutes while the tab is open (Simphony itself moves every 15)
+  if ($("ltDay").value === ltToday()) ltTimer = setTimeout(() => { if ($("slLtView").style.display !== "none" && !document.hidden) ltLoad(false); else ltTimer = setTimeout(() => ltLoad(false), 60000); }, 120000);
+}
+const ltDone = x => x ? "done" : "";
+const LT_STATE = {live: "Live", closed: "Day closed", waiting: "The business day has not started in Simphony yet", not_read: "Simphony could not be read", partial: "Part of the restaurant could not be read"};
+function ltStatus(u){
+  if (u.state === "waiting" || u.state === "not_read") return ["off", LT_STATE[u.state]];
+  if (u.pct == null) return ["off", "No target for this day"];
+  return u.pct >= 100 ? ["done", "Target reached!"] : u.pct >= 75 ? ["", "Very close to the target"] : u.pct >= 50 ? ["", "Over half of the target"] : ["", "On the way to the target"];
+}
+function ltRender(){
+  const d = ltData; if (!d) return;
+  const C = d.currency || "ALL", U = d.units || [], b = d.budget || {};
+  const cur = $("ltUnit").value || ltUnitSel;
+  $("ltUnit").innerHTML = (U.length > 1 ? `<option value="">All restaurants</option>` : "") + U.map(u => `<option value="${esc(u.key)}" data-no-i18n>${esc(u.name)}</option>`).join("");
+  if (U.some(u => u.key === cur)) $("ltUnit").value = cur;
+  const money = v => v == null ? "–" : `${fmt(v)}<small>${esc(C)}</small>`, amt = v => v == null ? "–" : `${fmt(v)} ${esc(C)}`;
+  $("ltNote").textContent = (b.available ? `Budget ${b.name}, approved by ${b.approved_by} on ${b.approved_at.slice(0, 10)}.` : `No approved budget of ${d.company} for ${b.year}: approve one in Budget & forecast → Build the budget. The sales show without a target.`)
+    + ` Read at ${d.read_at}.` + ((d.errors || []).length ? " " + d.errors.join(" ") : "");
+  if (!U.length) { $("ltBody").innerHTML = `<div class="card"><p class="meta" style="margin:0">No restaurant of ${esc(d.company)} in your access (Settings → Location intelligence lists the restaurants).</p></div>`; return; }
+  const sel = U.find(u => u.key === $("ltUnit").value) || (U.length === 1 ? U[0] : null);
+  let h = "";
+  if (sel) {
+    const [cls, txt] = ltStatus(sel), p = Math.max(0, Math.min(100, sel.pct || 0)), done = (sel.pct || 0) >= 100;
+    const over = sel.remaining != null && sel.remaining < 0;
+    h += `<div class="lt-top"><div class="card lt-hero"><h3 data-no-i18n>${esc(sel.name)}</h3><div class="meta">${esc(d.day)}${sel.state === "live" ? " · " + LT_STATE.live : ""}</div>
+      <div class="lt-donut ${ltDone(done)}" style="--p:${p}"><div><b>${sel.pct == null ? "–" : fmt(sel.pct, 1) + "%"}</b><span>of the daily target</span></div></div>
+      <span class="lt-st ${cls}"><i></i>${esc(txt)}</span></div>
+      <div class="lt-stats"><div class="lt-m dark"><div class="l">Sales so far</div><div class="v">${money(sel.sales)}</div></div>
+        <div class="lt-m"><div class="l">Daily target</div><div class="v">${money(sel.target)}</div></div>
+        <div class="lt-m"><div class="l">${over ? "Above the target" : "Left to the target"}</div><div class="v ${over ? "down" : ""}">${money(sel.remaining == null ? null : Math.abs(sel.remaining))}</div></div></div></div>
+      <div class="card" style="margin-bottom:14px"><h2>Steps to the target</h2><div class="lt-track"><b class="${ltDone(done)}" style="width:${p}%"></b></div>
+        <div class="lt-ms">${[25, 50, 75, 100].map(m => `<div class="${(sel.pct || 0) >= m ? "on" : ""}"><span>${(sel.pct || 0) >= m ? "✓" : "•"}</span>${m}%</div>`).join("")}</div>
+        <p class="meta" style="margin:14px 0 0">Month to date: ${amt(sel.mtd_sales)} of ${amt(sel.mtd_target)}${sel.mtd_pct != null ? ` (<b class="${sel.mtd_pct >= 100 ? "down" : ""}">${fmt(sel.mtd_pct, 1)}%</b>)` : ""} · month's budget ${amt(sel.month_budget)}${sel.split ? " · " + (sel.split === "pattern" ? "split by last year's weekdays" : "split evenly (no sales last year)") : ""}</p></div>`;
+  }
+  if (U.length > 1) h += `<div class="card"><h2>All restaurants</h2><p class="hint">Click a restaurant to open it.</p><div class="lt-grid">` + U.map(u => {
+      const p = Math.max(0, Math.min(100, u.pct || 0)), done = (u.pct || 0) >= 100;
+      return `<button type="button" class="lt-u${sel && sel.key === u.key ? " on" : ""}" data-ltu="${esc(u.key)}"><div class="t"><span data-no-i18n>${esc(u.name)}</span><em class="${done ? "down" : ""}">${u.pct == null ? "–" : fmt(u.pct, 1) + "%"}</em></div>
+        <div class="s">${fmt(u.sales)} / ${u.target == null ? "–" : fmt(u.target)} ${esc(C)}${u.state !== "live" && u.state !== "closed" ? " · " + esc(LT_STATE[u.state] || "") : ""}</div><div class="lt-track"><b class="${ltDone(done)}" style="width:${p}%"></b></div></button>`;
+    }).join("") + `</div></div>`;
+  $("ltBody").innerHTML = h;
+  document.querySelectorAll("[data-ltu]").forEach(x => x.onclick = () => { ltUnitSel = x.dataset.ltu; $("ltUnit").value = x.dataset.ltu; ltRender(); window.scrollTo({top: 0, behavior: "smooth"}); });
+}
+$("ltUnit").onchange = () => { ltUnitSel = $("ltUnit").value; ltRender(); };
+$("ltDay").onchange = () => { ltData = null; ltLoad(false); };
+$("ltRead").onclick = () => ltLoad(true);
+$("company").addEventListener("change", () => { ltData = null; ltUnitSel = ""; if ($("slLtView").style.display !== "none") ltLoad(false); });
 function slShowTab(tab){
   slTab = tab;
   document.querySelectorAll("#slTabs button").forEach(b => { b.classList.toggle("on", b.dataset.t === tab); b.setAttribute("aria-selected", b.dataset.t === tab); });
-  $("slMain").style.display = tab === "loc" || tab === "prices" || tab === "menu" || tab === "chanprofit" || tab === "pricing" || tab === "priceplan" || tab === "menucost" || tab === "stockstop" || tab === "sevenrooms" || tab === "bonus" ? "none" : "";
+  $("slMain").style.display = tab === "loc" || tab === "prices" || tab === "menu" || tab === "chanprofit" || tab === "pricing" || tab === "priceplan" || tab === "menucost" || tab === "stockstop" || tab === "sevenrooms" || tab === "bonus" || tab === "livetarget" ? "none" : "";
+  $("slLtView").style.display = tab === "livetarget" ? "" : "none";
+  if (tab === "livetarget") ltLoad(false); else clearTimeout(ltTimer);
   $("slBnView").style.display = tab === "bonus" ? "" : "none";
   if (tab === "bonus") bnEnter(); else clearTimeout(bnTimer);
   $("slStView").style.display = tab === "stockstop" ? "" : "none";
   $("slSrView").style.display = tab === "sevenrooms" ? "" : "none";
-  $("slHow").style.display = tab === "stockstop" || tab === "sevenrooms" || tab === "bonus" || tab === "pricing" || tab === "priceplan" ? "none" : "";
+  $("slHow").style.display = tab === "stockstop" || tab === "sevenrooms" || tab === "bonus" || tab === "pricing" || tab === "priceplan" || tab === "livetarget" ? "none" : "";
   if (tab === "sevenrooms") { if (applyTopRange("sevenrooms", false) || !svData || svData.company !== ($("company").value || svData.company)) svLoad(false); } else clearTimeout(svTimer);
   if (tab === "stockstop") stLoad(false); else clearTimeout(stTimer);
   $("slMcView").style.display = tab === "menucost" ? "" : "none";
@@ -14218,6 +14321,7 @@ function openFromHash(){
   // Document control moved to the Purchasing tower (22 Nov 2026): links of before go there
   if (/^(doccontrol|transit|nopo)(\/|$)/.test(v)) { location.replace("/purchasing/#doccontrol/" + (/transit/.test(v) ? "transit" : "nopo")); return; }
   if (v === "sevenrooms") { const sb = document.querySelector(`#nav button[data-view="sales"]`); if (sb && !sb.classList.contains("on")) sb.click(); slShowTab("sevenrooms"); return; }
+  if (v === "livetarget") { const sb = document.querySelector(`#nav button[data-view="sales"]`); if (sb && !sb.classList.contains("on")) sb.click(); slShowTab("livetarget"); return; }
   if (v === "bonus") { const sb = document.querySelector(`#nav button[data-view="sales"]`); if (sb && !sb.classList.contains("on")) sb.click(); slShowTab("bonus"); return; }
   const b = v && document.querySelector(`#nav button[data-view="${CSS.escape(v)}"]`);
   if (b && !b.classList.contains("on")) b.click();

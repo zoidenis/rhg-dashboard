@@ -37,6 +37,9 @@ FINANCE = [
         ("stockstop", "Blocked by stock", "location", []),
         # SevenRooms reservations, covers and feedback against Simphony's checks
         ("sevenrooms", "SevenRooms ↔ Simphony", "location", []),
+        # Live target (Geri, 22 Dec 2026): each restaurant's sales of the day against its daily target from the approved
+        # budget, for the restaurant managers (their restaurants only)
+        ("livetarget", "Live target", "location", []),
         # Bonus management (Geri, 22 Nov 2026): every unit's monthly bonus scorecard, plans and payout. Restricted: the
         # CEO and the Administrator only (permissions.RESTRICTED); a company screen, refused to a person limited to
         # some locations
