@@ -9575,6 +9575,17 @@ $("nbSave").onclick = async () => {
 $("nbRun").onclick = async () => {
   try{ renderB2b(await simphonyPost("/api/b2b/run")); }catch(e){ $("nbMsg").textContent = "Could not start: " + e.message; }
 };
+// nothing found: what the journal of that day holds (the answer's shape, the entries, each search word), to see why
+function nbProbe(p){
+  if (!p) return "";
+  if (p.error) return `<p class="meta up">The journal could not be read: ${esc(p.error)}</p>`;
+  const a = p.all || {}, W = p.words || {};
+  return `<h3 style="margin:14px 0 6px;font-size:14px">What the journal of this day holds</h3>
+    <p class="meta" data-no-i18n>${fmt(a.entries)} entries · ${fmt(a.checks)} checks · types ${esc(JSON.stringify(a.types || {}))} · ${a.seconds} s<br>fields: ${esc((a.fields || []).join(", "))}</p>
+    <table data-no-i18n><tr><th>Word</th><th class="num">Search finds</th><th class="num">Entries of the day with it</th><th></th></tr>${Object.entries(W).map(([w, x]) => `<tr><td>${esc(w)}</td><td class="num">${x.search == null ? "–" : fmt(x.search)}</td><td class="num">${fmt(x.in_day)}</td><td class="meta">${esc(x.error || "")}</td></tr>`).join("")}</table>
+    <details style="margin-top:8px"><summary>The answer's shape</summary><pre data-no-i18n style="white-space:pre-wrap;font-size:11px;background:var(--bg);padding:8px;border-radius:8px">${esc(typeof p.shape === "string" ? p.shape : JSON.stringify(p.shape, null, 1))}</pre></details>
+    ${(p.examples || []).map(x => `<pre data-no-i18n style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;max-height:260px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px;margin:8px 0 0">type ${esc(String(x.type))} · check ${esc(String(x.check))} · ${esc(String(x.trans || ""))}\n${esc(x.text)}</pre>`).join("")}`;
+}
 $("nbSample").onclick = async () => {
   $("nbSMsg").textContent = "Reading the journal from Simphony…"; $("nbOut").innerHTML = "";
   try{
@@ -9587,7 +9598,7 @@ $("nbSample").onclick = async () => {
         <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:6px">
         <pre data-no-i18n style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;max-height:320px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px;margin:0">${esc(x.text)}</pre>
         <table data-no-i18n>${F.map(k => `<tr><td class="meta">${k}</td><td>${esc(x.parsed && x.parsed[k] != null ? String(x.parsed[k]) : "–")}</td></tr>`).join("")}</table></div></div>`).join("")
-      || `<p class="meta">No receipt with a NUIS on this day.</p>`;
+      || `<p class="meta">No receipt with a NUIS on this day.</p>` + nbProbe(j.probe);
   }catch(e){ $("nbSMsg").textContent = "Could not read: " + e.message; }
 };
 // ---------- receivables & payables email ----------

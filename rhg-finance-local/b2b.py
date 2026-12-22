@@ -102,12 +102,22 @@ def _db():
 
 # ---------------------------------------------------------------- reading the journal
 def _entries(j):
-    """Every journal entry of an answer, with its revenue centre, whatever the nesting."""
+    """Every journal entry of an answer, with its revenue centre, whatever the nesting: any object that carries a
+    journalTxt (the answer of 20 Dec 2026 at Le District was empty, so the shape is not taken for granted)."""
     out = []
-    for rvc in (j or {}).get("revenueCenters") or []:
-        for e in rvc.get("logDetails") or []:
-            if isinstance(e, dict):
-                out.append(dict(e, rvcNum=e.get("rvcNum", rvc.get("rvcNum"))))
+
+    def walk(x, rvc):
+        if isinstance(x, dict):
+            rvc = x.get("rvcNum", rvc)
+            if "journalTxt" in x:
+                out.append(dict(x, rvcNum=x.get("rvcNum", rvc)))
+                return
+            for v in x.values():
+                walk(v, rvc)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v, rvc)
+    walk(j or {}, None)
     return out
 
 
@@ -290,6 +300,48 @@ def _mask(text):
     return "\n".join("[employee line hidden]" if EMPLOYEE_LINE.search(l) else l for l in text.replace("\r", "\n").split("\n"))
 
 
+PROBE_WORDS = ("NUIS", "Nuis", "NIPT", "Nipt", "NIVF", "EIC")
+
+
+def _shape(x, depth=0):
+    """The keys of an answer, a level or two deep, without its values."""
+    if isinstance(x, dict):
+        return {k: (_shape(v, depth + 1) if depth < 2 and isinstance(v, (dict, list)) else type(v).__name__)
+                for k, v in list(x.items())[:25]}
+    if isinstance(x, list):
+        return [f"{len(x)} items"] + ([_shape(x[0], depth + 1)] if x and depth < 2 else [])
+    return type(x).__name__
+
+
+def probe(ref, day):
+    """What the journal of a day holds, for the administrator: the answer's shape, how many entries and checks there
+    are without any criterion, a few entries (employee lines hidden), and what each search word finds."""
+    out = {}
+    t0 = time.time()
+    try:
+        raw = simphony.call("getPOSJournalLogDetails", {"locRef": ref, "busDt": day}) or {}
+    except simphony.SimphonyError as exc:
+        return {"error": str(exc)[:400]}
+    es = _entries(raw)
+    out["shape"] = _shape(raw) if raw else "empty answer (no content)"
+    out["all"] = {"entries": len(es), "checks": len({e.get("guestCheckId") for e in es if e.get("guestCheckId")}),
+                  "types": dict(Counter(str(_type(e)) for e in es).most_common(12)),
+                  "fields": sorted({k for e in es[:50] for k in e}), "seconds": round(time.time() - t0, 1)}
+    longest = sorted(es, key=lambda e: -len(str(e.get("journalTxt") or "")))[:3]
+    out["examples"] = [{"type": _type(e), "check": e.get("guestCheckId"), "trans": e.get("transLcl"),
+                        "text": _mask(str(e.get("journalTxt") or ""))[:1500]} for e in longest]
+    hits = {}
+    for w in PROBE_WORDS:
+        low = [e for e in es if w in str(e.get("journalTxt") or "")]
+        try:
+            n = len(_search(ref, day, f"where contains(revenueCenters.logDetails.journalTxt,'{w}')"))
+            hits[w] = {"search": n, "in_day": len(low)}
+        except simphony.SimphonyError as exc:
+            hits[w] = {"search": None, "error": str(exc)[:200], "in_day": len(low)}
+    out["words"] = hits
+    return out
+
+
 def sample(ref, day, n=5):
     """What the read and the parser make of one location and day, for checking the parser: nothing is stored."""
     t0 = time.time()
@@ -307,6 +359,8 @@ def sample(ref, day, n=5):
     recs = {r["check_id"]: r for r in receipts(ref, day, entries, own)}
     out.update(ok=True, mode=mode, entries=len(entries), checks=len(ps), seconds=round(time.time() - t0, 1),
                own_nuis=sorted(own), samples=[])
+    if not ps:                            # nothing found: what the journal of the day holds, to see why
+        out["probe"] = probe(ref, day)
     for cid in list(ps)[:n]:
         last = ps[cid][-1]
         out["samples"].append({"check_id": cid, "prints": len(ps[cid]), "parts": last[3],

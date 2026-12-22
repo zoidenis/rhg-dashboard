@@ -109,6 +109,22 @@ class Journal(unittest.TestCase):
         self.assertEqual(out["samples"][0]["parts"], 2)
         self.assertEqual(b2b._db().execute("SELECT COUNT(*) FROM b2b_receipts").fetchone()[0], 0)
 
+    def test_probe_when_nothing_found(self):
+        day = {"busDt": "2026-12-20", "logs": [{"rvcNum": 3, "entries": [
+            {"guestCheckId": 9, "type": 128, "transLcl": "2026-12-20T13:00:00", "journalTxt": "Kamarier: Arben\nNIPT L12345678A\nTOTAL 100"}]}]}
+
+        def call(api, body):
+            if body.get("searchCriteria"):
+                return {"revenueCenters": []}
+            return day
+        with patch.object(simphony, "call", call), patch.object(b2b, "own_nuis", lambda: set()):
+            out = b2b.sample("1001", "2026-12-20")
+        p = out["probe"]
+        self.assertEqual((out["checks"], p["all"]["entries"], p["all"]["checks"]), (0, 1, 1))
+        self.assertEqual(p["words"]["NIPT"], {"search": 0, "in_day": 1})
+        self.assertNotIn("Arben", p["examples"][0]["text"])
+        self.assertEqual(len(b2b._entries(day)), 1)                 # found whatever the nesting
+
     def test_settings(self):
         s = b2b.save({"enabled": True, "from": "2026-02-01", "read_time": "07:10"}, "t")
         self.assertEqual((s["enabled"], s["from"], s["read_time"]), (True, "2026-02-01", "07:10"))
