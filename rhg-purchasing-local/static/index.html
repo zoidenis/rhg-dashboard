@@ -3445,6 +3445,7 @@ function renderSettings(){
     <label class="field">Orders vs recommendation: tolerance over the recommended quantity (%)<input id="st-prtol" value="${esc((s.poreco||{}).tolerance_pct||"")}" placeholder="10"></label>
     <label class="field">Orders vs recommendation: yearly cost of carrying stock (%)<input id="st-prcar" value="${esc((s.poreco||{}).carry_pct||"")}" placeholder="25"></label>
     <label class="field">Orders vs recommendation: most days of use for fresh goods<input id="st-prfr" value="${esc((s.poreco||{}).fresh_days||"")}" placeholder="4"></label>
+    <label class="field" style="grid-column:1/-1">Price savings: substitute items compared as one item (one group a line, items on the same base unit)<textarea id="sv-subs" rows="3" placeholder="Espresso coffee: A6731, A142">${esc((s.savings||{}).substitutes||"")}</textarea></label>
     <label class="field" style="grid-column:1/-1">Company currencies (label only, nothing is converted)<input id="cu-map" value="${esc((s.currencies||{}).map||"")}" placeholder="SALT=ALL, RKS Revo Hospitality Group=EUR"></label>
     <label class="field" style="grid-column:1/-1">CAPEX accounts<input id="cl-capex" value="${esc((s.classification||{}).capex_accounts||"")}" placeholder="203,208,213,2131,2134,2135,215,2181,2182,21822,2188"></label>
     <label class="field">Expense account prefix (services)<input id="cl-pref" value="${esc((s.classification||{}).service_prefix||"")}" placeholder="6"></label>
@@ -3469,6 +3470,7 @@ $("saveSettings").onclick = async () => {
         budget:{name: $("bg-name").value, cogs_accounts: $("bg-cogs").value},
         currencies:{map: $("cu-map").value},
         stock:{cadence: $("st-cad").value},
+        savings:{substitutes: $("sv-subs").value},
         poreco:{tolerance_pct: $("st-prtol").value, carry_pct: $("st-prcar").value, fresh_days: $("st-prfr").value},
         classification:{group3: $("cl-g3").value, group2: $("cl-g2").value,
           item_categories: $("cl-items").value, service_accounts: $("cl-svc").value,
@@ -5381,7 +5383,11 @@ function renderSavings(){
   const rc = d.recipients || {};
   $("svRecip").textContent = `Send goes to ${(rc.to || []).join(", ") || "nobody yet: set the Purchasing Manager and Coordinator in Settings → Email notifications"}${(rc.cc || []).length ? " · Cc " + rc.cc.join(", ") : ""}. `
     + (d.next_monthly ? `Monthly report (last month) next on ${d.next_monthly.replace("T", " ")}.` : "Monthly report is off (Settings → Email notifications).");
-  $("svNote").textContent = `${d.period.from} to ${d.period.to} against ${d.last_year.from} to ${d.last_year.to} · ${C} excluding VAT.`;
+  const tr = d.transfers || {}, sb = d.substitutes || {};
+  $("svNote").textContent = `${d.period.from} to ${d.period.to} against ${d.last_year.from} to ${d.last_year.to} · ${C} excluding VAT.`
+    + (tr.included ? ` · Includes what ${d.filters.location} received by transfer: ${fmt(tr.ly)} last year, ${fmt(tr.cur)} this period.` : "")
+    + ((sb.groups || []).length ? ` · ${fmt(sb.groups.length)} ${sb.groups.length > 1 ? "substitute groups" : "substitute group"} compared as one item (Settings).` : "")
+    + ((sb.warnings || []).length ? ` · Not grouped: ${sb.warnings.join("; ")}.` : "");
   const netGood = s.net <= 0;
   const g = v => `<span class="down">${fmt(v)}</span>`, r = v => `<span class="up">${fmt(v)}</span>`;
   const net = v => v <= 0 ? `<span class="down">${sign(v)}</span>` : `<span class="up">${sign(v)}</span>`;
@@ -5437,7 +5443,7 @@ function renderSavings(){
     `<div class="card"><div class="card-head"><div><h2>Items (${fmt(d.items_total)})</h2><p class="hint">Showing ${fmt(Math.min(300, items.length))}; the Excel file has every item. Sort by:
        <button class="mini" data-svsort="effect">price effect</button> <button class="mini" data-svsort="pct">change %</button> <button class="mini" data-svsort="spend">spend</button></p></div></div>
       <div class="scroll"><table><tr><th>Item</th><th>Sub-category</th><th>Status</th><th class="num">Unit cost last year</th><th class="num">Unit cost now</th><th class="num">Change</th><th class="num">Quantity</th><th class="num">Spend now</th><th class="num">Price effect</th><th>Suppliers</th></tr>` +
-      items.slice(0, 300).map(i => `<tr><td>${esc(i.desc || i.item)} <span class="meta">${esc(i.item)}</span></td><td class="meta">${esc(i.sub || i.category)}</td><td class="meta">${status[i.status] || ""}</td>
+      items.slice(0, 300).map(i => `<tr><td>${i.substitutes ? `<b>${esc(i.substitutes.name)}</b> <span class="meta">${esc(i.item)}</span><div class="meta">substitutes: ${esc(i.substitutes.ly)} → ${esc(i.substitutes.now)}</div>` : `${esc(i.desc || i.item)} <span class="meta">${esc(i.item)}</span>`}</td><td class="meta">${esc(i.sub || i.category)}</td><td class="meta">${status[i.status] || ""}</td>
         <td class="num">${i.ly_avg == null ? "–" : fmt(i.ly_avg, 2)}</td><td class="num">${i.cur_avg == null ? "–" : fmt(i.cur_avg, 2)}</td>
         <td class="num">${i.pct == null ? "" : (i.pct <= 0 ? `<span class="down">${fmt(i.pct, 1)}%</span>` : `<span class="up">+${fmt(i.pct, 1)}%</span>`)}</td>
         <td class="num">${fmt(i.cur_qty, 1)}</td><td class="num">${fmt(i.cur_cost)}</td><td class="num">${i.effect == null ? "" : `<b>${net(i.effect)}</b>`}</td>
@@ -5482,7 +5488,7 @@ function svTree(){
       rows += its.slice(0, lim).map(i => {
         const vol = (i.cur_cost - i.ly_cost) - (i.effect || 0);
         const hit = svHit === t.key + SEP + g.key + SEP + i.item;
-        return `<tr class="sv-l3${hit ? " hit" : ""}"${hit ? ` id="svHitRow"` : ""}><td><b>${esc(i.desc || i.item)}</b> <span class="meta">${esc(i.item)}</span>
+        return `<tr class="sv-l3${hit ? " hit" : ""}"${hit ? ` id="svHitRow"` : ""}><td><b>${esc(i.substitutes ? i.substitutes.name : (i.desc || i.item))}</b> <span class="meta">${esc(i.item)}</span>${i.substitutes ? `<div class="meta">substitutes: ${esc(i.substitutes.ly)} → ${esc(i.substitutes.now)}</div>` : ""}
           <div class="meta">${i.ly_avg != null && i.cur_avg != null ? `unit cost ${fmt(i.ly_avg, 2)} → ${fmt(i.cur_avg, 2)}${i.pct != null ? ` (<span class="${i.pct <= 0 ? "down" : "up"}">${i.pct > 0 ? "+" : ""}${fmt(i.pct, 1)}%</span>)` : ""}` : ""}${st[i.status] ? (i.ly_avg != null && i.cur_avg != null ? " · " : "") + st[i.status] : ""}${i.vendors.length ? ` · ${esc(i.vendors.join(", "))}` : ""}</div></td>
           <td class="num">${fmt(i.ly_cost)}</td><td class="num">${fmt(i.cur_cost)}</td><td class="num">${i.effect < 0 ? z(-i.effect, "down") : ""}</td><td class="num">${i.effect > 0 ? z(i.effect, "up") : ""}</td>
           <td class="num">${i.effect == null ? `<span class="meta">–</span>` : `<b>${net(i.effect)}</b>`}</td><td class="sv-nbc">${i.effect == null ? "" : bar(i.effect, mxI)}</td><td class="num">${sign(vol)}</td><td class="num meta">${fmt(i.cur_qty, 1)} qty</td></tr>`;

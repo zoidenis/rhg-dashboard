@@ -50,6 +50,11 @@ def _db():
                 company TEXT, month TEXT, date_to TEXT, at REAL, PRIMARY KEY (company, month));
             CREATE TABLE IF NOT EXISTS names (
                 company TEXT, kind TEXT, code TEXT, name TEXT, PRIMARY KEY (company, kind, code));
+            CREATE TABLE IF NOT EXISTS xfers (
+                company TEXT, day TEXT, location TEXT, item TEXT, cost REAL, qty REAL, lines INTEGER);
+            CREATE INDEX IF NOT EXISTS xfers_day ON xfers (company, day);
+            CREATE TABLE IF NOT EXISTS xloaded (
+                company TEXT, month TEXT, date_to TEXT, at REAL, PRIMARY KEY (company, month));
         """)
     return _conn
 
@@ -74,9 +79,9 @@ def _month_bounds(month, today):
     return a, b
 
 
-def _fresh(company, month, b, today, force):
+def _fresh(company, month, b, today, force, table="loaded"):
     with _lock:
-        row = _db().execute("SELECT date_to, at FROM loaded WHERE company=? AND month=?",
+        row = _db().execute(f"SELECT date_to, at FROM {table} WHERE company=? AND month=?",
                             (company, month)).fetchone()
     if not row:
         return False
@@ -92,11 +97,22 @@ def _fresh(company, month, b, today, force):
 
 
 def load_month(client, company, month, today=None, force=False):
-    """Reads one month of item invoice lines into the local file, unless it is fresh."""
+    """Reads one month of item invoice lines, and of transfer receipts, into the local file, unless fresh."""
     today = today or date.today()
     a, b = _month_bounds(month, today)
-    if a > today or _fresh(company, month, b, today, force):
+    if a > today:
         return False
+    done = False
+    if not _fresh(company, month, b, today, force):
+        _load_invoices(client, company, month, a, b)
+        done = True
+    if not _fresh(company, month, b, today, force, "xloaded"):
+        _load_transfers(client, company, month, a, b)
+        done = True
+    return done
+
+
+def _load_invoices(client, company, month, a, b):
     headers = client.posted_invoice_headers(company, a.isoformat(), b.isoformat())
     live = {str(h["No"]): h for h in headers
             if h.get("No") and not (h.get("Cancelled") or h.get("Corrective"))}
@@ -140,7 +156,45 @@ def load_month(client, company, month, today=None, force=False):
                        + [(company, "vendor", k, v) for k, v in vendors.items()])
         db.execute("INSERT OR REPLACE INTO loaded VALUES (?,?,?,?)", (company, month, b.isoformat(), time.time()))
         db.commit()
-    return True
+
+
+TRANSFER = "~TRANSFER"                 # the supplier code of what a location received from another location
+TRANSFER_NAME = "Received by transfer"
+TRANSFER_DOCS = ("Transfer Receipt", "Direct Transfer")
+
+
+def _load_transfers(client, company, month, a, b):
+    """What each location received from another location (MAGAZINE above all) in one month: the item ledger's
+    transfer receipts, in the item's base unit, at the cost they were transferred at. A location that gets its
+    coffee from MAGAZINE buys nothing itself, so without these its price savings are empty (Geri, 22 Dec 2026)."""
+    params = {"$filter": f"Entry_Type eq 'Transfer' and Posting_Date ge {a.isoformat()} and "
+                         f"Posting_Date le {b.isoformat()} and Quantity gt 0",
+              "$select": "Item_No,Posting_Date,Document_Type,Location_Code,Quantity,Cost_Amount_Actual,"
+                         "Cost_Amount_Expected"}
+    url = client._url(company, config.BC_ILE_ENTITY)
+    read = client.pages(url, params) if hasattr(client, "pages") else [client._get_all(url, params)]
+    agg = {}
+    for page in read:
+        for r in page:
+            if str(r.get("Document_Type") or "") not in TRANSFER_DOCS:
+                continue                  # the shipment's half lands on the in-transit location
+            item, loc = str(r.get("Item_No") or ""), str(r.get("Location_Code") or "")
+            qty = float(r.get("Quantity") or 0)
+            if not item or not loc or qty <= 0:
+                continue
+            cost = float(r.get("Cost_Amount_Actual") or 0) or float(r.get("Cost_Amount_Expected") or 0)
+            x = agg.setdefault((str(r.get("Posting_Date"))[:10], loc, item), [0.0, 0.0, 0])
+            x[0] += cost
+            x[1] += qty
+            x[2] += 1
+    with _lock:
+        db = _db()
+        db.execute("DELETE FROM xfers WHERE company=? AND day>=? AND day<=?",
+                   (company, a.isoformat(), date(a.year, a.month, monthrange(a.year, a.month)[1]).isoformat()))
+        db.executemany("INSERT INTO xfers VALUES (?,?,?,?,?,?,?)",
+                       [(company, *k, round(v[0], 2), round(v[1], 4), v[2]) for k, v in agg.items()])
+        db.execute("INSERT OR REPLACE INTO xloaded VALUES (?,?,?,?)", (company, month, b.isoformat(), time.time()))
+        db.commit()
 
 
 def months_between(a, b):
@@ -164,7 +218,8 @@ def needed_months(a, b):
 
 def missing_months(company, months, today=None):
     today = today or date.today()
-    return [m for m in months if not _fresh(company, m, _month_bounds(m, today)[1], today, False)]
+    return [m for m in months if not (_fresh(company, m, _month_bounds(m, today)[1], today, False)
+                                      and _fresh(company, m, _month_bounds(m, today)[1], today, False, "xloaded"))]
 
 
 def ensure(client, company, months, force=False, tick=None):
@@ -182,19 +237,30 @@ def ensure(client, company, months, force=False, tick=None):
 
 
 # ---------------------------------------------------------------- figures
-def rows(company, a, b, location=None, vendor=None):
-    sql = ("SELECT location, vendor, item, SUM(cost), SUM(qty), SUM(lines) FROM buys "
-           "WHERE company=? AND day>=? AND day<=?")
-    args = [company, a.isoformat(), b.isoformat()]
-    if location:
-        sql += " AND location=?"
-        args.append(location)
-    if vendor:
-        sql += " AND vendor=?"
-        args.append(vendor)
-    sql += " GROUP BY location, vendor, item"
-    with _lock:
-        return _db().execute(sql, args).fetchall()
+def rows(company, a, b, location=None, vendor=None, transfers=False):
+    """(location, vendor, item, cost, qty, lines) bought in a..b. With transfers and a location, what that location
+    received from other locations is added under the supplier TRANSFER: a location is judged by what it gets, bought
+    or sent. Never for the whole company, where the sending location's purchase is already counted."""
+    out = []
+    if vendor != TRANSFER:
+        sql = ("SELECT location, vendor, item, SUM(cost), SUM(qty), SUM(lines) FROM buys "
+               "WHERE company=? AND day>=? AND day<=?")
+        args = [company, a.isoformat(), b.isoformat()]
+        if location:
+            sql += " AND location=?"
+            args.append(location)
+        if vendor:
+            sql += " AND vendor=?"
+            args.append(vendor)
+        sql += " GROUP BY location, vendor, item"
+        with _lock:
+            out = _db().execute(sql, args).fetchall()
+    if transfers and location and vendor in (None, "", TRANSFER):
+        with _lock:
+            out += _db().execute("SELECT location, ?, item, SUM(cost), SUM(qty), SUM(lines) FROM xfers WHERE company=? "
+                                 "AND day>=? AND day<=? AND location=? GROUP BY location, item",
+                                 (TRANSFER, company, a.isoformat(), b.isoformat(), location)).fetchall()
+    return out
 
 
 def daily(company, a, b):
@@ -335,35 +401,107 @@ def item_attributes(client, company, settings=None, subs=None):
     return out
 
 
-def report(client, company, a, b, location="", vendor="", category="", stream="", q="", today=None):
-    """The full report for any date range against the same dates last year."""
+def parse_substitutes(text):
+    """Settings → Price savings: substitute items, one group a line, "Espresso coffee: A6731, A142".
+    Returns [(name, [items])]; an item counts in the first group that names it, a group needs two items."""
+    out, seen = [], set()
+    for line in re.split(r"[\n;]+", text or ""):
+        if ":" not in line:
+            continue
+        name, codes = line.split(":", 1)
+        name = name.strip()[:60]
+        items = []
+        for c in re.split(r"[,\s]+", codes):
+            c = c.strip()
+            if c and c not in seen and c not in items:
+                items.append(c)
+        if name and len(items) >= 2:
+            seen.update(items)
+            out.append((name, items))
+    return out
+
+
+def substitute_groups(text, cards):
+    """{item: group key} and [{group}] for the groups whose items share one base unit of measure (an item on another
+    unit stays on its own, with a warning: a kilo and a bottle cannot be compared)."""
+    canon, groups, warnings = {}, [], []
+    for name, items in parse_substitutes(text):
+        units = {it: ((cards.get(it) or {}).get("uom") or "").upper() for it in items}
+        base = next((u for it, u in units.items() if u), "")
+        members = [it for it in items if units[it] == base or (not units[it] and not cards)]
+        other = [it for it in items if it not in members]
+        if other:
+            warnings.append(f"{name}: {', '.join(other)} not counted with the group (base unit "
+                            f"{'/'.join(sorted({units[o] or '?' for o in other}))}, the group's is {base or '?'})")
+        if len(members) < 2:
+            continue
+        key = " + ".join(members)
+        for it in members:
+            canon[it] = key
+        groups.append({"key": key, "name": name, "members": members, "uom": base})
+    return canon, groups, warnings
+
+
+def report(client, company, a, b, location="", vendor="", category="", stream="", q="", today=None, settings=None):
+    """The full report for any date range against the same dates last year. With a location, what it received by
+    transfer counts as well; substitute items (Settings → Price savings) are compared as one item."""
     la, lb = last_year(a), last_year(b)
+    settings = settings or store.get_settings()
     subs = {}
-    attrs = item_attributes(client, company, subs=subs)
+    attrs = item_attributes(client, company, settings, subs=subs)
     item_names, vendor_names = names(company, "item"), names(company, "vendor")
+    vendor_names[TRANSFER] = TRANSFER_NAME
     ql = (q or "").strip().lower()
+    try:
+        cards = client.item_catalog(company)
+    except Exception:                                              # noqa: BLE001
+        cards = {}
+    for it, card in cards.items():        # an item a location only received by transfer has no invoice line here
+        if card.get("desc") and not item_names.get(it):
+            item_names[it] = card["desc"]
+    canon_of, sgroups, sub_warn = substitute_groups((settings.get("savings") or {}).get("substitutes", ""), cards)
+    ginfo = {g["key"]: g for g in sgroups}
+    for g in sgroups:                     # the group takes the type and sub-category of its first item
+        first = g["members"][0]
+        attrs[g["key"]] = attrs.get(first, ("", "Unclassified"))
+        subs[g["key"]] = subs.get(first) or ("", "")
+
+    def canon(item):
+        return canon_of.get(item, item)
 
     def keep(loc, ven, item):
-        cat, typ = attrs.get(item, ("", "Unclassified"))
+        cat, typ = attrs.get(canon(item), ("", "Unclassified"))
         if category and cat != category:
             return False
         if stream and typ != stream:
             return False
-        if ql and ql not in item.lower() and ql not in (item_names.get(item) or "").lower():
-            return False
+        if ql:
+            g = ginfo.get(canon(item))
+            hay = [item, item_names.get(item) or ""] + ([g["name"]] + [x for m in g["members"]
+                                                         for x in (m, item_names.get(m) or "")] if g else [])
+            if not any(ql in h.lower() for h in hay):
+                return False
         return True
-    cur_rows = rows(company, a, b, location or None, vendor or None)
-    ly_rows = rows(company, la, lb, location or None, vendor or None)
+    cur_rows = rows(company, a, b, location or None, vendor or None, transfers=True)
+    ly_rows = rows(company, la, lb, location or None, vendor or None, transfers=True)
 
-    by_item_c, by_item_l = _sum(cur_rows, lambda l, v, i: i, keep), _sum(ly_rows, lambda l, v, i: i, keep)
+    by_item_c, by_item_l = _sum(cur_rows, lambda l, v, i: canon(i), keep), _sum(ly_rows, lambda l, v, i: canon(i), keep)
     total, detail = effect(by_item_c, by_item_l)
 
     vend_c, vend_l = _sum(cur_rows, lambda l, v, i: v, keep), _sum(ly_rows, lambda l, v, i: v, keep)
     item_vendors = {}
     for loc, ven, item, c, *_ in cur_rows:
         if keep(loc, ven, item):
-            item_vendors.setdefault(item, {}).setdefault(ven, 0.0)
-            item_vendors[item][ven] += c or 0
+            item_vendors.setdefault(canon(item), {}).setdefault(ven, 0.0)
+            item_vendors[canon(item)][ven] += c or 0
+    # each member of a substitute group in each period: which item was bought then (Kimbo last year → Pellini now)
+    members = {}
+    for per, rs in (("cur", cur_rows), ("ly", ly_rows)):
+        for loc, ven, item, c, qq, _ in rs:
+            if item in canon_of and keep(loc, ven, item):
+                m = members.setdefault(canon_of[item], {}).setdefault(item, {"cur": [0.0, 0.0], "ly": [0.0, 0.0]})
+                m[per][0] += c or 0
+                m[per][1] += qq or 0
 
     items = []
     for it in set(by_item_c) | set(by_item_l):
@@ -373,7 +511,21 @@ def report(client, company, a, b, location="", vendor="", category="", stream=""
         status = d[0] if d else ("new" if c[0] and not p[0] else "dropped" if p[0] and not c[0] else "other")
         cat, typ = attrs.get(it, ("", "Unclassified"))
         top_v = sorted((item_vendors.get(it) or {}).items(), key=lambda kv: -kv[1])
-        items.append({"item": it, "desc": item_names.get(it, ""), "category": cat, "stream": typ,
+        g, extra = ginfo.get(it), {}
+        if g:
+            mem = members.get(it, {})
+
+            def who(per):
+                bought = sorted((m for m in mem if mem[m][per][0] > 0), key=lambda m: -mem[m][per][0])
+                return " + ".join(f"{item_names.get(m) or m} ({m})" for m in bought) or "nothing"
+            extra = {"substitutes": {"name": g["name"], "uom": g["uom"], "ly": who("ly"), "now": who("cur"),
+                                     "members": [{"item": m, "desc": item_names.get(m, ""),
+                                                  "ly_cost": round(v["ly"][0], 2), "ly_qty": round(v["ly"][1], 3),
+                                                  "cur_cost": round(v["cur"][0], 2), "cur_qty": round(v["cur"][1], 3)}
+                                                 for m, v in sorted(mem.items())]}}
+        items.append({**extra, "item": it,
+                      "desc": (f"{g['name']} · substitutes: {extra['substitutes']['ly']} → {extra['substitutes']['now']}"
+                               if g else item_names.get(it, "")), "category": cat, "stream": typ,
                       "sub": (subs.get(it) or ("", ""))[0] or NO_SUB,
                       "cur_cost": round(c[0], 2), "cur_qty": round(c[1], 3),
                       "cur_avg": round(c[0] / c[1], 4) if c[1] > 0 else None,
@@ -437,8 +589,8 @@ def report(client, company, a, b, location="", vendor="", category="", stream=""
     # suppliers and locations: the price effect on what was bought from that supplier /
     # at that location in both periods, so a change of supplier shows as volume there
     def by_pair(key_idx):
-        kc = _sum(cur_rows, lambda l, v, i: ((l, v)[key_idx], i), keep)
-        kl = _sum(ly_rows, lambda l, v, i: ((l, v)[key_idx], i), keep)
+        kc = _sum(cur_rows, lambda l, v, i: ((l, v)[key_idx], canon(i)), keep)
+        kl = _sum(ly_rows, lambda l, v, i: ((l, v)[key_idx], canon(i)), keep)
         keys = {k[0] for k in kc} | {k[0] for k in kl}
         out = []
         for g in keys:
@@ -458,15 +610,19 @@ def report(client, company, a, b, location="", vendor="", category="", stream=""
     for m in months_between(a, b):
         ma, mb = _month_bounds(m, today or date.today())
         ma, mb = max(ma, a), min(mb, b)
-        c = _sum(rows(company, ma, mb, location or None, vendor or None), lambda l, v, i: i, keep)
-        p = _sum(rows(company, last_year(ma), last_year(mb), location or None, vendor or None),
-                 lambda l, v, i: i, keep)
+        c = _sum(rows(company, ma, mb, location or None, vendor or None, transfers=True), lambda l, v, i: canon(i), keep)
+        p = _sum(rows(company, last_year(ma), last_year(mb), location or None, vendor or None, transfers=True),
+                 lambda l, v, i: canon(i), keep)
         t, _ = effect(c, p)
         months.append({"month": m, "from": ma.isoformat(), "to": mb.isoformat(),
                        **{k: round(t[k], 0) for k in ("cur", "ly", "save", "extra", "net", "volume")}})
 
     # what the filters can offer: everything bought in either period, before the filters
     all_c = rows(company, a, b) + rows(company, la, lb)
+    if location:
+        all_c += [(location, TRANSFER, "", 0, 0, 0)]
+    moved = {k: round(sum(r[3] or 0 for r in rs if r[1] == TRANSFER and keep(*r[:3])), 0)
+             for k, rs in (("cur", cur_rows), ("ly", ly_rows))}
     return {
         "period": {"from": a.isoformat(), "to": b.isoformat()},
         "last_year": {"from": la.isoformat(), "to": lb.isoformat()},
@@ -475,12 +631,15 @@ def report(client, company, a, b, location="", vendor="", category="", stream=""
         "items": items[:3000], "items_total": len(items),
         "vendors": vendors, "categories": categories, "streams": streams, "locations": locations, "tree": tree,
         "months": months, "max_jump_pct": MAX_PRICE_JUMP * 100,
+        "transfers": {"included": bool(location), "cur": moved["cur"], "ly": moved["ly"]},
+        "substitutes": {"groups": [{"key": g["key"], "name": g["name"], "members": g["members"], "uom": g["uom"]}
+                                   for g in sgroups], "warnings": sub_warn},
         "options": {
             "locations": sorted({r[0] for r in all_c if r[0]}),
             "vendors": sorted(({"no": v, "name": vendor_names.get(v, v)} for v in {r[1] for r in all_c if r[1]}),
                               key=lambda x: x["name"].lower()),
             "categories": sorted({attrs.get(r[2], ("", ""))[0] for r in all_c} - {""}),
-            "streams": sorted({attrs.get(r[2], ("", "Unclassified"))[1] for r in all_c}),
+            "streams": sorted({attrs.get(r[2], ("", "Unclassified"))[1] for r in all_c if r[2]}),
         },
         "definitions": DEFINITIONS,
     }
@@ -494,13 +653,21 @@ DEFINITIONS = {
               "quantity. Cheaper is a saving, dearer is extra spending.",
     "source": "Posted purchase invoice lines of type Item, unit cost in local currency excluding VAT after "
               "discounts, by posting date of the invoice. Quantities are converted to the item's base unit. "
-              "Goods received but not yet invoiced are not counted until the invoice is posted.",
+              "Goods received but not yet invoiced are not counted until the invoice is posted. With a location "
+              "chosen, its transfer receipts are added (see below).",
     "volume": "Volume and mix is the rest of the change in spend: more or less bought, and items bought in "
               "only one of the two periods (new or dropped).",
     "excluded": "An item whose unit cost moved more than four times either way is left out of the price "
                 "effect as a likely unit of measure or entry error, and counted in volume and mix.",
     "tree": "Purchase type comes from the tower's mapping of the item card; the sub-category is the item's category "
             "group 3, or group 4 where the item has no group 3, as in Location intelligence.",
+    "transfers": "With a location chosen, what the location received from another location (MAGAZINE above all) "
+                 "counts too: the transfer receipts in Business Central's item ledger, at the cost the goods were "
+                 "transferred at, under the supplier 'Received by transfer', in both periods. For the whole company "
+                 "transfers are left out, since the purchase at the sending location is already counted.",
+    "substitutes": "Substitute items (Settings → Price savings) are compared as one item, per base unit of "
+                   "measure: last year's Kimbo against this year's Pellini, for example. Only items on the same base "
+                   "unit are grouped.",
     "suppliers": "By supplier and by location, only what was bought from that supplier or at that location "
                  "in both periods is compared, so moving an item to another supplier shows as volume there; "
                  "the total above compares each item across all suppliers.",

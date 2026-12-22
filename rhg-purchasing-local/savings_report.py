@@ -93,7 +93,7 @@ def _filters_text(r):
     f = r["filters"]
     parts = []
     if f.get("location"):
-        parts.append(f"location {f['location']}")
+        parts.append(f"location {f['location']} (bought there and received by transfer)")
     if f.get("vendor"):
         name = next((v["name"] for v in r["options"]["vendors"] if v["no"] == f["vendor"]), f["vendor"])
         parts.append(f"supplier {name}")
@@ -202,8 +202,9 @@ def render_pdf(r, currency):
     story.append(grid(rows_, [62 * mm, 18 * mm, 17 * mm, 21 * mm, 21 * mm, 15 * mm, 20 * mm, 24 * mm, 22 * mm, 53 * mm],
                       num_cols=range(3, 9), color_col=8))
     story.append(Spacer(1, 6))
-    for k in ("source", "volume", "excluded", "suppliers"):
-        story.append(Paragraph(e(r["definitions"][k]), st["p"]))
+    for k in ("source", "transfers", "substitutes", "volume", "excluded", "suppliers"):
+        if r["definitions"].get(k):
+            story.append(Paragraph(e(r["definitions"][k]), st["p"]))
 
     def frame(canvas, doc):
         canvas.saveState()
@@ -272,8 +273,9 @@ def render_xlsx(r, currency):
         if isinstance(v, (int, float)) and k != "Items compared":
             ws.cell(ws.max_row, 2).number_format = money
     ws.append([])
-    for k in ("method", "source", "volume", "excluded", "suppliers"):
-        ws.append([r["definitions"][k]])
+    for k in ("method", "source", "transfers", "substitutes", "volume", "excluded", "suppliers"):
+        if r["definitions"].get(k):
+            ws.append([r["definitions"][k]])
     ws.column_dimensions["A"].width = 42
     ws.column_dimensions["B"].width = 22
 

@@ -85,6 +85,8 @@ DEFAULT_SETTINGS = {
     # Purchaser performance: who each Purchaser Code is (code=name, comma separated; the code is shown when
     # no name is given) and how long an order may stay at each step, in days, before it is flagged.
     "purchasers": {"names": "", "emails": "", "release_days": 2, "receive_days": 7, "invoice_days": 3},
+    # Price savings: substitute items compared as one (one group a line: "Espresso coffee: A6731, A142")
+    "savings": {"substitutes": ""},
     "exclude_weekends": True,
     "updated_at": None,
 }
@@ -122,6 +124,7 @@ def get_settings():
     merged["notifications"].update(s.get("notifications", {}))
     merged["purchasers"].update(s.get("purchasers", {}))
     merged["exception_register"].update(s.get("exception_register", {}))
+    merged["savings"].update(s.get("savings", {}))
     for k in ("exclude_weekends", "updated_at"):
         if k in s:
             merged[k] = s[k]
@@ -153,6 +156,9 @@ def save_settings(patch, actor="director"):
         for k, v in (patch.get("poreco") or {}).items():
             if k in DEFAULT_SETTINGS["poreco"]:
                 current.setdefault("poreco", {})[k] = str(v)[:20]
+        for k, v in (patch.get("savings") or {}).items():
+            if k in DEFAULT_SETTINGS["savings"]:
+                current.setdefault("savings", {})[k] = str(v)[:4000]
         for k, v in (patch.get("stock") or {}).items():
             if k in DEFAULT_SETTINGS["stock"]:
                 current.setdefault("stock", {})[k] = str(v)[:600]
