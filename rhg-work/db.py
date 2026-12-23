@@ -2,6 +2,7 @@
 
     with db.tx() as c:   everything inside is saved together or not at all
 """
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -35,6 +36,13 @@ def migrate(conn):
     conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, at TEXT NOT NULL)")
     have = {r[0] for r in conn.execute("SELECT name FROM schema_migrations")}
     ran = []
+    todo = [f.name for f in sorted((config.BASE_DIR / "migrations").glob("[0-9]*.sql")) if f.name not in have]
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    if have and todo and path:                             # the way back to the version before: a whole copy, made first
+        copy = f"{path}.before-{todo[0][:3]}"
+        if not os.path.exists(copy):
+            conn.execute("VACUUM INTO ?", (copy + ".part",))
+            os.replace(copy + ".part", copy)
     for f in sorted((config.BASE_DIR / "migrations").glob("[0-9]*.sql")):
         if f.name in have:
             continue

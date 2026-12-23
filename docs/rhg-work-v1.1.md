@@ -52,11 +52,11 @@ New: `personal.py`, `migrations/003_work_v11.sql`, `static/lists.js`, `static/pa
 Changed: `db.py`, `integrations.py`, `mcp.py`, `notify.py`, `policy.py`, `proposals.py`, `routines.py`, `server.py`, `service.py`, `static/work.js`, `static/work.css`, `static/index.html`, both language files, `README.md`, `tests/test_rules.py`, `tests/test_scenarios.py`. No file of Pulse, Finance or Purchasing changed.
 
 **Migration 003** runs once, when the container starts, in one transaction: if anything fails, the database stays as it was. It rebuilds `tasks`, `task_people` with every row, adds the new columns and tables, and works out the first deadline, the number of changes and who assigned the task from the history.
-Going back to 1.0 after it has run means restoring the copy of `work.db` taken before the deploy.
+Before it, the service itself writes a full copy, `data/work.db.before-003`. Going back to 1.0 means restoring that copy.
 
 ## 4. Test results
 
-63 of 63 passed: 47 on the server side (also on Python 3.12, the version of the container) and 16 in Chromium.
+64 of 64 passed: 48 on the server side (also on Python 3.12, the version of the container) and 16 in Chromium.
 
 | # | Acceptance test | Result | Where |
 |---|---|---|---|
@@ -102,7 +102,7 @@ Not verified: the live server, the Docker image, Safari, real iPhone and Android
 
 ## 6. Backlog, in order
 
-1. A copy of `work.db` before the deploy; load the structure and memberships if they are still empty.
+1. Load the structure and memberships if they are still empty.
 2. Try it on two real phones, one at a restaurant.
 3. Real Teams messages for one team.
 4. Project timeline, milestones and dependencies.

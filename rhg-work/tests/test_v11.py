@@ -2,9 +2,11 @@
 The numbers in the names are the acceptance tests of the specification that need no screen (test_screens.py has the others)."""
 import json
 import sqlite3
+import tempfile
 import threading
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 from base import HERE, Case, Person, db
@@ -254,6 +256,17 @@ class Migration(unittest.TestCase):
         self.assertEqual(c.execute("SELECT COUNT(*) FROM comments").fetchone()[0] + c.execute("SELECT COUNT(*) FROM task_people").fetchone()[0], 2)
         self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
         self.assertEqual(db.migrate(c), [])
+
+    def test_a_copy_is_kept_before_a_migration(self):
+        f = Path(tempfile.mkdtemp()) / "work.db"
+        c = sqlite3.connect(f, isolation_level=None)
+        db.migrate(c)
+        self.assertEqual(list(f.parent.glob("*.before-*")), [])                    # a new database has nothing to keep
+        c.execute("DELETE FROM schema_migrations WHERE name>='003'"); c.execute("INSERT INTO people(username,name) VALUES('a','A')")
+        with self.assertRaises(sqlite3.OperationalError):                          # it fails half way: the copy is there all the same
+            db.migrate(c)
+        k = sqlite3.connect(f.parent / "work.db.before-003")
+        self.assertEqual(k.execute("SELECT name FROM people").fetchall(), [("A",)])
 
 
 def service_access(username):

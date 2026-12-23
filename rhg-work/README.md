@@ -53,7 +53,7 @@ Merge në `main` nuk e ndez RHG Work. Shtohen vetëm dy të drejta te Roles & pe
 6. **Rutinat.** Turni im → Modelet e rutinave. Një lokacion pa përgjegjës nuk hap rutina; Konfigurimi e thotë.
 7. **Kontrolli.** `docker compose --profile work ps work` duhet të thotë `healthy`; pastaj një kërkesë prove nga telefoni deri te konfirmimi.
 
-**Kalimi nga 1.0 në 1.1.** Migrimi 003 zbatohet vetë kur niset kontejneri, në një transaksion. Para deploy-it ruaj një kopje të `work.db`: kthimi te 1.0 bëhet vetëm me atë kopje.
+**Kalimi nga 1.0 në 1.1.** Migrimi 003 zbatohet vetë kur niset kontejneri, në një transaksion. Para tij shërbimi ruan vetë një kopje të plotë, `data/work.db.before-003`: kthimi te 1.0 bëhet vetëm me atë kopje.
 
 Fikja: `WORK_ENABLED` = `false`, hiq `WORK_URL`, `docker compose --profile work stop work` dhe `docker compose up -d identity`. Të dhënat mbeten te volumi `work-data`, që hyn në `backup.sh`.
 
