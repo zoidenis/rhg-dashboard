@@ -60,6 +60,10 @@ PERMISSIONS = {
     # --- Microsoft 365 (read with the Entra ID app; a link opens only what the person's own account may see)
     "m365.home.view":        "RHG Home: the SharePoint navigation register in the Control center",
 
+    # --- RHG Work (/work/: tasks, requests, routines, projects). Who sees what inside it is set there, by membership
+    "work.use":              "Open RHG Work",
+    "work.admin":            "RHG Work: units, memberships, where requests go, integrations (no access to restricted work)",
+
     # --- Platform
     "admin.users.manage":    "Create, edit and disable accounts",
     "admin.roles.manage":    "Change what roles are allowed to do",
@@ -95,6 +99,8 @@ ACTIONS = {
     "actioncenter.manage": "Executive Action Center: SLA and responsibility matrices, deadlines, the daily email",
     "reports.manage": "Scheduled reports: send screens by email, choose how often and to whom",
     "m365.home.view": "RHG Home: see the SharePoint navigation register (Regjistri Navigimit) in the Control center",
+    "work.use": "RHG Work: open it (what each person sees there follows their memberships in RHG Work)",
+    "work.admin": "RHG Work: units, memberships, where requests go, integrations (no access to restricted work)",
     "layout.personal": "Rearrange and hide sections for yourself",
     "layout.roles.manage": "Set the sections each role sees, and their order",
     "admin.users.manage": "Administration: create, edit and disable accounts, and their access",

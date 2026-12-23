@@ -28,7 +28,9 @@ if [ "$last" -gt 0 ] && [ "$free" -lt $((last * 2)) ]; then
 fi
 
 failed=0
-for v in deploy_finance-data deploy_purchasing-data deploy_identity-data; do
+for v in deploy_finance-data deploy_purchasing-data deploy_identity-data deploy_work-data; do
+  # RHG Work has a volume only once it was switched on (docker run -v would create an empty one)
+  if [ "$v" = deploy_work-data ] && ! docker volume inspect "$v" >/dev/null 2>&1; then continue; fi
   out="/out/${v}-${STAMP}.tar.gz"
   # the volume is mounted writable only because SQLite needs its -shm file to read a database in WAL mode;
   # nothing in it is changed

@@ -32,7 +32,7 @@ jobs:
 
       - name: Kontroll sintakse Python
         run: |
-          for app in rhg-finance-local rhg-purchasing-local rhg-identity; do
+          for app in rhg-finance-local rhg-purchasing-local rhg-identity rhg-work; do
             python3 -m compileall -q "$app" || exit 1
           done
           echo "OK — sintaksa e pastër."
@@ -217,6 +217,35 @@ jobs:
           }
           echo "Rrënja ktheu $code"
           [ "$code" = "200" ] || { echo "::error::Pritej 200, erdhi $code"; exit 1; }
+
+      # RHG Work (/work/): vetem kur variabla e repo-s WORK_ENABLED eshte "true" (Settings → Secrets and variables →
+      # Actions → Variables). Pa te, asgje nga rhg-work nuk shkon ne server. Hapat: rhg-work/README.md.
+      - name: RHG Work
+        if: vars.WORK_ENABLED == 'true'
+        env:
+          SERVER: ${{ secrets.SERVER_SSH }}
+        run: |
+          SSH="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $HOME/.ssh/id_ed25519"
+          (cd rhg-work/tests && python3 -W ignore -m unittest test_scenarios test_rules)
+          tree=$(git rev-parse HEAD:rhg-work)
+          if $SSH "$SERVER" "docker image inspect -f '{{json .Config.Labels}}' rhg-work:latest 2>/dev/null" | grep -q "$tree"; then
+            echo "rhg-work: pa ndryshim ($tree)"
+          else
+            docker build --label "rhg.tree=$tree" -t rhg-work:latest rhg-work
+            docker save rhg-work:latest | gzip -1 | $SSH "$SERVER" 'docker load'
+          fi
+          $SSH "$SERVER" 'set -e
+            cd /opt/rhg/deploy
+            docker compose --profile work up -d --no-build work
+            # default.conf eshte skedar i montuar: rsync-u e zevendeson dhe nginx mban te vjetrin derisa te rikrijohet
+            docker compose exec -T nginx grep -q "location /work/" /etc/nginx/conf.d/default.conf || docker compose up -d --no-deps --force-recreate nginx
+            for i in $(seq 1 24); do
+              docker compose --profile work ps work --format "{{.Status}}" | grep -q "(healthy)" && { echo "work: healthy"; exit 0; }
+              sleep 5
+            done
+            echo "::error::work nuk eshte healthy"
+            docker compose --profile work logs --tail=40 work
+            exit 1'
 
       # Raportet e planifikuara. Imazhi (Chromium, ~400 MB), si te tjeret, ndertohet ketu ne
       # runner dhe dergohet me docker save | docker load, vetem kur kodi i

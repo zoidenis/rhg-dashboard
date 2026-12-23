@@ -19,6 +19,7 @@ import urllib.request
 
 import config
 import unicorn_registers as reg
+import work_mcp
 
 FINANCE_URL = config.get("FINANCE_URL", "http://finance:8766").rstrip("/")
 PURCHASING_URL = config.get("PURCHASING_URL", "http://purchasing:8765").rstrip("/")
@@ -220,10 +221,12 @@ def _local(name, args, ctx):
 
 
 def run_tool(name, args, ctx):
-    spec = next((t for t in TOOLS + [RAISE, RULE_CHANGE] if t["name"] == name), None)
+    spec = next((t for t in TOOLS + [RAISE, RULE_CHANGE] + (ctx.get("work") or []) if t["name"] == name), None)
     t0 = time.time()
     if spec is None or name not in ctx["names"]:
         res = {"available": False, "error": f"The tool {name} is not open to this conversation."}
+    elif spec["tower"] == "work":
+        res = work_mcp.call(ctx.get("session"), name, args)
     elif spec["tower"] == "finance":
         res = _tower(FINANCE_URL, name, args)
     elif spec["tower"] == "purchasing":
@@ -309,5 +312,6 @@ def investigation_specs():
     return allowed(None) + [SUBMIT, RULE_CHANGE]
 
 
-def chat_specs(perms):
-    return allowed(perms) + [RAISE]
+def chat_specs(perms, work=()):
+    """work: the RHG Work tools of the person who is asking (work_mcp.specs)."""
+    return allowed(perms) + [RAISE] + list(work)

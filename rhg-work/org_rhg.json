@@ -1,0 +1,386 @@
+{
+ "_note": "Vendet dhe kodet BC janë nga regjistri i Pulse (rhg-finance-local/locintel.py). verified=false derisa Geri t'i konfirmojë; ekipet dhe departamentet janë propozim.",
+ "group": {
+  "kind": "group",
+  "code": "RHG",
+  "name": "Revo Hospitality Group",
+  "units": [
+   {
+    "kind": "department",
+    "code": "FIN",
+    "name": "Financa"
+   },
+   {
+    "kind": "department",
+    "code": "BLERJE",
+    "name": "Blerjet"
+   },
+   {
+    "kind": "department",
+    "code": "OPS",
+    "name": "Operacionet",
+    "units": [
+     {
+      "kind": "team",
+      "code": "MIREMBAJTJE",
+      "name": "Mirëmbajtja"
+     }
+    ]
+   },
+   {
+    "kind": "department",
+    "code": "IT",
+    "name": "IT"
+   },
+   {
+    "kind": "department",
+    "code": "MAGAZINE",
+    "name": "Magazina Qendrore"
+   },
+   {
+    "kind": "department",
+    "code": "MARKETING",
+    "name": "Marketingu"
+   },
+   {
+    "kind": "brand",
+    "code": "B-SALT",
+    "name": "SALT",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-SALT",
+      "name": "SALT Tirana",
+      "company": "SALT",
+      "bc": "SALT",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-SALT-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-SALT-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     },
+     {
+      "kind": "location",
+      "code": "L-SALT-GC",
+      "name": "SALT Green Coast",
+      "company": "SALT",
+      "bc": "SALT GC",
+      "seasonal": true,
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-SALT-GC-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-SALT-GC-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     },
+     {
+      "kind": "location",
+      "code": "L-SALT-PR",
+      "name": "SALT Prishtina",
+      "company": "RKS Revo Hospitality Group",
+      "timezone": "Europe/Belgrade",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-SALT-PR-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-SALT-PR-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "brand",
+    "code": "B-LIFT",
+    "name": "LIFT",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-LIFT",
+      "name": "LIFT Steak & Rooftop",
+      "company": "SALT",
+      "bc": "LIFT",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-LIFT-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-LIFT-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "brand",
+    "code": "B-OPA",
+    "name": "OPA",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-OPA-TIA",
+      "name": "OPA · TIA Airport",
+      "company": "SALT",
+      "bc": "OPA TIA",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-OPA-TIA-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-OPA-TIA-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     },
+     {
+      "kind": "location",
+      "code": "L-OPA-BLLOK",
+      "name": "OPA Bllok",
+      "company": "SALT",
+      "bc": "OPA1",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-OPA-BLLOK-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-OPA-BLLOK-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     },
+     {
+      "kind": "location",
+      "code": "L-OPA-9KAT",
+      "name": "OPA 9 Katëshet",
+      "company": "SALT",
+      "bc": "OPA 9KAT",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-OPA-9KAT-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-OPA-9KAT-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     },
+     {
+      "kind": "location",
+      "code": "L-OPA-ARENA",
+      "name": "OPA Arena",
+      "company": "SALT",
+      "bc": "OPA3",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-OPA-ARENA-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-OPA-ARENA-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     },
+     {
+      "kind": "location",
+      "code": "L-OPA-TEG",
+      "name": "OPA TEG",
+      "company": "SALT",
+      "bc": "OPA TEG",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-OPA-TEG-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-OPA-TEG-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     },
+     {
+      "kind": "location",
+      "code": "L-OPA-QTU",
+      "name": "OPA QTU",
+      "company": "SALT",
+      "bc": "OPA QTU",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-OPA-QTU-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-OPA-QTU-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "brand",
+    "code": "B-VESPER",
+    "name": "Vesper",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-VESPER",
+      "name": "Vesper",
+      "company": "SALT",
+      "bc": "VESPER",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-VESPER-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-VESPER-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "brand",
+    "code": "B-SIN",
+    "name": "SIN",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-SIN",
+      "name": "SIN GC",
+      "company": "SALT",
+      "bc": "SIN",
+      "seasonal": true,
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-SIN-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-SIN-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "brand",
+    "code": "B-LEDISTRICT",
+    "name": "Le District",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-LEDISTRICT",
+      "name": "Le District",
+      "company": "TBM",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-LEDISTRICT-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-LEDISTRICT-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "brand",
+    "code": "B-ZOI",
+    "name": "Zoi",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-ZOI",
+      "name": "Zoi Paros",
+      "company": "Zoi Greece",
+      "seasonal": true,
+      "timezone": "Europe/Athens",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-ZOI-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-ZOI-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "routes": [
+  {
+   "type": "maintenance",
+   "team": "MIREMBAJTJE",
+   "hours": 24
+  },
+  {
+   "type": "it",
+   "team": "IT",
+   "hours": 8
+  },
+  {
+   "type": "purchase",
+   "team": "BLERJE",
+   "hours": 24
+  },
+  {
+   "type": "finance",
+   "team": "FIN",
+   "hours": 48
+  }
+ ]
+}

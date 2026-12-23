@@ -1,4 +1,7 @@
 {
+"tasks, requests and shift routines": "detyra, kërkesa dhe rutinat e turnit",
+"RHG Work: open it (what each person sees there follows their memberships in RHG Work)": "RHG Work: hapja (çfarë sheh secili varet nga anëtarësitë e tij në RHG Work)",
+"RHG Work: units, memberships, where requests go, integrations (no access to restricted work)": "RHG Work: njësitë, anëtarësitë, ku shkojnë kërkesat, integrimet (pa akses te puna e kufizuar)",
  "\"#\" is not a pulse account or an email address.": "\"#\" nuk është llogari pulse ose adresë emaili.",
  "\"Apply here\" changes this simulation only; \"Save for everyone\" (Settings) also changes the suggested prices.": "\"Zbato këtu\" ndryshon vetëm këtë simulim; \"Ruaj për të gjithë\" (Cilësimet) ndryshon edhe çmimet e sugjeruara.",
  "\"from BC\": items the map does not reach, by their card's group in Business Central; no % Waste until one is set in Categories & waste.": "\"nga BC\": artikujt që harta nuk i kap, sipas grupit të kartelës në Business Central; pa % Waste derisa të vendoset te Kategoritë dhe firoja.",

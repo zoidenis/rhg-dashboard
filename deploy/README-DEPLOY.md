@@ -70,6 +70,9 @@ docker compose logs finance    | grep -A4 "First run"
 docker compose logs purchasing | grep -A4 "First run"
 ```
 
+## RHG Work
+Shërbimi `work` (`/work/`) është i fikur derisa të vendoset variabla `WORK_ENABLED` dhe `WORK_URL`. Hapat: `rhg-work/README.md`.
+
 ## Përditësim kodi
 Çdo push te `main` i `fabiankuka01-stack/rhg-tower` bën deploy vetë: imazhet ndërtohen në runner-in e GitHub-it dhe
 ngarkohen në server me `docker save | docker load`, vetëm ato që ndryshuan. Në server nuk ndërtohet më, sepse ndërtimi

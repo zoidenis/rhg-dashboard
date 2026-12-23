@@ -30,6 +30,7 @@ import controls
 import notifications
 import unicorn
 import unicorn_registers as ureg
+import work_mcp
 
 STATIC = config.BASE_DIR / "static"
 STATIC_FILES = {
@@ -381,7 +382,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/session":
                 u = self._user()
                 self._send(200, {"user": u, "permissions": permissions.PERMISSIONS, "m365_docs": docs_allowed(u),
-                                 "m365_docs_tabs": docs_tabs(u), "tenders": tenders_allowed(u)})
+                                 "m365_docs_tabs": docs_tabs(u), "tenders": tenders_allowed(u),
+                                 "work": bool(work_mcp.WORK_URL) and auth.can(u, "work.use")})
                 return
 
             user = self._user()
@@ -764,7 +766,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not auth.can(user, "unicorn.use"):
                     self._send(403, {"error": "Your role cannot talk to Unicorn."}); return
                 try:
-                    self._send(200, {"messages": unicorn.ask(user, body.get("text"))})
+                    self._send(200, {"messages": unicorn.ask(user, body.get("text"), self._cookie())})
                 except (ValueError, RuntimeError) as exc:
                     self._send(400, {"error": str(exc)})
             elif url.path in ("/api/export/table", "/api/export/email"):

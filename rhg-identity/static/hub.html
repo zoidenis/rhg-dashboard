@@ -127,7 +127,7 @@ a.hb-card:hover,a.hb-card:focus-visible{border-color:var(--hb-gold);outline:none
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SVGNS = "http://www.w3.org/2000/svg";
-let me = null, CSRF = null, CAT = [], HELD = new Set(), TREES = [], CTL = [];
+let me = null, WORK = false, CSRF = null, CAT = [], HELD = new Set(), TREES = [], CTL = [];
 async function get(u){ const r = await fetch(u, {credentials: "same-origin"}); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }
 const can = p => !!me && (me.permissions || []).includes(p);
 const holds = pre => [...HELD].some(p => p === pre || p.startsWith(pre + "."));
@@ -276,6 +276,7 @@ function strip(){
     `<a class="hb-card" href="/notifications"><span class="no">02</span><div><b id="hbWait">Waits for you</b><br><span id="hbWaitS">your notifications and tasks</span></div></a>`];
   if (can("unicorn.use")) cards.push(`<a class="hb-card" href="/unicorn"><span class="no">03</span><div><b>Unicorn</b><br><span id="hbUni">the morning brief</span></div></a>`);
   else if (holds("platform.s.actions")) cards.push(`<a class="hb-card" href="/actions"><span class="no">03</span><div><b>Executive Action Center</b><br><span>the items with their owner and deadline</span></div></a>`);
+  if (WORK) cards.push(`<a class="hb-card" href="/work/"><span class="no">${String(cards.length + 1).padStart(2, "0")}</span><div><b>RHG Work</b><br><span>tasks, requests and shift routines</span></div></a>`);
   $("hbStrip").innerHTML = cards.join("");
   fetch("/" + "api/notifications/count", {credentials: "same-origin"}).then(r => r.json()).then(j => { const n = j.unread ?? j.count ?? 0;
     $("hbWait").textContent = n ? `${n} wait for you` : "Nothing waits for you"; if (n) { $("hbBell").hidden = false; $("hbBell").textContent = n > 99 ? "99+" : n; } }).catch(() => {});
@@ -285,7 +286,7 @@ function strip(){
   let s;
   try { s = await get("/" + "api/session"); } catch (e) { location.href = "/login"; return; }
   if (!s.user || s.user.must_change) { location.href = "/login"; return; }
-  me = s.user; CSRF = s.user.csrf;
+  me = s.user; CSRF = s.user.csrf; WORK = !!s.work;
   const h = new Date().getHours();
   $("hbHello").textContent = `${h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"}, ${String(me.name || me.username).split(" ")[0]}`;
   $("hbDate").textContent = new Date().toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "long", year: "numeric"});

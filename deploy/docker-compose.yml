@@ -22,6 +22,8 @@ services:
       APP_HOST: "0.0.0.0"
       APP_PORT: "8767"
       TZ: Europe/Tirane
+      # RHG Work: empty = off (no link in Pulse, no work tools for Unicorn). Switched on in deploy/.env: WORK_URL=http://work:8768
+      WORK_URL: "${WORK_URL:-}"
       <<: *python-memory
     volumes:
       - identity-data:/app/data
@@ -110,6 +112,44 @@ services:
     mem_limit: 450m
     memswap_limit: 1200m
 
+  # RHG Work (/work/): tasks, requests, routines and projects. A service of its own, with its own database, permissions and
+  # deploy step. Profile "work": nothing starts it until it is switched on; see rhg-work/README.md.
+  # Everything it needs comes from deploy/.env, so a missing file never stops the other services.
+  work:
+    profiles: ["work"]
+    depends_on: [identity]
+    build:
+      context: ../rhg-work
+    image: rhg-work:latest
+    restart: unless-stopped
+    environment:
+      WORK_ENV: "production"
+      APP_HOST: "0.0.0.0"
+      APP_PORT: "8768"
+      TZ: Europe/Tirane
+      <<: *python-memory
+      IDENTITY_URL: "http://identity:8767"
+      SERVICE_TOKEN: "${SERVICE_TOKEN}"
+      COOKIE_NAME: "rhg_session"
+      WORK_PUBLIC_URL: "${WORK_PUBLIC_URL:-https://dashboard.rhg.al/work}"
+      WORK_SHAREPOINT_SITES: "${WORK_SHAREPOINT_SITES:-}"
+      WORK_TEAMS_WEBHOOKS: "${WORK_TEAMS_WEBHOOKS:-}"
+      WORK_TEAMS_DIGEST_AT: "${WORK_TEAMS_DIGEST_AT:-08:15}"
+      WORK_MCP_WRITES: "${WORK_MCP_WRITES:-off}"
+    volumes:
+      - work-data:/app/data
+    networks: [rhg]
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8768/health',timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 5s
+      retries: 3
+    mem_limit: 96m
+    memswap_limit: 256m
+
   # Scheduled reports: a headless Chromium that opens screens as the people who receive them (short read-only
   # sessions from identity) and emails a picture and a PDF through the Purchasing mail server. No ports, no data.
   # Its code lives in rhg-identity/reporter: the deploy copies only the three app folders to the server.
@@ -168,6 +208,7 @@ volumes:
   purchasing-data:
   finance-data:
   identity-data:
+  work-data:
   npm-data:
   npm-letsencrypt:
 
