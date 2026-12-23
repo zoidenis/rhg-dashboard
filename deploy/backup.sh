@@ -19,7 +19,13 @@ STAMP=$(date +%F-%H%M)
 # 7 days: Finance's archive is ~400 MB a day, and with 30 days the 25 GB disk filled up on 24 Nov 2026
 # (identity could not open its database and pulse went down). The old archives go first, so a full disk cannot stop
 # the clean-up, and the night is skipped when the room left is under twice the last night's archives.
-find "$DEST" -name '*.tar.gz' -mtime +$((KEEP_DAYS - 1)) -delete
+# The newest archive of each volume always stays, whatever its age: when the backups stop working, the clean-up must
+# not take the last good copy (from 18 to 23 Dec 2026 nothing was written and every older archive was deleted).
+find "$DEST" -maxdepth 1 -name 'deploy_*-data-*.tar.gz' -mtime +$((KEEP_DAYS - 1)) | while read -r f; do
+  v=$(basename "$f"); v="${v%%-data-*}-data"
+  newest=$(ls -t "$DEST/$v"-*.tar.gz | head -1)
+  [ "$f" = "$newest" ] || rm -f -- "$f"
+done
 last=$(find "$DEST" -name '*.tar.gz' -mtime -1 -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
 free=$(df --output=avail -B1 "$DEST" | tail -1)
 if [ "$last" -gt 0 ] && [ "$free" -lt $((last * 2)) ]; then
@@ -33,8 +39,10 @@ for v in deploy_finance-data deploy_purchasing-data deploy_identity-data deploy_
   if [ "$v" = deploy_work-data ] && ! docker volume inspect "$v" >/dev/null 2>&1; then continue; fi
   out="/out/${v}-${STAMP}.tar.gz"
   # the volume is mounted writable only because SQLite needs its -shm file to read a database in WAL mode;
-  # nothing in it is changed
-  if docker run --rm -v "$v":/data -v "$DEST":/out --entrypoint python "$IMAGE" - "$out" <<'PY'
+  # nothing in it is changed.
+  # -i: the script reaches Python on stdin; without it Python reads nothing and ends well, having copied nothing.
+  # --user 0: the image runs as rhg, who may not write into $DEST (root only)
+  if docker run --rm -i --user 0 -v "$v":/data -v "$DEST":/out --entrypoint python "$IMAGE" - "$out" <<'PY'
 import os, sqlite3, sys, tarfile, tempfile
 from pathlib import Path
 
@@ -86,6 +94,7 @@ with tarfile.open(out + ".part", "r:gz") as tar:
 os.replace(out + ".part", out)
 print(f"    {n} files")
 PY
+     [ -s "$DEST/${v}-${STAMP}.tar.gz" ]
   then
     echo "  $DEST/${v}-${STAMP}.tar.gz"
   else

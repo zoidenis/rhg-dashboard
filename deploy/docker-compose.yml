@@ -1,7 +1,7 @@
 # RHG Control Towers. nginx terminates TLS and is the only container with published
 # ports; the two apps are reachable only on the internal network.
 #
-# Memory: the server has 1 GB. mem_limit is what an app may hold in RAM; past that its own idle pages go to swap,
+# Memory: the server has 2 GB (since Dec 2026; the limits were raised on 23 Dec 2026). mem_limit is what an app may hold in RAM; past that its own idle pages go to swap,
 # so one heavy app slows itself instead of freezing the whole host (6 Nov 2026). memswap_limit is RAM + swap: past
 # that the app alone is killed and Docker restarts it. Raise these when the server gets more RAM.
 # MALLOC_*: glibc gives every thread its own arena and keeps freed memory; these two hand it back to the system.
@@ -37,7 +37,7 @@ services:
       start_period: 60s
       start_interval: 5s
       retries: 3
-    mem_limit: 128m
+    mem_limit: 160m
     memswap_limit: 384m
 
   purchasing:
@@ -74,8 +74,8 @@ services:
       start_period: 60s
       start_interval: 5s
       retries: 3
-    mem_limit: 300m
-    memswap_limit: 800m
+    mem_limit: 380m
+    memswap_limit: 900m
 
   finance:
     depends_on: [identity]
@@ -109,8 +109,8 @@ services:
       start_period: 60s
       start_interval: 5s
       retries: 3
-    mem_limit: 450m
-    memswap_limit: 1200m
+    mem_limit: 550m
+    memswap_limit: 1400m
 
   # RHG Work (/work/): tasks, requests, routines and projects. A service of its own, with its own database, permissions and
   # deploy step. Profile "work": nothing starts it until it is switched on; see rhg-work/README.md.

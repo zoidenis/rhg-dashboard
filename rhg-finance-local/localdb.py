@@ -62,14 +62,24 @@ def rows(kind, company, date_from, date_to):
 
 def iter_rows(kind, company, date_from, date_to, batch=20000):
     """Like rows(), one batch at a time, so a long ledger is never in memory as a whole
-    and the file is not locked for the length of the read."""
-    last = -1
-    while True:
+    and the file is not locked for the length of the read.
+
+    The batches walk the entry numbers, so the first and last number of the period are asked first (by the date
+    index): without them the first batch walked the company's whole ledger up to the period, with the file locked
+    (a SALT month: 5-6 s, now 0.7 s; 23 Dec 2026)."""
+    with _lock:
+        first, end = _connect().execute(
+            "SELECT MIN(entry_no), MAX(entry_no) FROM entries WHERE kind=? AND company=? "
+            "AND posting_date >= ? AND posting_date <= ?", (kind, company, date_from, date_to)).fetchone()
+    if first is None:
+        return
+    last = first - 1
+    while last < end:
         with _lock:
             chunk = _connect().execute(
-                "SELECT entry_no, payload FROM entries WHERE kind=? AND company=? AND entry_no > ? "
+                "SELECT entry_no, payload FROM entries WHERE kind=? AND company=? AND entry_no > ? AND entry_no <= ? "
                 "AND posting_date >= ? AND posting_date <= ? ORDER BY entry_no LIMIT ?",
-                (kind, company, last, date_from, date_to, batch)).fetchall()
+                (kind, company, last, end, date_from, date_to, batch)).fetchall()
         if not chunk:
             return
         for _, payload in chunk:

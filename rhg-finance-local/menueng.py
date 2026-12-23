@@ -402,9 +402,11 @@ def build(periods, latest_fn, client, refs=None, progress=None):
                     errors.append(f"{futs[f][0]} {futs[f][1]}: {str(exc)[:140]}")
             if progress and (done % 10 == 0 or done == len(jobs)):
                 progress(done, len(jobs))
+    wanted = [l["locRef"] for l in locs]                 # named, so the key (ref, day, …) is used, not the whole table read
     with _db_lock:
         q = _db().execute("SELECT ref, mi, SUM(net), SUM(qty), SUM(disc), SUM(prep), SUM(rtn) FROM mio "
-                          "WHERE day>=? AND day<=? GROUP BY ref, mi", (c_from.isoformat(), c_to.isoformat())).fetchall()
+                          f"WHERE ref IN ({','.join('?' * len(wanted))}) AND day>=? AND day<=? GROUP BY ref, mi",
+                          (*wanted, c_from.isoformat(), c_to.isoformat())).fetchall()
     sold = {}
     for ref, mi, net, qty, disc, prep, rtn in q:
         sold.setdefault(ref, []).append((mi, net or 0, qty or 0, disc or 0, prep or 0, rtn or 0))

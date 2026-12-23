@@ -73,12 +73,13 @@ def rate_limited(ip):
         return len(hits) > RATE_MAX
 
 
-_i18n = {"key": None, "body": b""}
+_i18n = {"key": None, "body": b"", "gz": b"", "tag": ""}
 
 
 def i18n_bundle():
     """/i18n.js: the Albanian dictionary (i18n/sq.json, with data/i18n-sq.json on top for corrections made on the
-    server) followed by the script that translates the pages (static/i18n-runtime.js); rebuilt when a file changes."""
+    server) followed by the script that translates the pages (static/i18n-runtime.js); rebuilt when a file changes.
+    Returns {"body", "gz" (compressed once here, not on every request), "tag" (the ETag)}."""
     files = [config.BASE_DIR / "i18n" / "sq.json", config.BASE_DIR / "data" / "i18n-sq.json",
              STATIC / "i18n-runtime.js"]
     key = tuple(f.stat().st_mtime if f.exists() else 0 for f in files)
@@ -92,8 +93,10 @@ def i18n_bundle():
                     pass
         runtime = files[2].read_text(encoding="utf-8") if files[2].exists() else ""
         body = "window.PULSE_SQ=" + json.dumps(words, ensure_ascii=False, separators=(",", ":")) + ";\n" + runtime
-        _i18n.update(key=key, body=body.encode("utf-8"))
-    return _i18n["body"]
+        body = body.encode("utf-8")
+        _i18n.update(key=key, body=body, gz=gzip.compress(body, compresslevel=9),
+                     tag='"%s"' % hashlib.sha1(body).hexdigest()[:16])
+    return dict(_i18n)
 
 
 _opts = {"at": 0, "value": None, "reading": False}
@@ -357,16 +360,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, (STATIC / "admin.html").read_bytes(), "text/html; charset=utf-8")
                 return
             if url.path == "/i18n.js":
-                # 240 kB of dictionary: asked again on every page, sent again only when it changed (ETag)
-                body = i18n_bundle()
-                tag = '"%s"' % hashlib.sha1(body).hexdigest()[:16]
-                if self.headers.get("If-None-Match") == tag:
+                # 1 MB of dictionary, 0.3 MB compressed: asked again on every page, sent again only when it
+                # changed (ETag; a proxy that compresses may hand the tag back as weak, W/"…")
+                bundle = i18n_bundle()
+                tag = bundle["tag"]
+                zipped = "gzip" in (self.headers.get("Accept-Encoding") or "")
+                body = bundle["gz"] if zipped else bundle["body"]
+                if (self.headers.get("If-None-Match") or "").removeprefix("W/") == tag:
                     self.send_response(304)
                     self.send_header("ETag", tag)
                     self.end_headers()
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                if zipped:
+                    self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("ETag", tag)

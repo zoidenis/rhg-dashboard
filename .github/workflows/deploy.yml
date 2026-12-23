@@ -173,6 +173,21 @@ jobs:
             fi
             docker image prune -f >/dev/null 2>&1 || true'
 
+      # default.conf eshte skedar i montuar: rsync-u e zevendeson dhe nginx mban te vjetrin derisa te rikrijohet.
+      # Rikrijohet vetem kur ndryshoi, dhe vetem pasi konfigurimi i ri kalon "nginx -t" ne nje kontejner te perkohshem.
+      - name: Konfigurimi i nginx
+        env:
+          SERVER: ${{ secrets.SERVER_SSH }}
+        run: |
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 "$SERVER" 'set -e
+            cd /opt/rhg/deploy
+            if docker compose exec -T nginx cat /etc/nginx/conf.d/default.conf | cmp -s - nginx/default.conf; then
+              echo "nginx: pa ndryshim"
+            else
+              docker run --rm -v "$PWD/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" nginx:1.27-alpine nginx -t
+              docker compose up -d --no-deps --force-recreate nginx
+            fi'
+
       - name: Prit health-check-et
         env:
           SERVER: ${{ secrets.SERVER_SSH }}
