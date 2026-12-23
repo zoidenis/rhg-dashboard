@@ -49,12 +49,12 @@ CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googl
 
 def me(a):
     t = a.tree
-    unit = lambda x: {"id": x, "work": x in a.work, "channel": bool(notify.channel(t, x)), "name": t.name(x), "kind": t.units[x]["kind"], "place": t.name(t.place(x)), "place_id": t.place(x)}       # noqa: E731
+    unit = lambda x: {"id": x, "work": x in a.work | a.give, "channel": bool(notify.channel(t, x)), "name": t.name(x), "kind": t.units[x]["kind"], "place": t.name(t.place(x)), "place_id": t.place(x)}       # noqa: E731
     order = lambda s: sorted(s, key=lambda x: [t.name(y) for y in reversed(t.above(x))])                              # noqa: E731
     teams = [unit(x) for x in order(a.near) if t.units[x]["kind"] in ("department", "location", "team")]
     return {"username": a.me, "name": a.user["name"], "email": a.user.get("email"), "lang": a.user.get("lang") or "sq", "csrf": a.user.get("csrf"), "admin": a.admin, "test": config.TEST,
             "member": bool(a.memberships), "roles": [{"unit": t.name(m["unit_id"]), "role": m["role"], "ends_on": m["ends_on"]} for m in a.memberships],
-            "teams": teams, "lead_of": sorted(a.lead), "places": [x for x in teams if x["kind"] in ("location", "department")], "can_summary": bool(a.read), "can_create": bool(a.work), "unicorn": "unicorn.use" in (a.user.get("permissions") or []), "handles": bool(a.units & {r["team_id"] for r in db.q("SELECT team_id FROM request_routes")}), "can_shift": bool(routines.places(a)),
+            "teams": teams, "lead_of": sorted(a.give), "places": [x for x in teams if x["kind"] in ("location", "department")], "can_summary": bool(a.read), "can_create": bool(a.work | a.give), "unicorn": "unicorn.use" in (a.user.get("permissions") or []), "handles": bool(a.units & {r["team_id"] for r in db.q("SELECT team_id FROM request_routes")}), "can_shift": bool(routines.places(a)),
             "all_teams": [unit(x) for x in order(t.units) if t.units[x]["kind"] in ("department", "team", "location")],
             "types": service.request_types(), "mcp_writes": config.MCP_WRITES, "sharepoint": bool(config.SHAREPOINT_SITES), "tz": config.TZ}
 
@@ -65,9 +65,9 @@ GET = {
     "mine": lambda a, q, i: service.mine(a.member()),
     "tasks": lambda a, q, i: service.listing(a.member(), {k: v for k, v in q.items() if k not in ("limit", "offset")}, q.get("limit", 200), q.get("offset", 0)),
     "tasks/#": lambda a, q, i: {**service.detail(a.member(), i[0]), "in_day": personal.in_day(a, i[0])},
-    "people": lambda a, q, i: [{"username": u, "name": n} for u, n in sorted(policy.assignable(a.member().tree, service._team(a, q.get("team"))).items(), key=lambda x: x[1])]
-              if service._team(a, q.get("team")) in a.near or a.lead else [],
-    "members": lambda a, q, i: sorted({(m["username"], m["name"]) for m in policy.members_on()}, key=lambda x: x[1]) if a.member().lead else [],
+    "people": lambda a, q, i: [{"username": u, "name": n} for u, n in sorted(policy.takes(a.member(), service._team(a, q.get("team"))).items(), key=lambda x: x[1])]
+              if service._team(a, q.get("team")) in a.near or a.give else [],
+    "members": lambda a, q, i: sorted({(m["username"], m["name"]) for m in policy.members_on()}, key=lambda x: x[1]) if a.member().give else [],
     "shift": lambda a, q, i: routines.shift(a, q.get("place")),
     "routines": lambda a, q, i: routines.models(a),
     "projects": lambda a, q, i: service.projects(a.member(), q.get("status") or "active"),

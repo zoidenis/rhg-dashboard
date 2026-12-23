@@ -6,7 +6,8 @@ a role on a unit and on everything under it:
   staff      what they own, asked for or follow; the routines and incidents of their team; the requests sent to it
   lead       (shift or team lead) all the work of the unit, and hands it out
   manager    the same, plus requests' confirmation, routines and handovers of the place
-  executive  reads the unit and everything under it, and comments; changes nothing
+  executive  reads the unit and everything under it, and comments; opens projects and gives tasks there, and manages the
+             ones they gave. The work that others gave stays with its leads
 A restricted task or project is seen only by the people named on it: no role opens it, not even work.admin, which is
 for the configuration.
 """
@@ -91,7 +92,7 @@ class Access:
         self.tree = Tree()
         self.memberships = []
         self._runs, self._helps = {}, None
-        self.staff, self.read, self.lead, self.manager = set(), set(), set(), set()
+        self.staff, self.read, self.lead, self.manager, self.give = set(), set(), set(), set(), set()     # give: may give work there
         for m in members_on():
             if m["username"] != self.me or not in_scope(self.tree.units[m["unit_id"]], user.get("scope")):
                 continue
@@ -101,6 +102,7 @@ class Access:
                 self.staff |= under
             else:
                 self.read |= under
+                self.give |= under
                 if m["role"] != "executive":
                     self.lead |= under
                 if m["role"] == "manager":
@@ -174,7 +176,7 @@ class Access:
             return t["owner"] == self.me
         if t["owner"] == self.me and t["requester"] == self.me and not t["delegated_by"] and t["kind"] in ("task", "incident"):
             return True                              # what a person gave to themselves is theirs to change
-        return t["team_id"] in self.lead or self.runs_project(t["project_id"])
+        return t["team_id"] in self.lead or (t["delegated_by"] == self.me and t["team_id"] in self.give) or self.runs_project(t["project_id"])
 
     def helps(self, t):
         """A collaborator ticks the checklist and adds proof; the status stays with the owner."""
@@ -205,6 +207,11 @@ def assignable(tree, team_id):
     department) or of what is under it. Executives read, so they are not given work."""
     near = tree.under(team_id) | {x for x in tree.above(team_id) if tree.units[x]["kind"] != "group"}
     return {m["username"]: m["name"] for m in members_on() if m["unit_id"] in near and m["role"] != "executive"}
+
+
+def takes(a, team_id):
+    """The same, for this person: an executive takes on, or approves, what they themselves set up in the units they read."""
+    return {**assignable(a.tree, team_id), **({a.me: a.user["name"]} if team_id in a.give else {})}
 
 
 def leaders(tree, uid, roles=("lead", "manager")):

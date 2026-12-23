@@ -207,7 +207,7 @@ def colleagues(a, project=None):
     """Everyone this person may give a task to, with the teams it can go to: the one they work in comes first. The rule is the
     one service.create checks again."""
     a.member()
-    t, teams = a.tree, {x for x in a.lead if a.tree.units[x]["kind"] in ("department", "location", "team")}
+    t, teams = a.tree, {x for x in a.give if a.tree.units[x]["kind"] in ("department", "location", "team")}
     if project:
         p = service.project(a, project)
         ids = {x["id"] for x in p["teams"]}

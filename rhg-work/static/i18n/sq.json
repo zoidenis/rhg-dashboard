@@ -661,8 +661,8 @@
 "as.unknown": "Zgjidh emrin nga lista.",
 "as.none": "Asnjë emër nuk përputhet.",
 "as.nobody": "Nuk ka ende kolegë në ekipet që drejton. Shtohen te anëtarësitë.",
-"no.lead": "Vetëm një përgjegjës ose menaxher u cakton detyra të tjerëve. Roli yt këtu nuk e lejon.",
-"no.lead.pj": "Projektet i hap një përgjegjës ose menaxher. Kërkoja administratorit nëse të duhet.",
-"no.lead.admin": "Projektet i hap një përgjegjës ose menaxher. Je administrator, por pa këtë rol: shtoji vetes te anëtarësitë rolin Menaxher.",
+"no.lead": "Punonjësit krijojnë detyra vetëm për vete. Për t'ua caktuar të tjerëve duhet roli Përgjegjës, Menaxher ose Drejtues.",
+"no.lead.pj": "Projektet i hap një përgjegjës, menaxher ose drejtues. Kërkoja administratorit nëse të duhet.",
+"no.lead.admin": "Projektet i hap një përgjegjës, menaxher ose drejtues. Je administrator, por pa një rol të tillë: shtoje te anëtarësitë.",
 "pj.empty.h": "Shtyp Projekt i ri për ta hapur të parin."
 }

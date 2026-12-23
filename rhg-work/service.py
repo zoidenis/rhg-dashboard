@@ -283,7 +283,7 @@ def detail(a, tid):
              mentionable=mentionable(a, t),
              correctives=[x for x in (can_see(r["id"]) for r in db.q("SELECT id FROM tasks WHERE parent_id=? ORDER BY id", (t["id"],))) if x])
     if a.can_manage(t) or "accept" in d["actions"]:
-        d["assignable"] = [{"username": u, "name": n} for u, n in sorted(policy.assignable(a.tree, t["team_id"]).items(), key=lambda x: x[1])]
+        d["assignable"] = [{"username": u, "name": n} for u, n in sorted(policy.takes(a, t["team_id"]).items(), key=lambda x: x[1])]
     if t["request_type"]:
         rt = db.one("SELECT * FROM request_types WHERE key=?", (t["request_type"],))
         d["request_label"] = {"sq": rt["label_sq"], "en": rt["label_en"]}
@@ -563,7 +563,7 @@ def _insert(**v):
 
 
 def _owner_ok(a, team_id, username, code="owner"):
-    if username not in policy.assignable(a.tree, team_id):
+    if username not in policy.takes(a, team_id):
         raise bad("owner_not_in_team", "Personi nuk ka anëtarësi aktive në këtë ekip.", field=code)
     return username
 
@@ -614,7 +614,7 @@ def check_new(a, b):
     if b.get("private"):
         return {**_private(a, b, title), "subtask_of": parent["id"] if parent else None}
     team = _team(a, b.get("team_id"))
-    if not (parent or team in a.work or a.runs_project(b.get("project_id"))):
+    if not (parent or team in a.work | a.give or a.runs_project(b.get("project_id"))):
         raise denied("Mund të krijosh detyra vetëm për ekipet e tua. Për një ekip tjetër hap një kërkesë.")
     context = whole(b.get("context_id") or a.tree.place(team))
     if context not in a.tree.units or a.tree.units[context]["kind"] not in ("location", "department"):
@@ -622,7 +622,7 @@ def check_new(a, b):
     if not parent and context not in a.near and not a.runs_project(b.get("project_id")):
         raise denied()
     owner = b.get("owner") or a.me
-    if owner != a.me and not (parent and a.can_manage(parent) or team in a.lead or a.runs_project(b.get("project_id"))) and kind != "incident":
+    if owner != a.me and not (parent and a.can_manage(parent) or team in a.give or a.runs_project(b.get("project_id"))) and kind != "incident":
         raise denied("Vetëm drejtuesi i ekipit ia cakton detyrën dikujt tjetër.")
     if kind == "incident" and not b.get("owner"):
         owner = next(iter(policy.leaders(a.tree, team)), a.me)
@@ -640,7 +640,7 @@ def check_new(a, b):
     if approver:
         if approver == owner:
             raise bad("approver_is_owner", "Miratuesi duhet të jetë person tjetër nga pronari.")
-        if approver not in policy.assignable(a.tree, team) and approver not in policy.assignable(a.tree, context):
+        if approver not in policy.takes(a, team) and approver not in policy.assignable(a.tree, context):
             raise bad("owner_not_in_team", "Miratuesi nuk ka anëtarësi aktive këtu.", field="approver")
     checks = [text(x, 300) for x in (b.get("checklist") or [])][:50]
     people = sorted(set(b.get("participants") or []))
@@ -931,7 +931,7 @@ def edit(a, tid, b, via="web"):
             who = b["approver"] or None
             if t["kind"] == "request" or t["private"]:
                 raise bad("bad_value", "Këtu nuk ka miratues.")
-            if who and (who == ch.get("owner", t["owner"]) or who not in {**policy.assignable(a.tree, t["team_id"]), **policy.assignable(a.tree, t["context_id"])}):
+            if who and (who == ch.get("owner", t["owner"]) or who not in {**policy.takes(a, t["team_id"]), **policy.assignable(a.tree, t["context_id"])}):
                 raise bad("owner_not_in_team", "Miratuesi duhet të jetë person tjetër, me anëtarësi aktive këtu.", field="approver")
             ch.update(approver=who, needs_approval=1 if who else 0)
         if "project_id" in fields:
@@ -1208,7 +1208,7 @@ def save_project(a, b, pid=None):
             fresh(p, b.get("version"))
         unit = whole(b.get("unit_id") or (p or {}).get("unit_id"), "team_required", "Zgjidh departamentin ose lokacionin.")
         if not p:
-            a.need(unit in a.lead)
+            a.need(unit in a.give)
         name = text(b.get("name", (p or {}).get("name")), 160, "title_required", "Shkruaj emrin e projektit.")
         owner = b.get("owner") or (p or {}).get("owner") or a.me
         known = {m["username"] for m in policy.members_on()}

@@ -25,7 +25,7 @@ Versioni 1.1 (auditi, mungesat, rezultatet e testeve): `docs/rhg-work-v1.1.md`.
 | Punonjës (`staff`) | Punën e vet, rutinat dhe incidentet e ekipit, kërkesat drejt ekipit | Punën e vet, rutinat |
 | Përgjegjës (`lead`) | Gjithë punën e njësisë | Edhe cakton, pranon kërkesa |
 | Menaxher (`manager`) | E njëjta | Edhe miraton, ndryshon modelet e rutinave |
-| Drejtues (`executive`) | Lexon njësinë dhe çdo gjë nën të | Komenton |
+| Drejtues (`executive`) | Lexon njësinë dhe çdo gjë nën të | Komenton; hap projekte, cakton detyra dhe menaxhon ato që ka dhënë vetë |
 
 - Puna e kufizuar shihet vetëm nga njerëzit e emërtuar në të. Asnjë rol nuk e hap, as `work.admin`.
 - Ekrani, kërkimi, përmbledhja, eksporti, njoftimet dhe MCP lexojnë me të njëjtin kusht: `Access.visible()`.

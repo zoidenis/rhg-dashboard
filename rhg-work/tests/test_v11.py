@@ -232,10 +232,33 @@ class V11(Case):
             self.ok(self.boss.post("tasks", {"title": "Çift", "team_id": p["teams"][0], "owner": p["username"], "due_at": hours(9)}))
         self.assertNotIn("demo.opa.manager", [p["username"] for p in l])
         self.assertEqual(self.ok(self.staff.get("colleagues")), [])
-        self.assertEqual(self.ok(self.coo.get("colleagues")), [])
         pj = db.one("SELECT id FROM projects WHERE restricted=0")["id"]
         self.assertIn("demo.purch.staff", [p["username"] for p in self.ok(Person("demo.mkt.manager").get(f"colleagues?project={pj}"))])
         self.refused(self.staff.get(f"colleagues?project={db.one('SELECT id FROM projects WHERE restricted=1')['id']}"), 404)
+
+    def test_an_executive_gives_work_and_opens_projects_but_does_not_run_what_others_gave(self):
+        c = self.coo
+        self.assertIn("demo.salt.staff", [p["username"] for p in self.ok(c.get("colleagues"))])
+        t = self.ok(c.post("tasks", {"title": "Nga drejtimi", "team_id": self.unit("SALT-KUZHINE"), "owner": "demo.salt.staff", "due_at": hours(30), "approver": "demo.coo"}))
+        self.assertIn(t["id"], self.ids(c, "scope=delegated"))
+        t = self.ok(c.post(f"tasks/{t['id']}/edit", {"due_at": hours(50), "version": t["version"]}))
+        self.ok(c.post(f"tasks/{t['id']}/nudge", {"kind": "update"}))
+        self.ok(self.staff.post(f"tasks/{t['id']}/status", {"status": "review"}))
+        self.assertEqual(self.ok(c.post(f"tasks/{t['id']}/approve", {}))["status"], "done")
+        own = self.ok(c.post("tasks", {"title": "E drejtimit", "team_id": self.unit("SALT")}))
+        self.assertEqual(own["owner"], "demo.coo")
+        p = self.ok(c.post("projects", {"name": "Hapja", "unit_id": self.unit("SALT"), "phases": [{"name": "Para"}]}))
+        self.ok(c.post("tasks", {"title": "Lista e hapjes", "team_id": self.unit("SALT"), "project_id": p["id"], "owner": "demo.salt.lead", "due_at": hours(30)}))
+        x = self.give("E menaxherit")                                               # work someone else gave: read and comment
+        self.assertFalse({"edit", "assign", "cancel", "move", "approve"} & set(self.ok(c.get(f"tasks/{x['id']}"))["actions"]))
+        self.refused(c.post(f"tasks/{x['id']}/edit", {"priority": "low", "version": x["version"]}), 403)
+        self.ok(c.post(f"tasks/{x['id']}/comments", {"text": "Mirë"}))
+        db.run("UPDATE memberships SET unit_id=? WHERE username='demo.coo'", (self.unit("OPA"),))         # only the units they hold
+        try:
+            self.refused(c.post("tasks", {"title": "Jashtë", "team_id": self.unit("SALT"), "owner": "demo.salt.lead", "due_at": hours(9)}), 403)
+            self.refused(c.post("projects", {"name": "Jashtë", "unit_id": self.unit("SALT")}), 403)
+        finally:
+            db.run("UPDATE memberships SET unit_id=? WHERE username='demo.coo'", (self.unit("RHG"),))
 
     def test_two_people_at_once(self):
         t = self.give("Njëkohësisht")

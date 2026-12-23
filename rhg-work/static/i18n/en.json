@@ -661,8 +661,8 @@
 "as.unknown": "Choose the name from the list.",
 "as.none": "No name matches.",
 "as.nobody": "There are no colleagues yet in the teams you lead. They are added in memberships.",
-"no.lead": "Only a lead or a manager assigns tasks to others. Your role here does not allow it.",
-"no.lead.pj": "Projects are opened by a lead or a manager. Ask the administrator if you need it.",
-"no.lead.admin": "Projects are opened by a lead or a manager. You are an administrator without that role: give yourself the Manager role in memberships.",
+"no.lead": "Staff create tasks only for themselves. Assigning to others needs the Lead, Manager or Executive role.",
+"no.lead.pj": "Projects are opened by a lead, a manager or an executive. Ask the administrator if you need it.",
+"no.lead.admin": "Projects are opened by a lead, a manager or an executive. You are an administrator without such a role: add it in memberships.",
 "pj.empty.h": "Press New project to open the first one."
 }

@@ -110,12 +110,16 @@ class Screens(Case):
         expect(g.locator("dialog .ferr")).to_contain_text("from the list")                      # a wrong name never becomes a private task
         g.fill('dialog [name="assign"]', ""); g.click('dialog [name="title"]'); g.click("dialog .fa .pri"); expect(g.locator("dialog")).to_have_count(0)
         self.assertEqual(db.one("SELECT private FROM tasks WHERE title='E gabuar'")["private"], 1)
-        db.insert("people", username="demo.boss", name="Vetëm Lexon", demo=1)
-        db.insert("memberships", username="demo.boss", unit_id=self.unit("RHG"), role="executive", created_at=db.now(), created_by="t")
-        auth._test_rights["demo.boss"] = ["work.use", "work.admin"]
-        c = self.page(Person("demo.boss"), "projects")
-        expect(c.locator("main")).to_contain_text("give yourself the Manager role"); self.shot(c, "08-no-role")
-        c.click(".side .mk"); expect(c.locator("dialog [data-note]")).to_contain_text("Only a lead or a manager")
+        c = self.page(Person("demo.coo"), "projects")
+        c.click("[data-act=new-project]"); expect(c.locator('dialog [name="unit_id"] option').first).to_be_attached(); c.keyboard.press("Escape")
+        c.click(".side .mk"); c.fill('dialog [name="title"]', "Nga lart"); c.fill('dialog [name="assign"]', "Sara"); c.keyboard.press("Enter"); c.click("dialog .fa .pri")
+        c.click('.side a[href="#/assigned"]'); expect(c.locator(".grid .tt", has_text="Nga lart")).to_have_count(1)
+        db.insert("people", username="demo.only", name="Vetëm Punon", demo=1)
+        db.insert("memberships", username="demo.only", unit_id=self.unit("IT"), role="staff", created_at=db.now(), created_by="t")
+        auth._test_rights["demo.only"] = ["work.use", "work.admin"]
+        c = self.page(Person("demo.only"), "projects")
+        expect(c.locator("main")).to_contain_text("without such a role"); self.shot(c, "08-no-role")
+        c.click(".side .mk"); expect(c.locator("dialog [data-note]")).to_contain_text("Staff create tasks only for themselves")
         c.click("dialog [data-note] a"); expect(c.locator("main")).to_contain_text("Memberships")
 
     def test_a06_my_day(self):
