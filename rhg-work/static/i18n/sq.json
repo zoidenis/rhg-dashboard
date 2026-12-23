@@ -390,7 +390,7 @@
 "f.completed": "U përfundua",
 "f.code": "Numri",
 "f.repeat": "Përsëritja",
-"f.where": "Për kë është",
+"f.where": "Ekipi",
 "t.private": "Private",
 "t.private.l": "Private, vetëm unë",
 "t.private.h": "Private: e sheh vetëm ti",
@@ -656,5 +656,13 @@
 "err.too_long": "",
 "err.too_many": "",
 "err.type_required": "",
-"err.waiting_on_required": ""
+"err.waiting_on_required": "",
+"f.assign": "Caktoja",
+"as.unknown": "Zgjidh emrin nga lista.",
+"as.none": "Asnjë emër nuk përputhet.",
+"as.nobody": "Nuk ka ende kolegë në ekipet që drejton. Shtohen te anëtarësitë.",
+"no.lead": "Vetëm një përgjegjës ose menaxher u cakton detyra të tjerëve. Roli yt këtu nuk e lejon.",
+"no.lead.pj": "Projektet i hap një përgjegjës ose menaxher. Kërkoja administratorit nëse të duhet.",
+"no.lead.admin": "Projektet i hap një përgjegjës ose menaxher. Je administrator, por pa këtë rol: shtoji vetes te anëtarësitë rolin Menaxher.",
+"pj.empty.h": "Shtyp Projekt i ri për ta hapur të parin."
 }

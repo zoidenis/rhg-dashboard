@@ -390,7 +390,7 @@
 "f.completed": "Completed on",
 "f.code": "Number",
 "f.repeat": "Repeats",
-"f.where": "Who is it for",
+"f.where": "Team",
 "t.private": "Private",
 "t.private.l": "Private, only me",
 "t.private.h": "Private: only you see it",
@@ -656,5 +656,13 @@
 "err.too_long": "The text is too long.",
 "err.too_many": "Up to 10 labels.",
 "err.type_required": "Choose the kind of request.",
-"err.waiting_on_required": "Choose who has to act."
+"err.waiting_on_required": "Choose who has to act.",
+"f.assign": "Assign to",
+"as.unknown": "Choose the name from the list.",
+"as.none": "No name matches.",
+"as.nobody": "There are no colleagues yet in the teams you lead. They are added in memberships.",
+"no.lead": "Only a lead or a manager assigns tasks to others. Your role here does not allow it.",
+"no.lead.pj": "Projects are opened by a lead or a manager. Ask the administrator if you need it.",
+"no.lead.admin": "Projects are opened by a lead or a manager. You are an administrator without that role: give yourself the Manager role in memberships.",
+"pj.empty.h": "Press New project to open the first one."
 }

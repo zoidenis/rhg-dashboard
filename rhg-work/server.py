@@ -79,6 +79,7 @@ GET = {
     "prefs": lambda a, q, i: personal.prefs(a),
     "lookup": lambda a, q, i: personal.lookup(a, q.get("q")),
     "labels": lambda a, q, i: personal.labels(a),
+    "colleagues": lambda a, q, i: personal.colleagues(a, q.get("project")),
     "drafts": lambda a, q, i: proposals.listing(a),
     "drafts/#": lambda a, q, i: proposals.get(a, i[0]),
     "mcp-keys": lambda a, q, i: auth.keys(a.me),

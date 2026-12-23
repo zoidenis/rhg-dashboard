@@ -203,6 +203,28 @@ def promote(a, tid, item):
     return service.detail(a, tid)
 
 
+def colleagues(a, project=None):
+    """Everyone this person may give a task to, with the teams it can go to: the one they work in comes first. The rule is the
+    one service.create checks again."""
+    a.member()
+    t, teams = a.tree, {x for x in a.lead if a.tree.units[x]["kind"] in ("department", "location", "team")}
+    if project:
+        p = service.project(a, project)
+        ids = {x["id"] for x in p["teams"]}
+        mine = {x for x in t.units if t.units[x]["kind"] in ("department", "location", "team") and (x in ids or t.place(x) in ids)}
+        teams = mine if p["can_manage"] else teams & mine
+    out = {}
+    for x in sorted(teams, key=lambda x: [t.name(y) for y in reversed(t.above(x))]):
+        for u, n in policy.assignable(t, x).items():
+            out.setdefault(u, {"username": u, "name": n, "teams": []})["teams"].append(x)
+    works = {}
+    for m in policy.members_on():
+        works.setdefault(m["username"], set()).add(m["unit_id"])
+    for p in out.values():
+        p["teams"].sort(key=lambda x: x not in works[p["username"]])
+    return sorted((p for p in out.values() if p["username"] != a.me), key=lambda p: p["name"].lower())
+
+
 def lookup(a, q):
     """The search box while typing: a few tasks and projects the person may open."""
     q = str(q or "").strip()

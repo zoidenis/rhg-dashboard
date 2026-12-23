@@ -56,7 +56,7 @@ Before it, the service itself writes a full copy, `data/work.db.before-003`. Goi
 
 ## 4. Test results
 
-64 of 64 passed: 48 on the server side (also on Python 3.12, the version of the container) and 16 in Chromium.
+66 of 66 passed: 49 on the server side (also on Python 3.12, the version of the container) and 17 in Chromium.
 
 | # | Acceptance test | Result | Where |
 |---|---|---|---|

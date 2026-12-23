@@ -224,6 +224,19 @@ class V11(Case):
         for tool in ("list_waiting_for", "get_pending_approvals"):
             self.assertEqual(self.boss.mcp(tool)[0], 200)
 
+    def test_colleagues_are_the_ones_a_task_can_be_given_to(self):
+        l = self.ok(self.boss.get("colleagues"))
+        sara = next(p for p in l if p["username"] == "demo.salt.staff")
+        self.assertEqual(sara["teams"][0], self.unit("SALT-KUZHINE"))
+        for p in l:                                                                # every pair offered is accepted
+            self.ok(self.boss.post("tasks", {"title": "Çift", "team_id": p["teams"][0], "owner": p["username"], "due_at": hours(9)}))
+        self.assertNotIn("demo.opa.manager", [p["username"] for p in l])
+        self.assertEqual(self.ok(self.staff.get("colleagues")), [])
+        self.assertEqual(self.ok(self.coo.get("colleagues")), [])
+        pj = db.one("SELECT id FROM projects WHERE restricted=0")["id"]
+        self.assertIn("demo.purch.staff", [p["username"] for p in self.ok(Person("demo.mkt.manager").get(f"colleagues?project={pj}"))])
+        self.refused(self.staff.get(f"colleagues?project={db.one('SELECT id FROM projects WHERE restricted=1')['id']}"), 404)
+
     def test_two_people_at_once(self):
         t = self.give("Njëkohësisht")
         out = []

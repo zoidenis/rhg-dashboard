@@ -5,7 +5,7 @@ import re
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from base import Case, Person, db, start
+from base import Case, Person, auth, db, start
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -95,6 +95,28 @@ class Screens(Case):
         expect(s.locator(".drawer")).to_contain_text("accepted")
         self.go(g, "assigned?deleg=accepted")
         expect(g.locator(".grid .tt", has_text="Detyrë e dhënë")).to_have_count(1)
+
+    def test_assign_by_name_and_say_why_not(self):
+        g = self.page(self.boss, "projects")
+        g.click(".side .mk"); g.fill('dialog [name="title"]', "Me emër")
+        g.keyboard.press("Tab"); g.keyboard.type("sar"); expect(g.locator("#asb button")).to_have_count(1)
+        self.shot(g, "07-assign"); g.keyboard.press("Enter")
+        expect(g.locator('dialog [name="team_id"]')).to_have_value(str(self.unit("SALT-KUZHINE")))
+        self.assertTrue(g.input_value('dialog [name="due_at"]'))
+        g.click("dialog .fa .pri"); expect(g.locator("dialog")).to_have_count(0)
+        r = db.one("SELECT * FROM tasks WHERE title='Me emër'")
+        self.assertEqual((r["owner"], r["delegated_by"], r["private"]), ("demo.salt.staff", "demo.salt.manager", 0))
+        g.click(".side .mk"); g.fill('dialog [name="title"]', "E gabuar"); g.fill('dialog [name="assign"]', "Askush"); g.click("dialog .fa .pri")
+        expect(g.locator("dialog .ferr")).to_contain_text("from the list")                      # a wrong name never becomes a private task
+        g.fill('dialog [name="assign"]', ""); g.click('dialog [name="title"]'); g.click("dialog .fa .pri"); expect(g.locator("dialog")).to_have_count(0)
+        self.assertEqual(db.one("SELECT private FROM tasks WHERE title='E gabuar'")["private"], 1)
+        db.insert("people", username="demo.boss", name="Vetëm Lexon", demo=1)
+        db.insert("memberships", username="demo.boss", unit_id=self.unit("RHG"), role="executive", created_at=db.now(), created_by="t")
+        auth._test_rights["demo.boss"] = ["work.use", "work.admin"]
+        c = self.page(Person("demo.boss"), "projects")
+        expect(c.locator("main")).to_contain_text("give yourself the Manager role"); self.shot(c, "08-no-role")
+        c.click(".side .mk"); expect(c.locator("dialog [data-note]")).to_contain_text("Only a lead or a manager")
+        c.click("dialog [data-note] a"); expect(c.locator("main")).to_contain_text("Memberships")
 
     def test_a06_my_day(self):
         t = self.give("Shto në ditë", 80, priority="high")
