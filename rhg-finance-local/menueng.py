@@ -242,16 +242,20 @@ def bc_map(client, company, a, b):
     except (OSError, ValueError):
         held = {}
     m = dict(held.get(company) or {})
-    rows = client._get_all(client._url(company, config.E_POS_ARCHIVE), {
-        "$filter": f"TransactionDateArch ge {a} and TransactionDateArch le {b}",
-        "$select": "Menu_Item_Number,ItemNo,TransactionDateArch"}, page_size=5000)
     last = {}
-    for r in rows:
-        mi, it = str(r.get("Menu_Item_Number") or "").strip(), str(r.get("ItemNo") or "").strip()
-        d = str(r.get("TransactionDateArch") or "")[:10]
-        if mi and it and d >= last.get(mi, ""):
-            last[mi] = d
-            m[mi] = it
+
+    def page(rows):
+        for r in rows:
+            mi, it = str(r.get("Menu_Item_Number") or "").strip(), str(r.get("ItemNo") or "").strip()
+            d = str(r.get("TransactionDateArch") or "")[:10]
+            if mi and it and d >= last.get(mi, ""):
+                last[mi] = d
+                m[mi] = it
+    # page by page, only the map is kept: SALT has 527,000 rows from January to 22 Dec 2026, some 240 MB when held as
+    # a whole, and two such reads at once took the tower past its memory (killed on 22 Dec 2026, HTTP 502)
+    client._get_all(client._url(company, config.E_POS_ARCHIVE), {
+        "$filter": f"TransactionDateArch ge {a} and TransactionDateArch le {b}",
+        "$select": "Menu_Item_Number,ItemNo,TransactionDateArch"}, page_size=5000, on_page=page)
     held[company] = m
     try:
         MAP_FILE.write_text(json.dumps(held))

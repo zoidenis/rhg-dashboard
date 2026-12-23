@@ -88,9 +88,10 @@ def test_standard_cost_of_a_recipe_and_the_bc_item_of_the_pos_import(tmp_path, m
 
     class Client:
         def _url(self, company, e): return e
-        def _get_all(self, url, params, page_size=None):
-            return [{"Menu_Item_Number": "10025002", "ItemNo": "A2405", "TransactionDateArch": "2026-11-12"},
+        def _get_all(self, url, params, page_size=None, on_page=None):
+            rows = [{"Menu_Item_Number": "10025002", "ItemNo": "A2405", "TransactionDateArch": "2026-11-12"},
                     {"Menu_Item_Number": "10025033", "ItemNo": "10025033", "TransactionDateArch": "2026-11-12"}]
+            return on_page(rows) if on_page else rows
     monkeypatch.setattr(menueng, "MAP_FILE", tmp_path / "map.json")
     monkeypatch.setattr(menueng, "_bcmap", {})
     mp = menueng.bc_map(Client(), "SALT", "2026-11-01", "2026-11-19")
