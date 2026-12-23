@@ -34,6 +34,7 @@ import sqlite3
 import threading
 import time
 import traceback
+from calendar import monthrange
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
@@ -87,6 +88,9 @@ def _db():
             CREATE TABLE IF NOT EXISTS mir (ref TEXT, day TEXT, rvc INTEGER, mi INTEGER, sls REAL, cnt REAL, dsc REAL,
                                             tax REAL, PRIMARY KEY (ref, day, rvc, mi));
             CREATE TABLE IF NOT EXISTS dayr (ref TEXT, day TEXT, PRIMARY KEY (ref, day));
+            -- the BC item of each menu item in the POS import of a closed month (bc_map); bcmonths: months held so
+            CREATE TABLE IF NOT EXISTS bcm (company TEXT, month TEXT, mi TEXT, item TEXT, PRIMARY KEY (company, month, mi));
+            CREATE TABLE IF NOT EXISTS bcmonths (company TEXT, month TEXT, at REAL, items INTEGER, PRIMARY KEY (company, month));
         """)
     return _conn
 
@@ -229,20 +233,25 @@ def vat_pct(card):
 # the BC item the POS import posts for each menu item, by company: {company: {"at", "map": {menu item: BC item}}}
 _bcmap, MAP_FILE, MAP_TTL = {}, store.DATA_DIR / "menu_bc_map.json", 6 * 3600
 _maplock = threading.Lock()
+# a month is closed this many days after its end: in 2026 no row of the POS import was created more than 10 days after
+# the end of its month (SALT and TBM, checked on 23 Dec 2026)
+CLOSED_AFTER = 15
+_parts, _partlocks = {}, {}          # {(company, from, to): (at, map)} of the open days; one read at a time of each part
 
 
-def bc_map(client, company, a, b):
-    """{menu item number: BC item number} as the POS import posts them (MIDSimphonyArchive, the period read), on top
-    of what earlier reads found (kept in data/menu_bc_map.json, so a day not imported yet keeps its item)."""
-    hit = _bcmap.get(company)
-    if hit and time.time() - hit["at"] < MAP_TTL and hit.get("span") == (a, b):
-        return hit["map"]
-    try:
-        held = json.loads(MAP_FILE.read_text()) if MAP_FILE.exists() else {}
-    except (OSError, ValueError):
-        held = {}
-    m = dict(held.get(company) or {})
-    last = {}
+def _month_parts(a, b):
+    """[(from, to, whole month)] of a period (ISO dates), calendar month by calendar month."""
+    out, d, end = [], date.fromisoformat(a), date.fromisoformat(b)
+    while d <= end:
+        last = date(d.year, d.month, monthrange(d.year, d.month)[1])
+        out.append((d.isoformat(), min(last, end).isoformat(), d.day == 1 and last <= end))
+        d = last + timedelta(days=1)
+    return out
+
+
+def _read_part(client, company, a, b):
+    """{menu item: BC item last posted} of the POS import between two dates, read from BC."""
+    m, last = {}, {}
 
     def page(rows):
         for r in rows:
@@ -256,12 +265,80 @@ def bc_map(client, company, a, b):
     client._get_all(client._url(company, config.E_POS_ARCHIVE), {
         "$filter": f"TransactionDateArch ge {a} and TransactionDateArch le {b}",
         "$select": "Menu_Item_Number,ItemNo,TransactionDateArch"}, page_size=5000, on_page=page)
-    held[company] = m
-    try:
-        MAP_FILE.write_text(json.dumps(held))
-    except OSError:
-        pass
-    _bcmap[company] = {"at": time.time(), "span": (a, b), "map": m}
+    return m
+
+
+def _held_month(company, month):
+    """The map of a closed month held in menu_items.db, or None. A month found empty is asked again after a day (its
+    import may still come)."""
+    with _db_lock:
+        hit = _db().execute("SELECT at, items FROM bcmonths WHERE company=? AND month=?", (company, month)).fetchone()
+        if not hit or (not hit[1] and time.time() - hit[0] > 86400):
+            return None
+        return dict(_db().execute("SELECT mi, item FROM bcm WHERE company=? AND month=?", (company, month)).fetchall())
+
+
+def _part(client, company, a, b, whole, today=None):
+    """One month (or the asked days of it): a closed month from the file, read from BC once in its life; open days
+    from BC, kept MAP_TTL. Two screens that need the same part wait for one read. BC gives some 760 rows a second, so
+    a year took 12 minutes at every read; now only its open month is read."""
+    closed = whole and (today or date.today()) > date.fromisoformat(b) + timedelta(days=CLOSED_AFTER)
+    key = (company, a, b)
+    with _maplock:
+        lock = _partlocks.setdefault(key, threading.Lock())
+    with lock:
+        if closed:
+            m = _held_month(company, a[:7])
+            if m is not None:
+                return m
+        else:
+            with _maplock:
+                hit = _parts.get(key)
+            if hit and time.time() - hit[0] < MAP_TTL:
+                return hit[1]
+        m = _read_part(client, company, a, b)
+        if closed:
+            with _db_lock:
+                db = _db()
+                try:
+                    db.execute("DELETE FROM bcm WHERE company=? AND month=?", (company, a[:7]))
+                    db.executemany("INSERT INTO bcm VALUES (?,?,?,?)", [(company, a[:7], mi, it) for mi, it in m.items()])
+                    db.execute("INSERT OR REPLACE INTO bcmonths VALUES (?,?,?,?)", (company, a[:7], time.time(), len(m)))
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                    raise
+        else:
+            with _maplock:
+                now = time.time()
+                for k in [k for k, v in _parts.items() if now - v[0] >= MAP_TTL]:
+                    _parts.pop(k, None)
+                _parts[key] = (now, m)
+        return m
+
+
+def bc_map(client, company, a, b):
+    """{menu item number: BC item number} as the POS import posts them (MIDSimphonyArchive, the period read), on top
+    of what earlier reads found (kept in data/menu_bc_map.json, so a day not imported yet keeps its item). Closed
+    months come from menu_items.db (_part)."""
+    hit = _bcmap.get(company)
+    if hit and time.time() - hit["at"] < MAP_TTL and hit.get("span") == (a, b):
+        return hit["map"]
+    found = {}
+    for p_from, p_to, whole in _month_parts(a, b):          # oldest first: the item last posted wins
+        found.update(_part(client, company, p_from, p_to, whole))
+    with _maplock:                                          # the file read after BC: what others added meanwhile stays
+        try:
+            held = json.loads(MAP_FILE.read_text()) if MAP_FILE.exists() else {}
+        except (OSError, ValueError):
+            held = {}
+        m = dict(held.get(company) or {}, **found)
+        held[company] = m
+        try:
+            MAP_FILE.write_text(json.dumps(held))
+        except OSError:
+            pass
+        _bcmap[company] = {"at": time.time(), "span": (a, b), "map": m}
     return m
 
 

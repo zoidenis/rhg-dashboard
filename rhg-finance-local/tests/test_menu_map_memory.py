@@ -31,12 +31,15 @@ class Client:
 class BcMap(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.saved = (menueng.MAP_FILE, dict(menueng._bcmap))
+        self.saved = (menueng.MAP_FILE, dict(menueng._bcmap), menueng.DB_PATH, menueng._conn)
         menueng.MAP_FILE = Path(self.dir.name) / "map.json"
+        menueng.DB_PATH, menueng._conn = Path(self.dir.name) / "menu_items.db", None
         menueng._bcmap.clear()
 
     def tearDown(self):
-        menueng.MAP_FILE = self.saved[0]
+        if menueng._conn is not None:
+            menueng._conn.close()
+        menueng.MAP_FILE, menueng.DB_PATH, menueng._conn = self.saved[0], self.saved[2], self.saved[3]
         menueng._bcmap.clear()
         menueng._bcmap.update(self.saved[1])
         self.dir.cleanup()
