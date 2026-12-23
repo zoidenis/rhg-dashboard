@@ -21,6 +21,7 @@ import locintel
 import opsexec
 import crunchtime
 import pl_memo
+import simphony
 import unicorn_facts
 
 WAIT = 20
@@ -153,6 +154,150 @@ def t_sales_by_day(ctx, args, progress):
             "days": rows, "source": "Simphony Reporting and Analytics (a day not read or closed has no figures)"}
 
 
+# sales_by_segment (Geri, 23 Dec 2026): one restaurant's sales split by what Simphony keeps for each day, so a question
+# about a part of a restaurant ("La Ora des Vesper", "Tapas Lunch": a revenue centre, an order type, a day part or a
+# menu) is answered with figures, not left unavailable
+OPS_DIMS = ("revenue_center", "order_type", "day_part", "hour")
+MENU_DIMS = ("major_group", "family_group")
+SEG_MAX = 60
+
+
+def _ex_ratios(totals):
+    """{rvc number: net without VAT / net with VAT} of one day's operations totals, and the day's own ratio."""
+    out, n_all, t_all = {}, 0.0, 0.0
+    for r in (totals or {}).get("rvcs") or []:
+        n, t = float(r.get("netSlsTtl") or 0), float(r.get("taxCollTtl") or 0)
+        n_all, t_all = n_all + n, t_all + t
+        if n:
+            out[str(r.get("rvcNum"))] = (n - t) / n
+    return out, ((n_all - t_all) / n_all if n_all else None)
+
+
+def t_sales_by_segment(ctx, args, progress):
+    a, b = _range(args, 62)
+    reg = _registry([args.get("restaurant")]) if args.get("restaurant") else []
+    if not reg:
+        raise ValueError("restaurant: a ref or name from list_restaurants.")
+    r = reg[0]
+    by = args.get("by") or ["revenue_center"]
+    by = [by] if isinstance(by, str) else list(by)
+    if not 1 <= len(by) <= 2 or any(x not in OPS_DIMS + MENU_DIMS for x in by):
+        raise ValueError(f"by: one or two of {', '.join(OPS_DIMS + MENU_DIMS)}.")
+    menu = any(x in MENU_DIMS for x in by)
+    if menu and any(x in OPS_DIMS for x in by):
+        raise ValueError("by: the menu groups (major_group, family_group) cannot be mixed with revenue_center, "
+                         "order_type, day_part or hour (Simphony keeps them apart); ask twice.")
+    days = _days(a, b)
+    cmp = args.get("compare") or "last_year"
+    cdays = ([d - timedelta(days=len(days)) for d in days] if cmp == "prior" else
+             [d - timedelta(days=364) for d in days] if cmp == "last_year" else [])
+    ref = r["ref"]
+    latest = ctx["latest_fn"](ref)
+    want = sorted({d.isoformat() for d in days + cdays if not latest or d.isoformat() <= latest})
+    progress(f"Simphony: {r.get('name')} by {' and '.join(by)}, {len(want)} days")
+    jobs = {}
+    for iso in want:
+        if menu:
+            jobs[("c", iso)] = (lambda dd=iso: simphony.category_totals(ref, dd, latest))
+        else:
+            jobs[("q", iso)] = (lambda dd=iso: simphony.order_type_hours(ref, dd, latest))
+            jobs[("t", iso)] = (lambda dd=iso: simphony.daily_totals(ref, dd, latest))
+    res = ctx["parallel_fn"](jobs, workers=4)
+    simphony.flush_days()
+    names = {}
+    if not menu:
+        for dim, fn in (("revenue_center", simphony.rvc_dims), ("order_type", simphony.order_type_dims)):
+            if dim in by:
+                try:
+                    names[dim] = fn(ref)
+                except Exception:                                   # noqa: BLE001
+                    names[dim] = {}
+
+    def label(dim, raw):
+        if dim in ("revenue_center", "order_type"):
+            try:
+                return names[dim].get(int(raw)) or f"#{raw}"
+            except (TypeError, ValueError):
+                return "(none)" if raw in ("", "0", None) else str(raw)
+        if dim == "hour":
+            return f"{int(raw):02d}:00" if str(raw).lstrip("-").isdigit() else "(no hour)"
+        return raw or "(none)"
+
+    missing, no_vat = [], []
+    agg = {"cur": {}, "cmp": {}}
+    cur_set = {d.isoformat() for d in days}
+    for iso in want:
+        per = "cur" if iso in cur_set else "cmp"
+        if menu:
+            c, e = res.get(("c", iso), (None, None))
+            if e or c is None:
+                missing.append(iso)
+                continue
+            for k, (sales, items) in c.items():
+                major, _, family = k.partition("|")
+                key = tuple(label(x, major if x == "major_group" else family) for x in by)
+                x = agg[per].setdefault(key, {"sales": 0.0, "items": 0})
+                x["sales"] += sales
+                x["items"] += items
+            continue
+        q, e1 = res.get(("q", iso), (None, None))
+        t, e2 = res.get(("t", iso), (None, None))
+        if e1 or q is None:
+            missing.append(iso)
+            continue
+        ratios, day_ratio = _ex_ratios(t if not e2 else None)
+        if day_ratio is None:
+            no_vat.append(iso)
+        for k, (net, disc, chk, gst) in q.items():
+            rvc, ot, dp, hr = (k.split("|") + ["", "", "", ""])[:4]
+            raw = {"revenue_center": rvc, "order_type": ot, "day_part": dp, "hour": hr}
+            key = tuple(label(x, raw[x]) for x in by)
+            x = agg[per].setdefault(key, {"net": 0.0, "ex": 0.0, "ex_known": True, "disc": 0.0, "checks": 0, "guests": 0})
+            ratio = ratios.get(rvc, day_ratio)
+            x["net"] += net
+            x["disc"] += disc
+            x["checks"] += chk
+            x["guests"] += gst
+            if ratio is None:
+                x["ex_known"] = False
+            else:
+                x["ex"] += net * ratio
+
+    def figures(x):
+        if x is None:
+            return None
+        if menu:
+            return {"sales_ex_vat_before_discounts": round(x["sales"]), "items_sold": x["items"]}
+        ex = round(x["ex"]) if x["ex_known"] else None
+        return {"net_sales_ex_vat": ex, "net_sales_with_vat": round(x["net"]), "checks": x["checks"],
+                "guests": x["guests"], "average_check_ex_vat": round(ex / x["checks"]) if ex is not None and x["checks"] else None,
+                "discounts": round(x["disc"])}
+    main = "sales_ex_vat_before_discounts" if menu else "net_sales_ex_vat"
+    cur_tot = sum((figures(x) or {}).get(main) or 0 for x in agg["cur"].values())
+    rows = []
+    for key in sorted(set(agg["cur"]) | set(agg["cmp"]), key=lambda k: -((agg["cur"].get(k) or {}).get("ex" if not menu else "sales") or 0)):
+        c, p = figures(agg["cur"].get(key)), figures(agg["cmp"].get(key))
+        row = {"segment": dict(zip(by, key)), **(c or {main: 0})}
+        if c and cur_tot:
+            row["share_of_restaurant_pct"] = round((c.get(main) or 0) / cur_tot * 100, 1)
+        if cdays:
+            row["comparison"] = p
+            row["vs_comparison_pct"] = _pct((c or {}).get(main), (p or {}).get(main)) if p else None
+        rows.append(row)
+    cut = len(rows) > SEG_MAX
+    return {"restaurant": {"ref": ref, "name": r.get("name"), "company": r.get("company"),
+                           "currency": ctx["currency_of"](r["company"]) if r.get("company") else ""},
+            "by": by, "period": {"from": a.isoformat(), "to": b.isoformat()},
+            "comparison": ({"kind": cmp, "from": cdays[0].isoformat(), "to": cdays[-1].isoformat()} if cdays else None),
+            "segments": rows[:SEG_MAX], "segments_total": len(rows), "cut_to_largest": cut,
+            "days_not_read": missing, "days_without_vat_split": no_vat,
+            "source": ("Simphony menu item totals by major and family group (sales excluding VAT, before discounts)"
+                       if menu else
+                       "Simphony order-type quarter-hour totals (revenue centre, order type, day part, hour); net sales "
+                       "with VAT as Simphony gives them, without VAT by each revenue centre's tax share of the day; a "
+                       "check counts in the hour it was closed") + "; last year = the same weekdays 52 weeks back"}
+
+
 def t_pl_month(ctx, args, progress):
     co = str(args.get("company") or "").strip().upper()
     if not co:
@@ -225,6 +370,7 @@ TOOLS = {
     "kpi_definitions": (t_kpi_definitions, False),
     "sales": (t_sales, True),
     "sales_by_day": (t_sales_by_day, True),
+    "sales_by_segment": (t_sales_by_segment, True),
     "pl_month": (t_pl_month, True),
     "payables_receivables": (t_payables_receivables, True),
     "food_safety": (t_food_safety, True),

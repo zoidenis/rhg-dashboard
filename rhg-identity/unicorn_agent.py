@@ -50,6 +50,19 @@ TOOLS = [
                     "the same weekday last year. At most 62 days.",
      "input_schema": {"type": "object", "required": ["restaurant", "date_from", "date_to"], "properties": {
          "restaurant": {"type": "string"}, "date_from": _DATE, "date_to": _DATE}}},
+    {"name": "sales_by_segment", "tower": "finance", "need": "finance.view",
+     "description": "One restaurant's Simphony sales split by segment: revenue_center, order_type, day_part or hour "
+                    "(net ex VAT, with VAT, checks, guests, average check, discounts), or by the menu's major_group or "
+                    "family_group (sales ex VAT before discounts, items sold); one or two of these at once (the menu "
+                    "groups not mixed with the others). Against the same weekdays last year or the period before. Use "
+                    "it for a part of a restaurant (a lunch, a bar, a terrace, delivery, a menu or a happy hour): the "
+                    "segment names are Simphony's own. At most 62 days.",
+     "input_schema": {"type": "object", "required": ["restaurant", "date_from", "date_to"], "properties": {
+         "restaurant": {"type": "string"}, "date_from": _DATE, "date_to": _DATE,
+         "by": {"type": "array", "items": {"type": "string", "enum": ["revenue_center", "order_type", "day_part", "hour",
+                                                                       "major_group", "family_group"]},
+                "description": "one or two dimensions; default revenue_center"},
+         "compare": {"type": "string", "enum": ["last_year", "prior", "none"]}}}},
     {"name": "pl_month", "tower": "finance", "need": "finance.view",
      "description": "The P&L of a company for a closed month by department (sales, food, labour, opex, EBITDA and "
                     "their % of sales) against budget and last year, with the largest account variances.",
