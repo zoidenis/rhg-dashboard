@@ -124,7 +124,8 @@ class Screens(Case):
         g.click("[data-act=gmode][data-v=board]")
         card = g.locator(f'.bcol[data-col="doing"] [data-card="{t["id"]}"]')
         expect(card).to_have_count(1)
-        card.drag_to(g.locator('.bcol[data-col="new"]'))
+        card.scroll_into_view_if_needed()
+        card.drag_to(g.locator('.bcol[data-col="new"]'), target_position={"x": 60, "y": 40})            # a tall column: its middle may be off the screen
         expect(g.locator(f'.bcol[data-col="new"] [data-card="{t["id"]}"]')).to_have_count(1)
         self.shot(g, "04-board")
         g.click("[data-act=gmode][data-v=list]")
@@ -173,11 +174,11 @@ class Screens(Case):
         expect(g.locator(".drawer")).to_contain_text("Approved by")
 
     def test_a13_email_draft_once(self):
+        db.run("DELETE FROM proposals WHERE username='demo.salt.manager'")
         g = self.page(self.boss, "drafts")
         for _ in range(2):
             self.go(g, "drafts"); g.locator("[data-act=email]").first.click(); g.wait_for_timeout(300)
-        n = db.one("SELECT COUNT(*) n FROM proposals WHERE username=? AND status='open'", ("demo.salt.manager",))["n"]
-        self.assertEqual(n, 1)
+        self.assertEqual(db.one("SELECT COUNT(*) n FROM proposals WHERE username=? AND status='open'", ("demo.salt.manager",))["n"], 1)
 
     def test_a14_phone_complete_with_proof(self):
         t = self.give("Me provë në telefon", 3, proof_required=True)
