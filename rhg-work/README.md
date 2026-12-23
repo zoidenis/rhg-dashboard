@@ -41,7 +41,7 @@ Merge në `main` nuk e ndez RHG Work. Shtohen vetëm dy të drejta te Roles & pe
    ```
    `SERVICE_TOKEN` është aty. Kontrollo `free -m`: serveri ka 1 GB RAM. RHG Work zuri rreth 30 MB në provë, me kufi 96 MB.
 2. **GitHub.** Te repo-ja që bën deploy: Settings → Secrets and variables → Actions → Variables → `WORK_ENABLED` = `true`. Pastaj Actions → Deploy → Run workflow. Hapi "RHG Work" kalon testet, dërgon imazhin, e nis dhe rikrijon nginx-in një herë për adresën `/work/`.
-3. **Struktura.** Kontrollo `org_rhg.json` (lokacionet dhe kodet BC janë nga regjistri i Pulse, me `verified: false`; departamentet dhe ekipet janë propozim). Pastaj:
+3. **Struktura.** Kontrollo `org_rhg.json` (lokacionet dhe kodet BC janë nga regjistri i Pulse, me `verified: false`; struktura u miratua më 23 dhjetor 2026; vendet pa kod BC plotësohen te Konfigurimi). Pastaj:
    ```
    docker compose --profile work exec work python server.py --load-org org_rhg.json
    ```
@@ -70,7 +70,7 @@ Një mesazh që dështon mbetet në radhë dhe riprovohet. Kur përgjigjja e Tea
 
 ### Regjistrat që ekzistojnë sot
 
-- **RHG-Mirembajtje → ASR** dhe **RHG-Blerje → Kerkesa PRO** (Microsoft Lists, pilot) mbulojnë të njëjtat kërkesa si RHG Work. Para aktivizimit vendoset për secilin: zëvendësohet, importohet, apo mbetet dhe lidhet. Fushat `source` dhe `source_ref` ruajnë identifikuesin burimor.
+- **RHG-Mirembajtje → ASR** dhe **RHG-Blerje → Kerkesa PRO** (Microsoft Lists, pilot) mbulojnë të njëjtat kërkesa si RHG Work. Kalimi te RHG Work u miratua, por u la për më vonë (Geri, 23 dhjetor 2026): listat mbeten siç janë. Kur të bëhet, duhet eksporti i tyre në Excel. Fushat `source` dhe `source_ref` ruajnë identifikuesin burimor.
 - **Action Center i Pulse** mban përjashtimet që gjejnë kontrollet. RHG Work mban punën që caktojnë njerëzit. Në v1 nuk sinkronizohen.
 - **Planner.** Vlerë do të kishte një import i njëhershëm i planeve aktive, me lidhjen burimore. Sinkronizimi dykahësh pret vendimin kush fiton kur ndryshojnë të dyja dhe çfarë ndodh kur njëra anë fshin.
 

@@ -1,5 +1,5 @@
 {
- "_note": "Vendet dhe kodet BC janë nga regjistri i Pulse (rhg-finance-local/locintel.py). verified=false derisa Geri t'i konfirmojë; ekipet dhe departamentet janë propozim.",
+ "_note": "Vendet dhe kodet BC janë nga regjistri i Pulse (rhg-finance-local/locintel.py). Le District TIA, OPA Centralizim, OPA Food Truck, Magazina RDS, Le Galerie dhe Sogni u shtuan nga Geri më 23 dhjetor 2026, pa kod BC. OPA Shkodër (franchise) nuk përfshihet. verified=false derisa kodet BC të konfirmohen.",
  "group": {
   "kind": "group",
   "code": "RHG",
@@ -251,6 +251,23 @@
         "name": "Kuzhina"
        }
       ]
+     },
+     {
+      "kind": "location",
+      "code": "L-OPA-CENTRALIZIM",
+      "name": "OPA Centralizim",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-OPA-CENTRALIZIM-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     },
+     {
+      "kind": "location",
+      "code": "L-OPA-FOODTRUCK",
+      "name": "OPA Food Truck"
      }
     ]
    },
@@ -329,6 +346,23 @@
         "name": "Kuzhina"
        }
       ]
+     },
+     {
+      "kind": "location",
+      "code": "L-LEDISTRICT-TIA",
+      "name": "Le District TIA",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-LEDISTRICT-TIA-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-LEDISTRICT-TIA-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
      }
     ]
    },
@@ -358,6 +392,60 @@
       ]
      }
     ]
+   },
+   {
+    "kind": "brand",
+    "code": "B-LEGALERIE",
+    "name": "Le Galerie",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-LEGALERIE",
+      "name": "Le Galerie",
+      "from": "2027-03-01",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-LEGALERIE-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-LEGALERIE-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "brand",
+    "code": "B-SOGNI",
+    "name": "Sogni",
+    "units": [
+     {
+      "kind": "location",
+      "code": "L-SOGNI",
+      "name": "Sogni",
+      "units": [
+       {
+        "kind": "team",
+        "code": "L-SOGNI-SALLE",
+        "name": "Salla"
+       },
+       {
+        "kind": "team",
+        "code": "L-SOGNI-KUZHINE",
+        "name": "Kuzhina"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "kind": "location",
+    "code": "L-MAGAZINA-RDS",
+    "name": "Magazina RDS"
    }
   ]
  },
