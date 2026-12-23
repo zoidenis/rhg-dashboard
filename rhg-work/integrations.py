@@ -176,8 +176,8 @@ def digest(now=None):
         if code not in by_code:
             continue
         ids = ",".join(map(str, sorted(tree.under(by_code[code]))))
-        c = db.one(f"""SELECT COUNT(*) n, COALESCE(SUM(due_at<?),0) late, COALESCE(SUM(status='waiting'),0) blocked FROM tasks t WHERE team_id IN ({ids}) AND restricted=0
-                       AND status IN ('new','doing','waiting','review') AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id=t.project_id AND p.restricted=1)""", (db.now(),))
+        c = db.one(f"""SELECT COUNT(*) n, COALESCE(SUM(due_at<?),0) late, COALESCE(SUM(status IN ('waiting','blocked')),0) blocked FROM tasks t WHERE team_id IN ({ids}) AND restricted=0 AND subtask_of IS NULL
+                       AND status IN ('new','doing','waiting','blocked','review') AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id=t.project_id AND p.restricted=1)""", (db.now(),))
         notify.enqueue("teams", code, f"digest:{code}:{z.date()}", {"kind": "digest", "url": f"{config.PUBLIC_URL}/#/team?place={by_code[code]}",
                        "facts": [["Ekipi", tree.name(by_code[code])], ["Të hapura", c["n"]], ["Të vonuara", c["late"]], ["Në pritje", c["blocked"]]]})
 

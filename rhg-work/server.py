@@ -32,6 +32,7 @@ import integrations
 import mcp
 import notify
 import org
+import personal
 import policy
 import proposals
 import routines
@@ -53,7 +54,7 @@ def me(a):
     teams = [unit(x) for x in order(a.near) if t.units[x]["kind"] in ("department", "location", "team")]
     return {"username": a.me, "name": a.user["name"], "email": a.user.get("email"), "lang": a.user.get("lang") or "sq", "csrf": a.user.get("csrf"), "admin": a.admin, "test": config.TEST,
             "member": bool(a.memberships), "roles": [{"unit": t.name(m["unit_id"]), "role": m["role"], "ends_on": m["ends_on"]} for m in a.memberships],
-            "teams": teams, "lead_of": sorted(a.lead), "places": [x for x in teams if x["kind"] in ("location", "department")], "can_summary": bool(a.read), "can_create": bool(a.work), "handles": bool(a.units & {r["team_id"] for r in db.q("SELECT team_id FROM request_routes")}), "can_shift": bool(routines.places(a)),
+            "teams": teams, "lead_of": sorted(a.lead), "places": [x for x in teams if x["kind"] in ("location", "department")], "can_summary": bool(a.read), "can_create": bool(a.work), "unicorn": "unicorn.use" in (a.user.get("permissions") or []), "handles": bool(a.units & {r["team_id"] for r in db.q("SELECT team_id FROM request_routes")}), "can_shift": bool(routines.places(a)),
             "all_teams": [unit(x) for x in order(t.units) if t.units[x]["kind"] in ("department", "team", "location")],
             "types": service.request_types(), "mcp_writes": config.MCP_WRITES, "sharepoint": bool(config.SHAREPOINT_SITES), "tz": config.TZ}
 
@@ -63,7 +64,7 @@ GET = {
     "me": lambda a, q, i: me(a),
     "mine": lambda a, q, i: service.mine(a.member()),
     "tasks": lambda a, q, i: service.listing(a.member(), {k: v for k, v in q.items() if k not in ("limit", "offset")}, q.get("limit", 200), q.get("offset", 0)),
-    "tasks/#": lambda a, q, i: service.detail(a.member(), i[0]),
+    "tasks/#": lambda a, q, i: {**service.detail(a.member(), i[0]), "in_day": personal.in_day(a, i[0])},
     "people": lambda a, q, i: [{"username": u, "name": n} for u, n in sorted(policy.assignable(a.member().tree, service._team(a, q.get("team"))).items(), key=lambda x: x[1])]
               if service._team(a, q.get("team")) in a.near or a.lead else [],
     "members": lambda a, q, i: sorted({(m["username"], m["name"]) for m in policy.members_on()}, key=lambda x: x[1]) if a.member().lead else [],
@@ -72,7 +73,12 @@ GET = {
     "projects": lambda a, q, i: service.projects(a.member(), q.get("status") or "active"),
     "projects/#": lambda a, q, i: service.project(a.member(), i[0]),
     "summary": lambda a, q, i: service.summary(a, q.get("unit"), q.get("days") or 7),
-    "notifications": lambda a, q, i: notify.listing(a),
+    "notifications": lambda a, q, i: notify.listing(a, q),
+    "count": lambda a, q, i: {**(personal.counts(a) if a.memberships else {"unread": 0}), "drafts": len(proposals.listing(a)["items"]) if a.memberships else 0},
+    "myday": lambda a, q, i: personal.my_day(a),
+    "prefs": lambda a, q, i: personal.prefs(a),
+    "lookup": lambda a, q, i: personal.lookup(a, q.get("q")),
+    "labels": lambda a, q, i: personal.labels(a),
     "drafts": lambda a, q, i: proposals.listing(a),
     "drafts/#": lambda a, q, i: proposals.get(a, i[0]),
     "mcp-keys": lambda a, q, i: auth.keys(a.me),
@@ -106,7 +112,13 @@ POST = {
     "routines/#": lambda a, b, i: routines.save_model(a, b, i[0]),
     "projects": lambda a, b, i: service.save_project(a, b),
     "projects/#": lambda a, b, i: service.save_project(a, b, i[0]),
-    "notifications/read": lambda a, b, i: notify.read(a, b.get("ids")) or {"ok": True},
+    "notifications": lambda a, b, i: notify.mark(a, b),
+    "myday": lambda a, b, i: personal.set_day(a, b),
+    "prefs": lambda a, b, i: personal.save_pref(a, b),
+    "bulk": lambda a, b, i: personal.bulk(a.member(), b),
+    "tasks/#/ack": lambda a, b, i: personal.ack(a, i[0]),
+    "tasks/#/nudge": lambda a, b, i: personal.nudge(a, i[0], b),
+    "tasks/#/checklist/#/promote": lambda a, b, i: personal.promote(a, i[0], i[1]),
     "drafts": lambda a, b, i: proposals.draft(a, service_draft(b), via="web"),
     "drafts/#/confirm": lambda a, b, i: proposals.confirm(a, i[0], b),
     "drafts/#/reject": lambda a, b, i: proposals.reject(a, i[0]),

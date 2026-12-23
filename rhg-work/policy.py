@@ -90,6 +90,7 @@ class Access:
         self.admin = "work.admin" in perms
         self.tree = Tree()
         self.memberships = []
+        self._runs, self._helps = {}, None
         self.staff, self.read, self.lead, self.manager = set(), set(), set(), set()
         for m in members_on():
             if m["username"] != self.me or not in_scope(self.tree.units[m["unit_id"]], user.get("scope")):
@@ -126,20 +127,22 @@ class Access:
         if not self.memberships:
             return "0", []
         ids = lambda s: "(" + (",".join(str(int(x)) for x in sorted(s)) or "NULL") + ")"      # noqa: E731
+        shared = f"EXISTS (SELECT 1 FROM task_people x WHERE x.task_id={t}.id AND x.username=?)"
         named = f"EXISTS (SELECT 1 FROM task_people x WHERE x.task_id={t}.id AND x.username=? AND x.role='participant')"
         in_project = f"EXISTS (SELECT 1 FROM project_people x WHERE x.project_id={t}.project_id AND x.username=?)"
         runs_project = (f"EXISTS (SELECT 1 FROM projects p WHERE p.id={t}.project_id AND (p.owner=? OR EXISTS (SELECT 1 FROM "
                         f"project_people x WHERE x.project_id=p.id AND x.username=? AND x.role='manager')))")
         closed_project = f"EXISTS (SELECT 1 FROM projects p WHERE p.id={t}.project_id AND p.restricted=1)"
-        follows = f"EXISTS (SELECT 1 FROM task_people x WHERE x.task_id={t}.id AND x.username=? AND x.role='follower')"
+        follows = f"EXISTS (SELECT 1 FROM task_people x WHERE x.task_id={t}.id AND x.username=?)"
         near = f"({t}.team_id IN {ids(self.near)} OR {t}.context_id IN {ids(self.near)})"
         sql = f"""(CASE
+          WHEN {t}.private=1 THEN ({t}.owner=? OR {shared})
           WHEN {t}.restricted=1 THEN {named}
           WHEN {closed_project} THEN ({in_project} OR {runs_project})
           ELSE ({t}.team_id IN {ids(self.read)} OR {t}.context_id IN {ids(self.read)}
              OR ({t}.kind IN ('routine','request') AND {t}.team_id IN {ids(self.staff)})
              OR ({t}.kind='incident' AND {t}.context_id IN {ids(self.near)})
-             OR ({near} AND ({t}.owner=? OR {t}.requester=? OR {t}.approver=? OR {follows}))
+             OR ({near} AND ({t}.owner=? OR {t}.requester=? OR {t}.approver=? OR {t}.delegated_by=? OR {follows}))
              OR {runs_project}) END)"""
         m = self.me
         return sql, [m] * sql.count("?")
@@ -155,12 +158,29 @@ class Access:
 
     # ------------------------------------------------------------ changing (always after the task was read as visible)
     def runs_project(self, pid):
-        return bool(pid) and bool(db.one("""SELECT 1 FROM projects p WHERE p.id=? AND (p.owner=? OR EXISTS (SELECT 1 FROM
+        if not pid:
+            return False
+        if pid not in self._runs:
+            self._runs[pid] = self._runs_project(pid)
+        return self._runs[pid]
+
+    def _runs_project(self, pid):
+        return bool(db.one("""SELECT 1 FROM projects p WHERE p.id=? AND (p.owner=? OR EXISTS (SELECT 1 FROM
             project_people x WHERE x.project_id=p.id AND x.username=? AND x.role='manager'))""", (pid, self.me, self.me)))
 
     def can_manage(self, t):
         """Give it to someone, change its deadline, priority and description, cancel it."""
+        if t["private"]:
+            return t["owner"] == self.me
+        if t["owner"] == self.me and t["requester"] == self.me and not t["delegated_by"] and t["kind"] in ("task", "incident"):
+            return True                              # what a person gave to themselves is theirs to change
         return t["team_id"] in self.lead or self.runs_project(t["project_id"])
+
+    def helps(self, t):
+        """A collaborator ticks the checklist and adds proof; the status stays with the owner."""
+        if self._helps is None:
+            self._helps = {r["task_id"] for r in db.q("SELECT task_id FROM task_people WHERE username=? AND role='collaborator'", (self.me,))}
+        return t["id"] in self._helps
 
     def can_work(self, t):
         """Move its status, tick its checklist, add proof."""

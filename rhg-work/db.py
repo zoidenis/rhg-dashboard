@@ -38,15 +38,21 @@ def migrate(conn):
     for f in sorted((config.BASE_DIR / "migrations").glob("[0-9]*.sql")):
         if f.name in have:
             continue
+        conn.execute("PRAGMA foreign_keys=OFF")          # a table built again would trip over the rows that point to it
         conn.execute("BEGIN IMMEDIATE")
         try:
             for st in _split(f.read_text(encoding="utf-8")):
                 conn.execute(st)
             conn.execute("INSERT INTO schema_migrations VALUES (?,?)", (f.name, now()))
+            broken = conn.execute("PRAGMA foreign_key_check").fetchall()
+            if broken:
+                raise sqlite3.IntegrityError(f"{f.name}: {len(broken)} rows would point to nothing")
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
             raise
+        finally:
+            conn.execute("PRAGMA foreign_keys=ON")
         ran.append(f.name)
     return ran
 
@@ -78,8 +84,8 @@ def tx():
     global _depth
     with _lock:
         c = connect()
-        if _depth == 0:
-            c.execute("BEGIN IMMEDIATE")
+        name = f"sp{_depth}"
+        c.execute("BEGIN IMMEDIATE" if _depth == 0 else f"SAVEPOINT {name}")
         _depth += 1
         try:
             yield c
@@ -87,10 +93,12 @@ def tx():
             _depth -= 1
             if _depth == 0:
                 c.execute("ROLLBACK")
+            else:                                  # only this part is undone; the caller may go on (bulk changes)
+                c.execute(f"ROLLBACK TO {name}")
+                c.execute(f"RELEASE {name}")
             raise
         _depth -= 1
-        if _depth == 0:
-            c.execute("COMMIT")
+        c.execute("COMMIT" if _depth == 0 else f"RELEASE {name}")
 
 
 def q(sql, args=()):

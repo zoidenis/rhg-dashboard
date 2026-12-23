@@ -247,7 +247,7 @@ class Files(unittest.TestCase):
     def test_words_in_both_languages(self):
         a, b = (json.loads((config.BASE_DIR / "static" / "i18n" / f"{x}.json").read_text(encoding="utf-8")) for x in ("sq", "en"))
         self.assertEqual(set(a), set(b))
-        js = (config.BASE_DIR / "static" / "work.js").read_text(encoding="utf-8")
+        js = "".join(f.read_text(encoding="utf-8") for f in (config.BASE_DIR / "static").glob("*.js"))
         used = set(re.findall(r'\bt\("([\w.]+)"', js))
         self.assertEqual(sorted(k for k in used if k not in a and not (k.endswith(".") and any(x.startswith(k) for x in a))), [])
 

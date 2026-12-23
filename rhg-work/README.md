@@ -6,7 +6,9 @@ Detyrat, kërkesat, rutinat e turnit dhe projektet e Revo Hospitality Group. Sh�
 
 `start-demo.bat` (Windows) ose `python server.py --demo`, pastaj <http://localhost:8768>. Zgjidh një person demo dhe ndërroje nga shiriti lart. Njerëzit dhe puna janë të shpikura, Teams dhe Outlook janë simulim, dhe asgjë nuk del nga kompjuteri. Për të nisur nga e para, fshi dosjen `data`.
 
-Testet: `cd tests` dhe `python -m unittest test_scenarios test_rules test_with_pulse`.
+Testet: `cd tests` dhe `python -m unittest test_v11 test_scenarios test_rules test_with_pulse`. Testet në shfletues: `pip install playwright`, `playwright install chromium`, pastaj `python -m unittest test_screens`.
+
+Versioni 1.1 (auditi, mungesat, rezultatet e testeve): `docs/rhg-work-v1.1.md`.
 
 ## Çfarë vjen nga Pulse dhe çfarë është e vetja
 
@@ -27,6 +29,7 @@ Testet: `cd tests` dhe `python -m unittest test_scenarios test_rules test_with_p
 
 - Puna e kufizuar shihet vetëm nga njerëzit e emërtuar në të. Asnjë rol nuk e hap, as `work.admin`.
 - Ekrani, kërkimi, përmbledhja, eksporti, njoftimet dhe MCP lexojnë me të njëjtin kusht: `Access.visible()`.
+- Detyra private shihet vetëm nga pronari dhe nga njerëzit që ai emërton. Nuk hyn në asnjë numër, raport ose kërkim të të tjerëve.
 - Pa anëtarësi aktive ose kur Pulse nuk përgjigjet, aksesi refuzohet.
 - Historiku (`audit`) nuk ndryshohet dhe nuk fshihet: e ndalon vetë baza.
 
@@ -49,6 +52,8 @@ Merge në `main` nuk e ndez RHG Work. Shtohen vetëm dy të drejta te Roles & pe
 5. **Anëtarësitë.** RHG Work → Konfigurimi: shto njerëzit nga Pulse, me rolin dhe datat. Pa anëtarësi nuk shihet asnjë punë.
 6. **Rutinat.** Turni im → Modelet e rutinave. Një lokacion pa përgjegjës nuk hap rutina; Konfigurimi e thotë.
 7. **Kontrolli.** `docker compose --profile work ps work` duhet të thotë `healthy`; pastaj një kërkesë prove nga telefoni deri te konfirmimi.
+
+**Kalimi nga 1.0 në 1.1.** Migrimi 003 zbatohet vetë kur niset kontejneri, në një transaksion. Para deploy-it ruaj një kopje të `work.db`: kthimi te 1.0 bëhet vetëm me atë kopje.
 
 Fikja: `WORK_ENABLED` = `false`, hiq `WORK_URL`, `docker compose --profile work stop work` dhe `docker compose up -d identity`. Të dhënat mbeten te volumi `work-data`, që hyn në `backup.sh`.
 
@@ -78,7 +83,7 @@ Një mesazh që dështon mbetet në radhë dhe riprovohet. Kur përgjigjja e Tea
 
 `POST /work/mcp`, me çelës personal (Profili im → Çelësat) ose, brenda Pulse, me sesionin e personit që pyet Unicorn-in (`rhg-identity/work_mcp.py`).
 
-- **Lexim:** `list_my_tasks`, `list_team_tasks`, `get_task`, `get_location_work_summary`, `get_overdue_and_blocked_work`
+- **Lexim:** `get_my_day`, `list_delegated_tasks`, `list_waiting_for`, `get_pending_approvals`, `list_my_tasks`, `list_team_tasks`, `get_task`, `get_location_work_summary`, `get_overdue_and_blocked_work`
 - **Draft:** `draft_task_from_email`, `draft_task`
 - **Shkrim** (vetëm me `WORK_MCP_WRITES=on`): `create_task`, `add_task_comment`, `update_task_status`
 
@@ -90,8 +95,10 @@ Asnjë mjet nuk ndryshon gjë vetë. Përgatit ndryshimin, dhe personi e konfirm
 |---|---|
 | `policy.py`, `auth.py` | Kush është personi dhe çfarë lejohet |
 | `service.py` | Detyrat, kërkesat, projektet, përmbledhja, historiku |
+| `personal.py` | Dita ime, zgjedhjet e personit, kujtesat, ndryshimet në grup |
 | `routines.py` | Rutinat, dorëzimi i turnit, provat |
 | `proposals.py`, `mcp.py` | Draftet, konfirmimi, mjetet e Unicorn |
 | `integrations.py`, `notify.py` | Teams, SharePoint, radha, njoftimet |
-| `server.py`, `static/` | HTTP dhe ndërfaqja; fjalët te `static/i18n/sq.json` dhe `en.json` |
+| `server.py` | HTTP |
+| `static/` | `work.js` baza dhe format, `lists.js` tabela, kanban, kalendari dhe ekranet, `panel.js` detyra e hapur, `app.js` menuja dhe nisja; fjalët te `static/i18n/sq.json` dhe `en.json` |
 | `seed_demo.py` | Të dhënat demo, vetëm për mjedisin e testimit |

@@ -175,7 +175,7 @@ class Scenarios(Case):
     def test_7_unicorn_blocked_work_and_draft(self):
         s = Person("demo.salt.manager")
         got = s.mcp("get_overdue_and_blocked_work", place="SALT Tirana")[1]
-        self.assertIn(("Presim ofertën e dytë", "Blerjet"), [(t["waiting_reason"], t["waiting_on"]) for t in got["blocked"]["tasks"]])
+        self.assertIn(("Presim ofertën e dytë", "Blerjet"), [(t["waiting_reason"], t.get("waiting_on")) for t in got["blocked"]["tasks"]])
         summ = s.mcp("get_location_work_summary", place="SALT Tirana")[1]
         self.assertEqual(summ["indicators"]["blocked"], got["blocked"]["total"])
         self.assertEqual(s.mcp("get_location_work_summary", place="LIFT Steak & Rooftop")[1]["code"], "place_unclear")

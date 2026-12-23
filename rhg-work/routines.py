@@ -147,8 +147,8 @@ def shift(a, place=None):
     return {"places": ps, "place": place, "day": day, "as_of": db.now(), 
             "teams": [{"id": x, "name": a.tree.name(x)} for x in sorted(a.tree.under(place)) if x in a.work],
             "routines": get("t.kind='routine' AND (t.run_day=? OR (t.status IN ('new','doing') AND t.starts_at>=?))", (day, since)),
-            "incidents": get("t.kind='incident' AND t.status IN ('new','doing','waiting','review')", ()),
-            "correctives": get("t.kind='corrective' AND t.status IN ('new','doing','waiting','review')", ()),
+            "incidents": get("t.kind='incident' AND t.status IN ('new','doing','waiting','blocked','review')", ()),
+            "correctives": get("t.kind='corrective' AND t.status IN ('new','doing','waiting','blocked','review')", ()),
             "shifts": sorted({r["shift"] for r in db.q("SELECT shift FROM routines WHERE unit_id=? AND active=1", (place,))}) or ["Mëngjes", "Mbrëmje"],
             "handovers": hs}
 
@@ -166,7 +166,7 @@ def hand_over(a, b):
             raise bad("handed_over", "Ky turn është dorëzuar tashmë sot.")
         where, args = a.visible()
         opened = [r["id"] for r in db.q(f"SELECT t.id FROM tasks t WHERE t.context_id=? AND t.kind IN ('incident','corrective') AND t.restricted=0 "
-                                        f"AND t.status IN ('new','doing','waiting','review') AND {where} ORDER BY t.id", (place, *args))]
+                                        f"AND t.status IN ('new','doing','waiting','blocked','review') AND {where} ORDER BY t.id", (place, *args))]
         hid = db.insert("handovers", unit_id=place, day=day, shift=shift_name, note=note, open_tasks=json.dumps(opened), author=a.me, at=db.now())
         service.audit(a, "handed_over", "handover", hid, after={"place": a.tree.name(place), "day": day, "shift": shift_name})
     return shift(a, place)

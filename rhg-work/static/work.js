@@ -5,7 +5,7 @@
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const mem = {get(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v){ try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }};
-let me = null, W = {}, lang = "sq", route = {view: "mine", q: {}}, unread = 0, drafts = 0, seq = 0, lastFocus = null;
+let me = null, W = {}, lang = "sq", route = {view: "today", q: {}}, unread = 0, drafts = 0, seq = 0, lastFocus = null;
 const t = (k, v) => { let s = W[k] ?? k; for (const x in v || {}) s = s.replace(`{${x}}`, v[x]); return s; };
 
 /* ---------------------------------------------------------------- icons */
@@ -72,7 +72,7 @@ function toast(msg, act, fn){
 function parse(){
   const [p, s] = location.hash.replace(/^#\/?/, "").split("?"), a = p.split("/").filter(Boolean), q = Object.fromEntries(new URLSearchParams(s || ""));
   if (a[0] === "task" && a[1]) { history.replaceState(null, "", `#/mine?task=${a[1]}`); return {view: "mine", q: {task: a[1]}}; }
-  return {view: VIEWS[a[0]] ? a[0] : "mine", id: a[1], q};
+  return {view: VIEWS[a[0]] ? a[0] : "today", id: a[1], q};
 }
 const href = (view, q = {}, id) => `#/${view}${id ? "/" + id : ""}${qs(q) ? "?" + qs(q) : ""}`;
 function setQ(patch, replace){ const q = {...route.q, ...patch}; for (const k in q) if (q[k] == null || q[k] === "") delete q[k]; const h = href(route.view, q, route.id); if (replace) { history.replaceState(null, "", h); go(); } else location.hash = h; }
@@ -94,12 +94,13 @@ function meta(x, ctx = true){
   const m = [];
   if (x.overdue) m.push(`<span class="red">${t("t.overdue")}: ${when(x.due_at)}</span>`); else if (x.due_at && x.status !== "done") m.push(`<span>${when(x.due_at)}</span>`);
   if (x.kind === "request" && !x.accepted_at && x.status === "new") m.push(x.late_answer ? `<span class="red">${t("t.answer.late")}</span>` : `<span>${t("t.answer", {when: when(x.respond_by)})}</span>`);
+  if (x.private) ctx = false;
+  if (x.status === "blocked") m.push(`<span>${t("st.blocked")}: ${esc(x.waiting_reason)}</span>`);
   if (x.status === "waiting" && x.waiting_on) m.push(`<span>${esc(t("t.waits", {who: x.waiting_on}))}</span>`);
   if (ctx) m.push(`<span>${esc(x.context === x.team ? x.team : x.context + " · " + x.team)}</span>`);
   if (x.project) m.push(`<span>${esc(x.project)}</span>`);
   if (x.kind !== "task") m.push(`<span>${t("kd." + x.kind)}</span>`);
-  if (x.restricted) m.push(`<span>${t("t.restricted")}</span>`);
-  return m.join("");
+    return m.join("");
 }
 const prio = x => (x.priority === "urgent" || x.priority === "high") && !["done", "cancelled"].includes(x.status) ? ` <span class="tag ${x.priority}">${t("pr." + x.priority)}</span>` : "";
 const canSt = x => x.moves.length || ["accept", "resolve", "confirm", "approve", "submit", "reopen"].some(a => x.actions.includes(a));
@@ -107,10 +108,9 @@ const stBtn = x => `<button class="st" data-act="status" data-id="${x.id}" ${can
 let shown = {};                                  // the tasks on the screen, by id
 function row(x, o = {}){
   shown[x.id] = x;
-  const open = o.checks && openChecks.has(x.id);
-  return `<div class="row${["done", "cancelled"].includes(x.status) ? " fin" : ""}${route.q.task == x.id ? " sel" : ""}">${stBtn(x)}<div class="main"><button class="tt" data-act="open" data-task="${x.id}">${esc(x.title)}${prio(x)}</button>
-    <div class="mt">${meta(x, o.ctx !== false)}${x.checks ? (o.checks && x.checklist ? `<button class="chk" data-act="checks" data-id="${x.id}" aria-expanded="${open}">${t("t.checks", {done: x.checks_done, n: x.checks})}</button>` : `<span>${t("t.checks", {done: x.checks_done, n: x.checks})}</span>`) : ""}</div>
-    ${open ? `<div class="cks">${x.checklist.map(c => check(x, c)).join("")}</div>` : ""}</div>${o.owner === false ? "" : `<div class="who">${esc(x.owner_name || t("f.noowner"))}</div>`}</div>`;
+  const open = o.checks && openChecks.has(x.id), who = (o.who || o.owner !== false) && x.owner_name && x.owner !== me.username ? `<span>${esc(x.owner_name)}</span>` : o.owner !== false && !x.owner_name ? `<span>${t("f.noowner")}</span>` : "";
+  return `<div class="row${["done", "cancelled"].includes(x.status) ? " fin" : ""}${route.q.task == x.id ? " sel" : ""}" data-row="${x.id}" ${o.day ? 'draggable="true"' : ""}>${tick(x)}<div class="main"><button class="tt" data-act="open" data-task="${x.id}">${esc(x.title)}${prio(x)}</button>
+    <div class="mt">${o.why ? `<span>${t("md.why." + x.why)}</span>` : ""}${meta(x, o.ctx !== false)}${who}${badges(x)}</div></div>${o.why ? `<button class="btn sm" data-act="day" data-id="${x.id}" data-v="1">${t("md.addshort")}</button>` : ""}<button class="ib sm" data-act="rowmenu" data-id="${x.id}" aria-label="${esc(t("d.more") + ": " + x.title)}">${ic("more")}</button></div>`;
 }
 const openChecks = new Set();
 const rows = (l, o) => `<div class="box">${l.map(x => row(x, o)).join("")}</div>`;
@@ -124,11 +124,6 @@ function check(x, c){
 
 /* ---------------------------------------------------------------- the views: each gives the HTML of the main part */
 const VIEWS = {
-  async mine(){
-    const m = await api("mine"), order = ["overdue", "today", "approve", "week", "waiting", "later"];
-    const g = order.filter(b => m.buckets[b].total).map(b => group(t("bk." + b), m.buckets[b].total, rows(m.buckets[b].items, {checks: true, owner: b === "approve" ? undefined : false}))).join("");
-    return head(t("nav.mine")) + (g || empty(t("mine.empty"), t("mine.empty.h"), me.can_create ? `<button class="btn pri" data-act="new-task">${t("new.task")}</button>` : ""));
-  },
   async shift(){
     const s = await api("shift?" + qs({place: route.q.place || mem.get("work.place")})).catch(e => { if (e.code !== "not_found") throw e; mem.set("work.place", null); return api("shift"); });
     if (!s.place) return head(t("nav.shift")) + empty(t("sh.none"));
@@ -143,13 +138,6 @@ const VIEWS = {
       <div>${group(t("sh.incidents"), s.incidents.length, (s.incidents.length ? rows(s.incidents, {ctx: false}) : `<div class="box quiet">${t("sh.none.i")}</div>`) + `<button class="link" data-act="new-incident">${t("new.incident")}</button>`)}
       ${s.correctives.length ? group(t("sh.correctives"), s.correctives.length, rows(s.correctives, {ctx: false})) : ""}
       ${group(t("sh.handover"), null, `<div class="box">${hands}<div class="hand"><button class="btn" data-act="handover" style="width:100%">${t("sh.handover.do")}</button></div></div>`)}</div></div>`;
-  },
-  async team(){
-    const f = filt(), board = route.q.mode === "board", plain = Object.keys(f).every(k => ["place", "team"].includes(k)), wk = f.run ? {} : {work: 1};
-    const get = board ? Promise.all([api("tasks?" + qs({...f, ...wk, status: "open", limit: 300})), api("tasks?" + qs({...f, ...wk, status: "done", limit: 15}))]).then(([a, b]) => ({items: [...a.items, ...b.items], total: a.total + b.total})) : api("tasks?" + qs(plain ? {...f, ...wk, status: "open"} : {...f, ...wk}));
-    const [r, bar] = await Promise.all([get, filterBar(true)]);
-    const x = board ? boardHtml(r.items) : r.items.length ? rows(r.items) + (r.total > r.items.length ? `<p class="sub" style="margin-top:8px">${t("list.shown", {n: r.items.length, total: r.total})}</p>` : "") : empty(t("list.empty"), "", Object.keys(f).length ? `<button class="btn" data-act="clear">${t("filters.clear")}</button>` : "");
-    return head(t("nav.team"), `<div class="seg" role="group"><button data-act="mode" data-v="" aria-pressed="${!board}">${t("view.list")}</button><button data-act="mode" data-v="board" aria-pressed="${board}">${t("view.board")}</button></div><a class="btn" href="api/export?${qs(plain ? {...f, ...wk, status: "open"} : {...f, ...wk})}" download>${t("export")}</a>`, board ? "" : `${r.total}`) + bar + x;
   },
   async requests(){
     const side = route.q.side || (me.handles ? "in" : "out");
@@ -219,75 +207,21 @@ let shiftData = null, adminData = null, models = [];
 const head = (h, right = "", n = "") => `<div class="head"><div class="grow"><h1>${esc(h)}${n !== "" ? ` <span class="sub num" style="font-weight:600">${n}</span>` : ""}</h1></div>${right}</div>`;
 const progress = p => `<div class="meter" aria-hidden="true"><i style="width:${p.tasks ? Math.round(100 * p.done / p.tasks) : 0}%"></i></div><p class="sub">${t("pj.progress", {done: p.done, n: p.tasks})}${p.late ? `, <span class="red">${t("pj.late", {n: p.late})}</span>` : ""}${p.blocked ? ", " + t("pj.blocked", {n: p.blocked}) : ""}</p>`;
 
-async function projectView(){
-  const f = {...filt(), project: route.id}, [p, r, bar] = await Promise.all([api("projects/" + route.id), api("tasks?" + qs({limit: 500, ...f})), filterBar(false)]);
-  project = p;
-  const items = r.items.filter(x => route.q.status || x.status !== "cancelled"), by = id => items.filter(x => (x.phase_id || null) === id);
-  const sec = (name, id, due) => { const l = by(id); return l.length || id ? group(name + (due ? ", " + when(due) : ""), l.length, l.length ? rows(l) : `<div class="box quiet">${t("list.empty")}</div>`) : ""; };
-  return `<a class="link" href="#/projects">${t("nav.projects")}</a>` + head(p.name, p.can_manage ? `<button class="btn" data-act="edit-project">${t("edit")}</button><button class="btn pri" data-act="new-task">${t("new.task")}</button>` : "")
-    + `<div class="card" style="margin-bottom:20px"><p class="txt">${esc(p.description)}</p>${progress(p)}<dl class="facts"><dt>${t("f.owner")}</dt><dd>${esc(p.owner_name)}</dd>${p.due_on ? `<dt>${t("f.due")}</dt><dd>${when(p.due_on)}</dd>` : ""}<dt>${t("pj.units")}</dt><dd>${esc(p.units.map(u => u.name).join(", ") || p.unit)}</dd>${p.people.length ? `<dt>${t("pj.people")}</dt><dd>${esc(p.people.map(x => x.name).join(", "))}</dd>` : ""}</dl>${p.partial ? `<p class="sub" style="margin-top:12px">${t("pj.partial")}</p>` : ""}</div>` + bar
-    + p.phases.map(x => sec(x.name, x.id, x.due_on)).join("") + sec(t("pj.nophase"), null);
-}
 let project = null;
 
-async function filterBar(full){
-  const f = route.q, set = Object.keys(filt()).length, s = (k, first, list) => `<select data-go="${k}" class="${f[k] ? "on" : ""}" aria-label="${esc(first)}">${opt("", first, f[k])}${list}</select>`;
-  const [people, projects] = await Promise.all([me.lead_of.length ? api("members").catch(() => []) : [], full ? api("projects").catch(() => []) : []]);
-  const extra = [["late_answer", "filters.late_answer"], ["blocked", "filters.blocked"]].filter(([k]) => f[k]).map(([, l]) => t(l)).concat(f.run ? [t(f.run === "due" ? "filters.due_runs" : "filters.missed") + ` (${when(f.from)} – ${when(f.to)})`] : [], f.q ? [`“${f.q}”`] : []);
-  return `<div class="flt fold"><button class="btn sm fold-btn" data-act="fold" aria-expanded="false">${ic("sliders")}${t("filters")}${set ? ` (${set})` : ""}</button>${extra.map(x => `<span class="tag">${esc(x)}</span>`).join("")}
-    ${full ? s("place", t("f.short") + ": " + t("all"), teamOpts(me.can_summary ? me.all_teams.filter(u => u.kind !== "team" || me.teams.some(x => x.id === u.id)) : me.teams)) .replace(`value="${esc(f.place)}"`, `value="${esc(f.place)}" selected`) : ""}
-    ${s("owner", t("f.owner") + ": " + t("all"), opt("me", t("f.me"), f.owner) + opt("none", t("f.noowner"), f.owner) + people.filter(p => p[0] !== me.username).map(p => opt(p[0], p[1], f.owner)).join(""))}
-    ${route.q.mode === "board" ? "" : s("status", t("f.status") + ": " + t("all"), ["open", "new", "doing", "waiting", "review", "done", "cancelled"].map(x => opt(x, t("st." + x), f.status)).join(""))}
-    ${s("due", t("due.any"), ["overdue", "today", "week", "none"].map(x => opt(x, t("due." + x), f.due)).join(""))}
-    ${full ? s("project", t("f.project") + ": " + t("all"), projects.map(p => opt(p.id, p.name, f.project)).join("")) : ""}
-    ${s("priority", t("f.priority") + ": " + t("all"), ["urgent", "high", "normal", "low"].map(x => opt(x, t("pr." + x), f.priority)).join(""))}
-    ${set ? `<button class="link x" data-act="clear">${t("filters.clear")}</button>` : ""}</div>`;
-}
-function boardHtml(items){
-  return `<div class="board" tabindex="-1">${["new", "doing", "waiting", "review", "done"].map(s => { const l = items.filter(x => x.status === s); return `<section class="bcol" data-col="${s}" aria-label="${t("st." + s)}"><h3>${stIcon(s)}${t("st." + s)}<span class="c num">${l.length}</span></h3>${l.map(x => { shown[x.id] = x;
-    return `<div class="bc" data-card="${x.id}" ${x.moves.length ? 'draggable="true"' : ""}>${stBtn(x)}<div class="main"><button class="tt" data-act="open" data-task="${x.id}">${esc(x.title)}</button>${prio(x)}<div class="mt">${esc(x.owner_name || t("f.noowner"))}${x.due_at && s !== "done" ? `, <span class="${x.overdue ? "red" : ""}">${when(x.due_at)}</span>` : ""}</div></div></div>`; }).join("")}</section>`; }).join("")}</div>`;
-}
-
-/* ---------------------------------------------------------------- one task */
-let cur = null;
-async function drawer(){
-  let d = $(".drawer");
-  if (!route.q.task) { if (d) { d.remove(); cur = null; const b = lastFocus && $(`[data-task="${lastFocus}"]`); if (b) b.focus(); } return; }
-  const first = !d;
-  if (first) { d = document.createElement("aside"); d.className = "drawer"; d.tabIndex = -1; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", t("kd.task")); d.innerHTML = `<div class="db">${skel}</div>`; document.body.append(d); d.focus(); }
-  const id = route.q.task;
-  try { const x = await api("tasks/" + id); if (route.q.task !== id) return; cur = x; shown[x.id] = x; d.innerHTML = taskHtml(x); if (first) d.focus(); }
-  catch (e) { d.innerHTML = `<div class="dh"><span class="grow"></span><button class="ib" data-act="close" aria-label="${t("cancel")}">${ic("x")}</button></div><div class="db">${failBox(e)}</div>`; }
-}
-function taskHtml(x){
-  const can = a => x.actions.includes(a), F = [], add = (k, v) => v && F.push(`<dt>${k}</dt><dd>${v}</dd>`), form = x.form || {};
-  add(t("f.status"), can("move") && x.moves.length ? `<button class="chk" data-act="status" data-id="${x.id}">${pill(x.status)}</button>` : pill(x.status));
-  add(t("f.owner"), esc(x.owner_name || t("f.noowner")) + (can("assign") && (x.kind !== "request" || x.accepted_at) ? ` <button class="chk" data-act="assign">${t("edit")}</button>` : ""));
-  add(t("f.due"), x.due_at ? `<span class="${x.overdue ? "red" : ""}">${when(x.due_at)}${x.overdue ? ", " + t("t.overdue").toLowerCase() : ""}</span>` + (can("edit") ? ` <button class="chk" data-act="edit-task">${t("edit")}</button>` : "") : "");
-  add(t("f.priority"), t("pr." + x.priority)); add(t("f.team"), esc(x.team)); if (x.context !== x.team) add(t("f.short"), esc(x.context));
-  if (x.project) add(t("f.project"), `<a href="${href("projects", {}, x.project_id)}">${esc(x.project)}</a>`);
-  add(t("d.requester"), x.kind === "routine" ? "" : esc(x.requester_name) + ", " + when(x.created_at));
-  if (x.request_type) { add(t("f.type"), esc(x.request_label[lang])); x.request_fields.forEach(f => form[f.key] && add(esc(f[lang]), esc(f.options ? (f.options.find(o => o.key === form[f.key]) || {})[lang] : form[f.key]))); }
-  add(t("d.accepted"), x.accepted_name && esc(x.accepted_name) + ", " + when(x.accepted_at)); add(t("f.approver"), x.needs_approval && esc(x.approver_name || t("ro.manager"))); add(t("d.approved"), x.approved_name && esc(x.approved_name) + ", " + when(x.approved_at)); add(t("d.confirmed"), x.confirmed_name && esc(x.confirmed_name) + ", " + when(x.confirmed_at));
-  add(t("d.parent"), x.parent && `<button class="chk" data-act="open" data-task="${x.parent.id}">${esc(x.parent.code)} ${esc(x.parent.title)}</button>`);
-  const box = [];
-  if (x.kind === "request" && x.status === "new" && !x.accepted_at) box.push(`<div class="ask"><b class="${x.late_answer ? "red" : ""}">${x.late_answer ? t("t.answer.late") : t("t.answer", {when: when(x.respond_by)})}</b>${can("accept") ? `<div class="acts"><button class="btn pri" data-act="accept">${t("d.accept")}</button><button class="btn" data-act="reroute">${t("d.reroute")}</button></div>` : ""}</div>`);
-  if (x.status === "waiting") box.push(`<div class="ask w"><b>${esc(t("t.waits", {who: x.waiting_on}))}</b><p class="txt">${esc(x.waiting_reason)}</p>${x.moves.includes("doing") ? `<div class="acts"><button class="btn" data-act="to" data-v="doing">${t("st.doing")}</button></div>` : ""}</div>`);
-  if (x.resolution && ["review", "done"].includes(x.status)) box.push(`<div class="ask"><b>${can("confirm") ? t("d.confirm.q") : t("d.resolution.t")}</b><p class="txt">${esc(x.resolution)}</p>${can("confirm") ? `<div class="acts"><button class="btn pri" data-act="confirm">${t("d.confirm")}</button><button class="btn" data-act="reopen">${t("d.notsolved")}</button></div>` : ""}</div>`);
-  if (can("approve")) box.push(`<div class="ask"><b>${t("bk.approve")}</b><div class="acts"><button class="btn pri" data-act="approve">${t("d.approve")}</button><button class="btn" data-act="return">${t("d.return")}</button></div></div>`);
-  const acts = [can("resolve") && `<button class="btn pri" data-act="resolve">${t("d.resolve")}</button>`, can("submit") && `<button class="btn pri" data-act="submit" data-id="${x.id}">${t("sh.submit")}</button>`,
-    can("move") && x.kind !== "request" && x.moves.includes("done") && `<button class="btn pri" data-act="to" data-v="done">${t("st.done")}</button>`, can("move") && !x.moves.includes("done") && x.kind !== "request" && x.status !== "review" && `<button class="btn pri" data-act="to" data-v="review">${t("st.review")}</button>`,
-    can("proof") && `<button class="btn" data-act="photo" data-id="${x.id}">${ic("cam")}${t("d.proof.add")}</button>`, can("reroute") && x.accepted_at && `<button class="btn" data-act="reroute">${t("d.reroute")}</button>`, can("reopen") && !can("confirm") && `<button class="btn" data-act="reopen">${t("d.reopen")}</button>`, can("cancel") && `<button class="btn bad" data-act="to" data-v="cancelled">${t("d.cancel")}</button>`].filter(Boolean).join("");
-  const follows = x.followers.some(f => f.username === me.username);
-  return `<div class="dh"><span class="grow">${esc(x.code)} · ${t("kd." + x.kind)}${x.restricted ? " · " + t("t.restricted") : ""}</span>${x.restricted ? "" : `<button class="link" data-act="follow" data-v="${follows ? "" : 1}">${t(follows ? "d.unfollow" : "d.follow")}</button>`}<button class="ib" data-act="close" aria-label="${t("cancel")}">${ic("x")}</button></div>
-  <div class="db"><h1>${esc(x.title)}${prio(x)}</h1>${box.join("")}<dl class="facts">${F.join("")}</dl>${x.description ? `<p class="txt" style="margin-top:16px">${esc(x.description)}</p>` : ""}${acts ? `<div class="acts">${acts}</div>` : ""}
-  ${x.checklist.length || (can("edit_checklist") && x.kind !== "routine") ? `<section><h2>${t("d.checklist")}${x.checks ? ` ${x.checks_done}/${x.checks}` : ""}</h2><div class="box">${x.checklist.map(c => check(x, c)).join("")}${can("edit_checklist") && x.kind !== "routine" ? `<form data-quick="checklist" class="hand" style="display:flex;gap:8px"><label class="f" style="margin:0;flex:1"><span class="vis">${t("d.check.add")}</span><input name="text" placeholder="${t("d.check.add")}" maxlength="300" required></label><button class="btn">${t("add")}</button></form>` : ""}</div></section>` : ""}
-  ${x.correctives.length ? `<section><h2>${t("d.correctives")}</h2>${x.correctives.map(c => `<button class="link" data-act="open" data-task="${c.id}">${esc(c.code)} ${esc(c.title)}</button><br>`).join("")}</section>` : ""}
-  ${x.proofs.length || can("proof") ? `<section><h2>${t("d.proofs")}</h2><div class="phs">${x.proofs.map(p => p.kind === "photo" ? `<a href="api/proofs/${p.id}" target="_blank" rel="noopener"><img src="api/proofs/${p.id}" alt="${esc(t("ck.photo") + ", " + p.by_name + ", " + when(p.at))}" loading="lazy"></a>` : `<div class="card" style="flex:1 1 100%;padding:10px 14px"><p class="txt">${esc(p.note)}</p><span class="sub">${esc(p.by_name)}, ${when(p.at)}</span></div>`).join("")}</div>${can("proof") ? `<button class="link" data-act="proof-note">${t("d.proof.note")}</button>` : ""}</section>` : ""}
-  ${x.links.length || (can("link") && me.sharepoint) ? `<section><h2>${t("d.links")}</h2>${x.links.map(l => `<div style="display:flex;align-items:center;gap:8px"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" style="flex:1;padding:8px 0">${esc(l.title)}${l.site ? ` <span class="sub">${esc(l.site)}</span>` : ""}</a>${l.kind === "document" && can("link") ? `<button class="ib" data-act="unlink" data-id="${l.id}" aria-label="${esc(t("remove") + ": " + l.title)}">${ic("x")}</button>` : ""}</div>`).join("")}${can("link") && me.sharepoint ? `<button class="link" data-act="doc">${t("d.link.add")}</button>` : ""}</section>` : ""}
-  ${x.followers.length || can("follow") ? `<section><h2>${t(x.restricted ? "d.participants" : "d.followers")}</h2><div class="people">${x.followers.map(f => `<span>${esc(f.name)}</span>`).join("")}</div>${can("follow") ? `<button class="link" data-act="add-follower">${t("add")}</button>` : ""}</section>` : ""}
-  <section><h2>${t("d.comments")}</h2>${x.comments.map(c => `<div class="cm"><b>${esc(c.author_name)}</b> <span class="sub">${when(c.at)}${c.via === "mcp" ? ", " + t("h.via.mcp") : ""}</span><p class="txt">${esc(c.text)}</p></div>`).join("")}<form data-quick="comments"><label class="f" style="margin-top:8px"><span class="vis">${t("d.comment.ph")}</span><textarea name="text" placeholder="${t("d.comment.ph")}" maxlength="4000" required style="min-height:64px"></textarea></label><div class="acts" style="margin-top:8px"><button class="btn">${t("send")}</button></div></form></section>
-  <section><h2>${t("d.history")}</h2>${x.history.slice().reverse().map(h => `<div class="his"><b>${esc(h.actor)}</b> ${t("h." + h.action)}${h.after && h.after.status && h.action === "status" ? ": " + t("st." + h.after.status) : ""}${h.after && h.after.owner && ["reassigned", "accepted"].includes(h.action) ? ": " + esc(h.after.owner) : ""}${h.after && h.after.due_at && h.action === "edited" ? ": " + when(h.after.due_at) : ""}${h.after && h.after.follower ? ": " + esc(h.after.follower) : ""}${h.note ? ". " + esc(h.note) : ""}${h.via === "mcp" ? ", " + t("h.via.mcp") : ""} · ${when(h.at)}</div>`).join("")}</section></div>`;
+async function filterBar(o = {}){
+  const f = route.q, full = o.full, set = Object.keys(filt()).filter(k => !["scope", "deleg", "month", "q"].includes(k)).length, s = (k, first, list) => `<select data-go="${k}" class="${f[k] ? "on" : ""}" aria-label="${esc(first)}">${opt("", first, f[k])}${list}</select>`;
+  const [people, projects, labels] = await Promise.all([o.team || full ? (me.lead_of.length ? api("members").catch(() => []) : []) : [], !o.project ? api("projects").catch(() => []) : [], api("labels").catch(() => [])]);
+  const extra = [["late_answer", "filters.late_answer"], ["blocked", "filters.blocked"]].filter(([k]) => f[k]).map(([, l]) => t(l)).concat(f.run ? [t(f.run === "due" ? "filters.due_runs" : "filters.missed") + ` (${when(f.from)} – ${when(f.to)})`] : [], f.q ? [`“${f.q}”`] : []), all = ": " + t("all");
+  return `<div class="flt fold"><button class="tb${set ? " on" : ""}" data-act="fold" aria-expanded="false">${ic("sliders")}${t("filters")}${set ? ` (${set})` : ""}</button>${extra.map(x => `<span class="tag">${esc(x)}</span>`).join("")}
+    ${o.project ? "" : s("place", t("f.short") + all, (me.can_summary ? me.all_teams.filter(u => u.kind !== "team" || me.teams.some(x => x.id === u.id)) : me.teams).map(u => opt(u.id, unitName(u), f.place)).join(""))}
+    ${o.team || full ? s("owner", t("f.owner") + all, opt("me", t("f.me"), f.owner) + opt("none", t("f.noowner"), f.owner) + people.filter(p => p[0] !== me.username).map(p => opt(p[0], p[1], f.owner)).join("")) : ""}
+    ${f.scope || f.deleg ? "" : s("status", t("f.status") + all, ["open", "new", "doing", "waiting", "blocked", "review", "done", "cancelled"].map(x => opt(x, t("st." + x), f.status)).join(""))}
+    ${s("due", t("due.any"), ["overdue", "today", "week", "none"].map(x => opt(x, t("due." + (x === "week" ? "week7" : x)), f.due)).join(""))}
+    ${o.project ? "" : s("project", t("f.project") + all, projects.map(p => opt(p.id, p.name, f.project)).join(""))}
+    ${s("priority", t("f.priority") + all, ["urgent", "high", "normal", "low"].map(x => opt(x, t("pr." + x), f.priority)).join(""))}
+    ${labels.length ? s("label", t("f.labels") + all, labels.map(l => opt(l, l, f.label)).join("")) : ""}
+    ${set || f.q ? `<button class="link x" data-act="clear">${t("filters.clear")}</button>` : ""}</div>`;
 }
 
 /* ---------------------------------------------------------------- dialogs. A form keeps its key and what was written until it is saved */
@@ -340,25 +274,6 @@ function tells(f){
 const lines = v => (v || "").split("\n").map(x => x.trim()).filter(Boolean);
 
 const D = {
-  plus: () => dialog(t("new.what"), `<div class="big">${me.can_shift ? `<button type="button" class="btn" data-n="request"><span>${t("new.request")}<small>${t("new.request.h")}</small></span></button>` : ""}${me.can_create ? `<button type="button" class="btn" data-n="task"><span>${t("new.task")}<small>${t("new.task.h")}</small></span></button>` : ""}${me.can_shift ? `<button type="button" class="btn" data-n="incident"><span>${t("new.incident")}<small>${t("new.incident.h")}</small></span></button>` : `<button type="button" class="btn" data-n="request"><span>${t("new.request")}<small>${t("new.request.h")}</small></span></button>`}</div>`, {init: (d, close) => d.addEventListener("click", e => { const b = e.target.closest("[data-n]"); if (b) { close(); D[b.dataset.n](); } })}),
-  task(kind = "task"){
-    const inProj = route.view === "projects" && route.id && project && project.can_manage ? project : null, teams = inProj ? me.all_teams.filter(u => inProj.teams.some(p => p.id === u.id || p.id === u.place_id)) : me.teams.filter(u => u.work);
-    if (!teams.length) { toast(t("no.member.h")); return; }
-    const inc = kind === "incident", place = inc && (shiftData ? shiftData.place : null), first = inc ? place : (teams.find(u => me.lead_of.includes(u.id)) || teams[0]).id;
-    const list = inc ? teams.filter(u => (me.places.find(p => p.id === u.place_id) || {}).kind === "location") : teams;
-    dialog(t(inc ? "new.incident" : "new.task"), F.input("title", t("f.title"), {req: 1}) + F.sel("team_id", t("f.team"), teamOpts(list, first), {req: 1, attr: "data-owners"})
-      + (inc ? F.area("description", t("f.desc")) + F.opts("priority", t("f.priority"), ["normal", "high", "urgent"].map(p => [p, t("pr." + p)]), "high")
-        : F.sel("owner", t("f.owner"), "") + F.input("due_at", t("f.due"), {type: "datetime-local", req: 1, v: soon(24)}) + (inProj && inProj.phases.length ? F.sel("phase_id", t("f.phase"), opt("", t("none")) + inProj.phases.map(p => opt(p.id, p.name)).join("")) : "")
-        + F.opts("priority", t("f.priority"), ["low", "normal", "high", "urgent"].map(p => [p, t("pr." + p)]), "normal")
-        + `<details class="f"><summary>${t("f.more")}</summary>${F.area("description", t("f.desc"))}${F.area("checklist", t("f.checklist"))}${F.sel("approver", t("f.approver"), opt("", t("none")))}${F.box("proof_required", t("f.proof"))}
-          ${me.can_shift ? F.box("external", t("f.external")) + `<div data-ext hidden>${F.sel("source", t("f.type"), opt("zenput", "Zenput") + opt("crunchtime", "CrunchTime"))}${F.input("source_url", t("f.external.url"), {type: "url"})}${F.input("source_ref", t("f.external.ref"))}</div>` : ""}
-          ${me.lead_of.length ? F.box("restricted", t("f.restricted")) + `<div data-res hidden>${F.sel("participants", t("f.participants"), "", {multi: 1})}</div>` : ""}</details>`),
-      {ok: t("save"), init: d => { const s = $("[data-owners]", d); if (!inc) { owners(s); s.onchange = () => { $('[name="owner"]', d).dataset.cur = ""; owners(s); }; }
-        const ext = $('[name="external"]', d); if (ext) ext.onchange = () => $("[data-ext]", d).hidden = !ext.checked;
-        const res = $('[name="restricted"]', d); if (res) res.onchange = async () => { $("[data-res]", d).hidden = !res.checked; if (res.checked) $('[name="participants"]', d).innerHTML = (await api("members")).filter(p => p[0] !== me.username).map(p => opt(p[0], p[1])).join(""); }; },
-        save: (v, key) => { const b = {...v, kind, checklist: lines(v.checklist)}; if (inProj) b.project_id = inProj.id; if (inc) delete b.owner; if (v.external) b.kind = "corrective"; else { delete b.source; delete b.source_url; delete b.source_ref; } delete b.external; if (!v.restricted) delete b.participants; return api("tasks", b, key); },
-        done: async r => { toast(`${r.code} · ${t("saved")}`); await refresh(); }});
-  },
   incident: () => D.task("incident"),
   request(){
     const saved = (() => { try { return JSON.parse(sessionStorage.getItem("work.request") || "null"); } catch (e) { return null; } })() || {}, pl = me.places, def = saved.place || (pl.find(p => p.kind === "location") || pl[0] || {}).id;
@@ -371,15 +286,9 @@ const D = {
         save: async (v, key) => { if (!v.type) throw new Err("type", t("rq.type")); return api("requests", v, key); },
         done: async r => { try { sessionStorage.removeItem("work.request"); } catch (e) {} toast(t("rq.sent", {code: r.code, team: r.team}) + ". " + t("rq.answer", {when: when(r.respond_by)})); if (route.view === "requests") setQ({side: "out"}); else await refresh(); if (route.view === "requests") await refresh(); }});
   },
-  status(id){
-    const x = shown[id]; if (!x) return;
-    const extra = x.actions.filter(a => ["accept", "resolve", "confirm", "approve", "submit", "reopen"].includes(a) && !(a === "submit" && x.kind !== "routine"));
-    if (!x.moves.length && extra.length) { openTask(id); return; }
-    dialog(x.title, `<div class="menu">${x.moves.map(s => `<button type="button" class="btn" data-s="${s}">${stIcon(s)}${t("st." + s)}</button>`).join("")}${extra.includes("resolve") ? `<button type="button" class="btn" data-s="resolve">${stIcon("done")}${t("d.resolve")}</button>` : ""}</div>`,
-      {init: (d, close) => { d.addEventListener("click", e => { const b = e.target.closest("[data-s]"); if (b) { close(); b.dataset.s === "resolve" ? D.resolve(x) : D.move(x, b.dataset.s); } }); const b = $("[data-s]", d); if (b) b.focus(); }});
-  },
   move(x, s){
-    if (s === "waiting") dialog(t("st.waiting"), F.area("reason", t("d.waiting.why"), {req: 1}) + `<h3 style="margin-top:18px">${t("d.waiting.who")}</h3>` + F.sel("waiting_unit", t("d.waiting.unit"), opt("", t("choose")) + teamOpts(me.all_teams)) + F.input("waiting_text", t("d.waiting.other")),
+    if (s === "blocked") dialog(t("st.blocked"), F.area("reason", t("d.blocked.why"), {req: 1}) + F.sel("waiting_unit", t("d.waiting.unit"), opt("", t("none")) + teamOpts(me.all_teams)), {ok: t("save"), save: (v, k) => api(`tasks/${x.id}/status`, {...v, waiting_unit: v.waiting_unit || null, status: s, version: x.version}, k)});
+    else if (s === "waiting") dialog(t("st.waiting"), F.area("reason", t("d.waiting.why"), {req: 1}) + `<h3 style="margin-top:18px">${t("d.waiting.who")}</h3>` + F.sel("waiting_unit", t("d.waiting.unit"), opt("", t("choose")) + teamOpts(me.all_teams)) + F.input("waiting_text", t("d.waiting.other")),
       {ok: t("save"), save: (v, k) => api(`tasks/${x.id}/status`, {...v, waiting_unit: v.waiting_unit || null, status: s, version: x.version}, k)});
     else if (s === "cancelled") D.reason(t("d.cancel"), v => [`tasks/${x.id}/status`, {status: s, reason: v, version: x.version}]);
     else change(`tasks/${x.id}/status`, {status: s, version: x.version}, async () => { toast(`${t("st." + s)}: ${x.title}`); await refresh(); });
@@ -388,8 +297,6 @@ const D = {
   accept: x => dialog(t("d.accept"), `<p class="sub">${t("d.accept.h")}</p>` + F.sel("owner", t("f.owner"), x.assignable.map(p => opt(p.username, p.name, me.username)).join(""), {req: 1}) + F.input("due_at", t("f.due"), {type: "datetime-local", req: 1, v: soon(x.priority === "urgent" ? 4 : 24)}), {ok: t("d.accept"), save: (v, k) => api(`tasks/${x.id}/accept`, {...v, version: x.version}, k)}),
   resolve: x => dialog(t("d.resolve"), F.area("resolution", t("d.resolution"), {req: 1}), {ok: t("d.resolve"), save: (v, k) => api(`tasks/${x.id}/resolve`, {...v, version: x.version}, k)}),
   reroute: x => dialog(t("d.reroute"), F.sel("team_id", t("f.team"), opt("", t("choose")) + teamOpts(me.all_teams.filter(u => u.id !== x.team_id && u.kind !== "location" && (me.all_teams.find(p => p.id === u.place_id) || {}).kind !== "location")), {req: 1}) + F.area("reason", t("f.reason"), {req: 1}), {ok: t("send"), save: (v, k) => api(`tasks/${x.id}/reroute`, {...v, version: x.version}, k), done: r => { if (r.left) { toast(t("d.rerouted", {code: r.code})); setQ({task: null}); } return refresh(); }}),
-  assign: x => dialog(t("d.assign"), F.sel("owner", t("f.owner"), x.assignable.map(p => opt(p.username, p.name, x.owner)).join(""), {req: 1}), {ok: t("save"), save: (v, k) => api(`tasks/${x.id}/edit`, {...v, version: x.version}, k)}),
-  edit: x => dialog(t("edit"), F.input("title", t("f.title"), {req: 1, v: x.title}) + F.input("due_at", t("f.due"), {type: "datetime-local", req: 1, v: localInput(x.due_at)}) + F.opts("priority", t("f.priority"), ["low", "normal", "high", "urgent"].map(p => [p, t("pr." + p)]), x.priority) + F.area("description", t("f.desc"), {v: x.description}), {ok: t("save"), save: (v, k) => api(`tasks/${x.id}/edit`, {...v, version: x.version}, k)}),
   problem: (id, item, was) => dialog(t("ck.problem"), F.area("note", t("ck.problem.q"), {req: 1}), {ok: t("save"), save: (v, k) => api(`tasks/${id}/checklist/${item}`, {...v, state: "problem", was}, k)}),
   async submit(id){
     const x = shown[id], left = x.checklist.filter(c => c.state !== "done"), send = k => api(`tasks/${id}/submit`, {confirm_open: left.length > 0}, k);
@@ -413,12 +320,6 @@ const D = {
       + F.area("items", t("rm.items"), {req: 1, v: (r.items || []).map(i => (i.proof ? "* " : "") + i.text).join("\n")}) + F.input("closed_days", t("rm.closed"), {v: (r.closed_days || []).join(", ")}) + F.sel("external_system", t("f.external"), opt("", t("none")) + opt("zenput", "Zenput", r.external_system) + opt("crunchtime", "CrunchTime", r.external_system)) + F.input("external_url", t("f.external.url"), {type: "url", v: r.external_url}) + F.box("active", t("rm.active"), r.id ? r.active : true),
       {ok: t("save"), save: (v, k) => api("routines" + (r.id ? "/" + r.id : ""), {...v, weekdays: $$("dialog [data-day]:checked").map(x => x.dataset.day).join(""), closed_days: v.closed_days.split(",").map(x => x.trim()).filter(Boolean), items: lines(v.items).map(x => ({text: x.replace(/^\*\s*/, ""), proof: x.startsWith("*")}))}, k)});
   },
-  async bell(){
-    const n = await api("notifications");
-    dialog(t("nt.title"), n.items.length ? `${n.unread ? `<button type="button" class="link" data-read>${t("nt.read")}</button>` : ""}<div class="box">${n.items.map(x => `<div class="hand">${x.hidden ? `<span class="sub">${t("nt.hidden")}</span>` : `<button type="button" class="chk" data-t="${x.task_id}">${esc(x.code)} ${esc(x.title)}</button><br>${x.read_at ? "" : `<b>`}${t("nt." + x.kind)}${x.read_at ? "" : "</b>"}`} <span class="sub">${x.actor ? esc(x.actor) + ", " : ""}${when(x.at)}</span></div>`).join("")}</div>` : `<p class="empty">${t("nt.empty")}</p>`,
-      {init: (d, close) => d.addEventListener("click", async e => { const b = e.target.closest("[data-t]"); if (b) { close(); openTask(b.dataset.t); api("notifications/read", {}).then(count); } if (e.target.closest("[data-read]")) { await api("notifications/read", {}); close(); count(); } })});
-  },
-  more: () => dialog(me.name, `<div class="menu">${nav().filter(n => !["mine", "shift", "requests"].includes(n)).concat("profile").map(n => `<a class="btn" data-x href="#/${n}">${ic(P[n] ? n : "user")}${t("nav." + n)}${n === "drafts" && drafts ? ` (${drafts})` : ""}</a>`).join("")}${me.test ? "" : `<a class="btn" href="/">${ic("out")}${t("nav.pulse")}</a>`}</div>`),
   person: () => dialog(t("ad.person"), F.input("username", t("ad.person.ph"), {req: 1}), {ok: t("add"), save: (v, k) => api("admin/people", v, k)}),
   member: () => dialog(t("ad.members"), F.sel("username", t("f.owner"), adminData.people.map(p => opt(p.username, `${p.name} (${p.username})`)).join(""), {req: 1}) + F.sel("unit_id", t("ad.unit"), adminData.units.map(u => opt(u.id, u.kind === "team" ? u.parent + " · " + u.name : u.name)).join(""), {req: 1}) + F.sel("role", t("ad.role"), ["staff", "lead", "manager", "executive"].map(r => opt(r, t("ro." + r))).join("")) + `<div class="fg">${F.input("starts_on", t("ad.from"), {type: "date"})}${F.input("ends_on", t("ad.to"), {type: "date"})}</div>`, {ok: t("add"), save: (v, k) => api("admin/memberships", v, k)}),
   unit(id){ const u = adminData.units.find(x => x.id == id) || {}; dialog(u.id ? u.name : t("ad.newunit"), (u.id ? "" : F.sel("kind", t("ad.kind"), ["location", "team", "department", "brand"].map(k => opt(k, t("uk." + k))).join("")) + F.sel("parent_id", t("ad.parent"), adminData.units.filter(x => x.kind !== "team").map(x => opt(x.id, `${x.name} (${t("uk." + x.kind)})`)).join("")) + F.input("code", t("ad.code"), {req: 1})) + F.input("name", t("f.title"), {req: 1, v: u.name}) + `<div class="fg">${F.input("company", "Business Central", {v: u.company})}${F.input("bc_code", "Location Code", {v: u.bc_code})}</div>` + F.box("verified", t("ad.verified"), u.verified) + F.box("seasonal", t("ad.seasonal"), u.seasonal) + `<div class="fg">${F.input("active_from", t("ad.from"), {type: "date", v: u.active_from})}${F.input("active_to", t("ad.to"), {type: "date", v: u.active_to})}</div>`, {ok: t("save"), save: (v, k) => api("admin/units", {...v, id: u.id}, k)}); },
@@ -437,77 +338,21 @@ function photo(id, item){
 
 /* ---------------------------------------------------------------- what a tap does */
 const A = {
-  refresh: () => refresh(), open: b => openTask(b.dataset.task), close: () => setQ({task: null}), status: b => D.status(b.dataset.id), checks: b => { const i = +b.dataset.id; openChecks.has(i) ? openChecks.delete(i) : openChecks.add(i); refresh(); },
+  refresh: () => refresh(), open: b => openTask(b.dataset.task), close: () => setQ({task: null}), checks: b => { const i = +b.dataset.id; openChecks.has(i) ? openChecks.delete(i) : openChecks.add(i); refresh(); },
   tick: b => { const d = b.dataset, to = d.was === "done" ? "open" : "done"; b.parentNode.classList.toggle("done", to === "done"); return change(`tasks/${d.id}/checklist/${d.item}`, {state: to, was: d.was}); },
   problem: b => b.dataset.was === "problem" ? change(`tasks/${b.dataset.id}/checklist/${b.dataset.item}`, {state: "open", was: "problem"}) : D.problem(b.dataset.id, b.dataset.item, b.dataset.was), photo: b => photo(b.dataset.id, b.dataset.item), submit: b => D.submit(b.dataset.id),
-  plus: () => D.plus(), "new-task": () => D.task(), "new-request": () => D.request(), "new-incident": () => D.task("incident"), "new-project": () => D.project(), "edit-project": () => D.project(project), handover: () => D.handover(), receive: b => change(`handovers/${b.dataset.id}/receive`, {}),
-  mode: b => setQ({mode: b.dataset.v}), side: b => setQ({side: b.dataset.v}), days: b => setQ({days: b.dataset.v}), tab: b => setQ({tab: b.dataset.v}), clear: () => { location.hash = href(route.view, route.q.mode ? {mode: route.q.mode} : {}, route.id); }, fold: b => { const o = b.parentNode.classList.toggle("fold"); b.setAttribute("aria-expanded", !o); },
-  to: b => D.move(cur, b.dataset.v), accept: () => D.accept(cur), resolve: () => D.resolve(cur), reroute: () => D.reroute(cur), assign: () => D.assign(cur), "edit-task": () => D.edit(cur), doc: () => D.doc(cur), "proof-note": () => D.proofNote(cur), "add-follower": () => D.follower(cur), unlink: b => change(`tasks/${cur.id}/links/${b.dataset.id}/remove`, {}),
+  "new-task": () => D.task(), "new-request": () => D.request(), "new-incident": () => D.task("incident"), "new-project": () => D.project(), "edit-project": () => D.project(project), handover: () => D.handover(), receive: b => change(`handovers/${b.dataset.id}/receive`, {}),
+  side: b => setQ({side: b.dataset.v}), days: b => setQ({days: b.dataset.v}), tab: b => setQ({tab: b.dataset.v}), clear: () => { const {scope, deleg} = route.q; location.hash = href(route.view, {scope, deleg}, route.id); }, fold: b => { const o = b.parentNode.classList.toggle("fold"); b.setAttribute("aria-expanded", !o); },
+  to: b => D.move(cur, b.dataset.v), accept: () => D.accept(cur), resolve: () => D.resolve(cur), reroute: () => D.reroute(cur), doc: () => D.doc(cur), "proof-note": () => D.proofNote(cur), "add-follower": () => D.follower(cur), unlink: b => change(`tasks/${cur.id}/links/${b.dataset.id}/remove`, {}),
   confirm: () => change(`tasks/${cur.id}/confirm`, {version: cur.version}, async () => { toast(t("saved")); await refresh(); }), approve: () => change(`tasks/${cur.id}/approve`, {version: cur.version}), reopen: () => { const x = cur; D.reason(t("d.reopen"), v => [`tasks/${x.id}/reopen`, {reason: v, version: x.version}]); }, return: () => { const x = cur; D.reason(t("d.return"), v => [`tasks/${x.id}/return`, {reason: v, version: x.version}]); },
   follow: b => change(`tasks/${cur.id}/people`, {on: !!b.dataset.v}), reject: b => change(`drafts/${b.dataset.id}/reject`, {}), email: b => change("test/email-draft", {message_id: b.dataset.id}, r => { location.hash = href("drafts", {}, r.id); scrollTo(0, 0); return refresh(); }), sim: b => change("test/teams", {down: !!b.dataset.v}), resend: b => change(`integrations/retry/${b.dataset.id}`, {}),
-  routine: b => D.routine(b.dataset.id), bell: () => D.bell(), more: () => D.more(), lang: async b => { mem.set("work.lang", b.dataset.v); await words(b.dataset.v); frame(); go(); }, "key-new": () => D.key(), "key-off": b => change(`mcp-keys/${b.dataset.id}/revoke`, {}), switch: () => signIn(true),
+  routine: b => D.routine(b.dataset.id), lang: async b => { mem.set("work.lang", b.dataset.v); await words(b.dataset.v); frame(); go(); }, "key-new": () => D.key(), "key-off": b => change(`mcp-keys/${b.dataset.id}/revoke`, {}), switch: () => signIn(true),
   "ad-person": () => D.person(), "ad-member": () => D.member(), "ad-unit": b => D.unit(b.dataset.id), "ad-route": () => D.routeTo(), "ad-end": b => change(`admin/memberships/${b.dataset.id}/end`, {}),
 };
-document.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b && !b.disabled && A[b.dataset.act]) { e.preventDefault(); A[b.dataset.act](b); } });
+document.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b && !b.disabled && A[b.dataset.act]) { e.preventDefault(); A[b.dataset.act](b, e); } });
 document.addEventListener("change", e => { const s = e.target.closest("[data-go]"); if (s) { if (s.dataset.go === "place" && route.view === "shift") mem.set("work.place", s.value); setQ({[s.dataset.go]: s.value}); } else if (e.target.closest("form[data-draft]")) { const f = e.target.form; if (!$("[data-owners]", f)) return; (e.target.dataset.owners !== undefined ? owners(e.target) : Promise.resolve()).then(() => tells(f)); } });
 document.addEventListener("submit", async e => {
   const f = e.target;
-  if (f.dataset.find !== undefined) { e.preventDefault(); location.hash = href("team", {q: $("input", f).value.trim()}); }
-  if (f.dataset.quick) { e.preventDefault(); const v = values(f); f.dataset.key ||= newKey(); await change(`tasks/${cur.id}/${f.dataset.quick}`, v, () => refresh(true), f.dataset.key); }
+  if (f.dataset.find !== undefined) { e.preventDefault(); const q = $("input", f).value.trim(); if (q) location.hash = href("team", {q}); $("#found").hidden = true; }
   if (f.dataset.draft) { e.preventDefault(); const v = values(f), b = {}; for (const k in v) if (v[k] !== "") b[k] = v[k]; if ($("[data-owners]", f) && (!v.team_id || !v.due_at)) { toast(t("dr.missing")); return; } change(`drafts/${f.dataset.draft}/confirm`, b, async r => { toast(r.result ? `${r.result.code} · ${t("saved")}` : t("saved")); location.hash = href("drafts"); await refresh(); }); }
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && route.q.task && !$("dialog[open]")) setQ({task: null}); });
-let dragId = null;
-document.addEventListener("dragstart", e => { const c = e.target.closest && e.target.closest("[data-card]"); if (c) { dragId = c.dataset.card; e.dataTransfer.setData("text/plain", dragId); } });
-document.addEventListener("dragover", e => { const c = e.target.closest("[data-col]"), x = shown[dragId]; $$(".bcol.over").forEach(o => o !== c && o.classList.remove("over")); if (c && x && x.moves.includes(c.dataset.col)) { e.preventDefault(); c.classList.add("over"); } });
-document.addEventListener("drop", e => { const c = e.target.closest("[data-col]"), x = shown[dragId]; $$(".bcol.over").forEach(o => o.classList.remove("over")); if (c && x) { e.preventDefault(); D.move(x, c.dataset.col); } });
-document.addEventListener("dragend", () => { dragId = null; $$(".bcol.over").forEach(o => o.classList.remove("over")); });
-
-/* ---------------------------------------------------------------- frame and start */
-const nav = () => ["mine", me.can_shift && "shift", "team", "requests", "projects", me.can_summary && "summary", "drafts", me.admin && "admin"].filter(Boolean);
-function frame(){
-  document.documentElement.lang = lang;
-  $("#app").innerHTML = `<div class="frame"><nav class="side" aria-label="RHG Work">${MARK}${nav().map(n => `<a href="#/${n}" data-nav="${n}">${ic(n)}${t("nav." + n)}<span class="n num" data-n="${n}"></span></a>`).join("")}<span class="gap"></span><a href="#/profile" data-nav="profile">${ic("user")}${esc(me.name)}</a>${me.test ? "" : `<a href="/">${ic("out")}${t("nav.pulse")}</a>`}</nav>
-    <div class="col">${me.test ? `<div class="test">${t("test.banner")} · ${esc(me.name)}<button class="link" data-act="switch">${t("test.switch")}</button></div>` : ""}<div class="top"><div class="grow"><form class="find" data-find role="search">${ic("find")}<input type="search" name="q" placeholder="${t("search")}" aria-label="${t("search")}"></form></div><button class="ib" data-act="bell" aria-label="${t("nt.title")}">${ic("bell")}<span class="n" id="bn" hidden></span></button><button class="btn" data-act="new-request">${t("new.request")}</button>${me.can_create ? `<button class="btn pri" data-act="new-task">${t("new.task")}</button>` : ""}</div><main tabindex="-1"></main></div></div>
-    <nav class="tabs" aria-label="RHG Work"><a href="#/mine" data-nav="mine">${ic("mine")}${t("nav.mine.s")}</a>${me.can_shift ? `<a href="#/shift" data-nav="shift">${ic("shift")}${t("nav.shift.s")}</a>` : `<a href="#/team" data-nav="team">${ic("team")}${t("f.team")}</a>`}<button class="plus" data-act="plus" aria-label="${t("new.what")}">${ic("plus")}</button><a href="#/requests" data-nav="requests">${ic("requests")}${t("nav.requests")}</a><button data-act="more">${ic("more")}${t("nav.more")}</button></nav>`;
-}
-async function count(){
-  try { const [n, d] = await Promise.all([api("notifications"), api("drafts")]); unread = n.unread; drafts = d.items.length; const b = $("#bn"); if (b) { b.hidden = !unread; b.textContent = unread > 99 ? "99+" : unread; } const x = $('[data-n="drafts"]'); if (x) x.textContent = drafts || ""; } catch (e) {}
-}
-async function draw(quiet){
-  const m = $("main"), n = ++seq; if (!m) return;
-  if (!quiet) { m.innerHTML = skel; scrollTo(0, 0); }
-  try { const h = await VIEWS[route.view](); if (n !== seq) return; const y = scrollY, a = document.activeElement, back = a && m.contains(a) ? ["act", "id", "item", "task", "go", "v"].filter(k => a.dataset[k] !== undefined).map(k => `[data-${k}="${CSS.escape(a.dataset[k])}"]`).join("") : "";
-    const unfold = $(".flt:not(.fold)", m); m.innerHTML = h; if (unfold && $(".flt", m)) $(".flt", m).classList.remove("fold"); if (quiet) scrollTo(0, y); if (back) { const el = $(back, m); if (el) el.focus(); } }
-  catch (e) { if (n === seq && e.code !== "signed_out") m.innerHTML = e.code === "no_membership" ? empty(t("no.member"), t("no.member.h")) : failBox(e); }
-}
-async function refresh(){ await Promise.all([draw(true), drawer()]); count(); }
-let lastKey = "";
-function go(){
-  route = parse();
-  $$("[data-nav]").forEach(a => { const on = a.dataset.nav === route.view || (a.dataset.nav === "admin" && route.view === "integrations") || (a.dataset.nav === "shift" && route.view === "routines"); a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
-  document.title = `${t("nav." + (route.view === "routines" ? "shift" : route.view))} · RHG Work`;
-  const {task, ...rest} = route.q, k = JSON.stringify([route.view, route.id, rest, lang]);          // opening a task leaves the list as it is
-  if (k !== lastKey) { const same = lastKey && JSON.parse(lastKey)[0] === route.view; lastKey = k; draw(same); }
-  $$(".row.sel").forEach(r => r.classList.remove("sel")); const s = task && $(`.row [data-task="${CSS.escape(task)}"]`); if (s) s.closest(".row").classList.add("sel");
-  drawer();
-}
-async function words(l){ lang = l === "en" ? "en" : "sq"; W = await (await fetch(`i18n/${lang}.json`)).json(); }
-async function signIn(force){
-  let l = null; try { const r = await fetch("api/test/people"); if (r.ok) l = await r.json(); } catch (e) {}
-  if (!l) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash); return; }           // Pulse's own sign-in
-  $$("dialog,.drawer").forEach(d => d.remove());
-  $("#app").innerHTML = `<div class="pick">${MARK}<h1>${t("test.pick")}</h1><p class="sub" style="margin:6px 0 18px">${t("test.pick.h")}</p><div class="box">${l.map(p => `<button class="btn" data-who="${esc(p.username)}">${esc(p.name)}<span class="sub">${esc(p.roles.map(r => `${t("ro." + r.role)}, ${r.unit}`).join("; ") || t("test.noaccess"))}</span></button>`).join("")}</div></div>`;
-  $(".pick").onclick = async e => { const b = e.target.closest("[data-who]"); if (!b) return; me = null; lastKey = ""; mem.set("work.place", null); await api("test/login", {username: b.dataset.who}); if (force) history.replaceState(null, "", "#/mine"); start(); };
-}
-async function start(){
-  await words(mem.get("work.lang") || "sq").catch(() => {});
-  try { me = await api("me"); }
-  catch (e) { if (e.code !== "signed_out") $("#app").innerHTML = `<div class="pick">${MARK}${e.code === "no_work" ? empty(t("no.work"), e.message, `<a class="btn" href="/">${t("nav.pulse")}</a>`) : failBox(e)}</div>`; return; }
-  if (!mem.get("work.lang") && me.lang !== lang) await words(me.lang);
-  shown = {}; lastKey = ""; frame(); go(); count();
-}
-A.refresh = () => me ? refresh() : start();
-addEventListener("hashchange", go);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && me && !$("dialog[open]") && !(document.activeElement && document.activeElement.matches("input,textarea,select"))) refresh(); });
-start();

@@ -15,7 +15,7 @@ from errors import WorkError, bad, missing
 
 KEEP_DAYS = 14
 DRAFT_FIELDS = ("title", "description", "owner", "team_id", "context_id", "due_at", "priority", "project_id", "phase_id", "checklist",
-                "needs_approval", "approver", "proof_required")
+                "needs_approval", "approver", "proof_required", "private", "labels", "start_on")
 
 
 def _key(v):
@@ -89,7 +89,7 @@ def propose_status(a, b, via="mcp"):
     if to not in service.moves(a, t):
         raise bad("bad_move", "Ky kalim nuk lejohet për ty tani.", allowed=service.moves(a, t))
     p = {"status": to, "reason": service.text(b.get("reason"), 1000), "waiting_text": service.text(b.get("waiting_on"), 120), "version": t["version"]}
-    if to in ("waiting", "cancelled") and not p["reason"]:
+    if to in ("waiting", "blocked", "cancelled") and not p["reason"]:
         raise bad("reason_required", "Shkruaj arsyen.")
     if to == "waiting" and not p["waiting_text"]:
         raise bad("waiting_on_required", "Shkruaj nga kush pritet veprimi (waiting_on).")
